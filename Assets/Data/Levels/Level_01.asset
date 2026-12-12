@@ -1,0 +1,38 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 23f9064ba3159b042b9be9936df52f99, type: 3}
+  m_Name: Level_01
+  m_EditorClassIdentifier: Assembly-CSharp::ClashRoyale.Core.LevelData
+  levelNumber: 1
+  levelName: Level 1
+  description: vs Hog 2.6 AI
+  arenaSceneName: SampleScene
+  playerDeck:
+  - {fileID: 11400000, guid: 99ec3b707061eaf4a94018079ac9d758, type: 2}
+  - {fileID: 11400000, guid: 356ad063f336beb46b93a0673e15c22e, type: 2}
+  - {fileID: 11400000, guid: a757182e0b90be64494e2f9e3992dfa0, type: 2}
+  - {fileID: 11400000, guid: a7fc209f043ed8f4d896b19532da59b9, type: 2}
+  - {fileID: 11400000, guid: 79341527d2773c64f93949261d7dca0b, type: 2}
+  - {fileID: 11400000, guid: 8d22a32ad14198d46a702756b97b8a7a, type: 2}
+  - {fileID: 11400000, guid: 89d78f1c4554aa242b24d9c6b45fa836, type: 2}
+  - {fileID: 11400000, guid: 045bff231532ed245b2f5d73f48f1cb3, type: 2}
+  enemyDeck:
+  - {fileID: 11400000, guid: 99ec3b707061eaf4a94018079ac9d758, type: 2}
+  - {fileID: 11400000, guid: 356ad063f336beb46b93a0673e15c22e, type: 2}
+  - {fileID: 11400000, guid: a757182e0b90be64494e2f9e3992dfa0, type: 2}
+  - {fileID: 11400000, guid: a7fc209f043ed8f4d896b19532da59b9, type: 2}
+  - {fileID: 11400000, guid: 79341527d2773c64f93949261d7dca0b, type: 2}
+  - {fileID: 11400000, guid: 8d22a32ad14198d46a702756b97b8a7a, type: 2}
+  - {fileID: 11400000, guid: 89d78f1c4554aa242b24d9c6b45fa836, type: 2}
+  - {fileID: 11400000, guid: 045bff231532ed245b2f5d73f48f1cb3, type: 2}
+  enemySpawnInterval: 8
+  enemyInitialDelay: 2

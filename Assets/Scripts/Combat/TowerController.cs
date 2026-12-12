@@ -1,0 +1,223 @@
+using System.Collections.Generic;
+using ClashRoyale.Core;
+using ClashRoyale.Grid;
+using ClashRoyale.Units;
+using UnityEngine;
+
+namespace ClashRoyale.Combat
+{
+    /// <summary>
+    /// Defense tower controller supporting Tournament Standard (Level 11) Princess and King Towers,
+    /// King Tower wake-up (on direct damage or allied Princess death), and Pocket zone unlocking.
+    /// </summary>
+    [RequireComponent(typeof(HealthComponent))]
+    public class TowerController : MonoBehaviour
+    {
+        public static readonly List<TowerController> ActiveTowers = new List<TowerController>();
+
+        [Header("Tower Identity")]
+        [SerializeField] private TeamSide team = TeamSide.Player;
+        [SerializeField] private bool isKingTower;
+        [SerializeField] private LaneSide laneSide = LaneSide.Left;
+        [SerializeField] private float maxHealth = 3052f;
+
+        [Header("Tower Combat (Level 11 Standard)")]
+        [SerializeField] private float attackDamage = 109f;
+        [Tooltip("Seconds between shots (Princess: 0.8s, King: 1.0s)")]
+        [SerializeField] private float hitSpeed = 0.8f;
+        [Tooltip("Range measured from tower edge in tiles (Princess: 7.5, King: 7.0)")]
+        [SerializeField] private float attackRange = 7.5f;
+        [SerializeField] private TargetType targetType = TargetType.AirAndGround;
+        [SerializeField] private float projectileSpeed = 18f;
+
+        [Header("Visual Turret References")]
+        [SerializeField] private Transform turretHead;
+        [SerializeField] private GameObject kingCannonVisual;
+        [SerializeField] private Transform firePoint;
+
+        private HealthComponent _health;
+        private Collider _collider;
+        private MatchManager _matchManager;
+        private ArenaGrid _arenaGrid;
+        private float _attackTimer;
+        private bool _isWeaponActive;
+
+        public TeamSide Team => team;
+        public bool IsKingTower => isKingTower;
+        public LaneSide Lane => laneSide;
+        public bool IsAlive => _health != null && _health.IsAlive;
+        public bool IsWeaponActive => _isWeaponActive;
+        public HealthComponent Health => _health;
+
+        private void Awake()
+        {
+            _health = GetComponent<HealthComponent>();
+            _collider = GetComponent<Collider>();
+            _matchManager = FindAnyObjectByType<MatchManager>();
+            _arenaGrid = FindAnyObjectByType<ArenaGrid>();
+
+            _health.Initialize(team, maxHealth);
+            _health.OnHealthChanged += HandleHealthChanged;
+            _health.OnDied += HandleTowerDestroyed;
+
+            // Princess towers start active; King tower sleeps until damaged or allied Princess falls
+            _isWeaponActive = !isKingTower;
+            if (kingCannonVisual != null)
+            {
+                kingCannonVisual.SetActive(!isKingTower);
+            }
+        }
+
+        private void OnEnable()
+        {
+            if (!ActiveTowers.Contains(this))
+            {
+                ActiveTowers.Add(this);
+            }
+        }
+
+        private void OnDisable()
+        {
+            ActiveTowers.Remove(this);
+        }
+
+        private void Update()
+        {
+            if (!IsAlive || !_isWeaponActive) return;
+            if (_matchManager != null && !_matchManager.IsMatchActive) return;
+
+            if (_attackTimer > 0f)
+            {
+                _attackTimer -= Time.deltaTime;
+            }
+
+            UnitController target = FindClosestEnemyInRange();
+            if (target == null) return;
+
+            AimAt(target.transform.position);
+
+            if (_attackTimer <= 0f)
+            {
+                _attackTimer = Mathf.Max(0.1f, hitSpeed);
+                FireAt(target.Health);
+            }
+        }
+
+        public Vector3 GetClosestPoint(Vector3 fromPosition)
+        {
+            if (_collider != null)
+            {
+                Vector3 closest = _collider.ClosestPoint(fromPosition);
+                closest.y = fromPosition.y;
+                return closest;
+            }
+            return transform.position;
+        }
+
+        private void HandleHealthChanged(float current, float max)
+        {
+            if (isKingTower && !_isWeaponActive && current < max && current > 0f)
+            {
+                ActivateKingCannon();
+            }
+        }
+
+        public void ActivateKingCannon()
+        {
+            if (_isWeaponActive) return;
+            _isWeaponActive = true;
+            _attackTimer = 0.15f;
+
+            if (kingCannonVisual != null)
+            {
+                kingCannonVisual.SetActive(true);
+            }
+        }
+
+        private UnitController FindClosestEnemyInRange()
+        {
+            UnitController best = null;
+            float bestDist = float.MaxValue;
+
+            for (int i = 0; i < UnitController.ActiveUnits.Count; i++)
+            {
+                UnitController unit = UnitController.ActiveUnits[i];
+                if (unit == null || !unit.IsAlive || unit.Team == team) continue;
+                if (!SimpleProjectile.CanHitUnit(targetType, unit)) continue;
+
+                Vector3 edgePoint = GetClosestPoint(unit.transform.position);
+                float dx = unit.transform.position.x - edgePoint.x;
+                float dz = unit.transform.position.z - edgePoint.z;
+                float dist = Mathf.Sqrt(dx * dx + dz * dz);
+
+                if (dist <= attackRange && dist < bestDist)
+                {
+                    bestDist = dist;
+                    best = unit;
+                }
+            }
+
+            return best;
+        }
+
+        private void AimAt(Vector3 targetWorldPos)
+        {
+            Transform aimRoot = (isKingTower && kingCannonVisual != null) ? kingCannonVisual.transform : turretHead;
+            if (aimRoot == null) return;
+
+            Vector3 dir = targetWorldPos - aimRoot.position;
+            dir.y = 0f;
+            if (dir.sqrMagnitude > 0.001f)
+            {
+                aimRoot.rotation = Quaternion.LookRotation(dir.normalized);
+            }
+        }
+
+        private void FireAt(HealthComponent targetHealth)
+        {
+            Vector3 origin = firePoint != null
+                ? firePoint.position
+                : transform.position + Vector3.up * 1.4f;
+
+            ProjectileVisualType projType = isKingTower
+                ? ProjectileVisualType.Cannonball
+                : ProjectileVisualType.Arrow;
+
+            SimpleProjectile.Spawn(origin, targetHealth, attackDamage, projectileSpeed, projType, team, 0f, targetType);
+        }
+
+        private void HandleTowerDestroyed(HealthComponent _)
+        {
+            ActiveTowers.Remove(this);
+
+            if (!isKingTower)
+            {
+                // Wake up allied King Tower when a Princess Tower falls
+                for (int i = 0; i < ActiveTowers.Count; i++)
+                {
+                    TowerController t = ActiveTowers[i];
+                    if (t != null && t.IsAlive && t.Team == team && t.IsKingTower)
+                    {
+                        t.ActivateKingCannon();
+                    }
+                }
+
+                // Unlock attacker's pocket deployment zone on this lane
+                if (_arenaGrid == null) _arenaGrid = FindAnyObjectByType<ArenaGrid>();
+                if (_arenaGrid != null)
+                {
+                    TeamSide attacker = team == TeamSide.Player ? TeamSide.Enemy : TeamSide.Player;
+                    _arenaGrid.SetPocketUnlocked(attacker, laneSide, true);
+                }
+            }
+
+            if (_matchManager == null) _matchManager = FindAnyObjectByType<MatchManager>();
+            if (_matchManager != null)
+            {
+                _matchManager.RegisterTowerDeath(this);
+            }
+
+            gameObject.SetActive(false);
+        }
+    }
+}

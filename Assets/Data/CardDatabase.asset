@@ -1,0 +1,66 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: cc632faa46576af4799b4a7ccf502420, type: 3}
+  m_Name: CardDatabase
+  m_EditorClassIdentifier: Assembly-CSharp::ClashRoyale.Core.CardDatabase
+  allCards:
+  - {fileID: 11400000, guid: 99ec3b707061eaf4a94018079ac9d758, type: 2}
+  - {fileID: 11400000, guid: 356ad063f336beb46b93a0673e15c22e, type: 2}
+  - {fileID: 11400000, guid: a757182e0b90be64494e2f9e3992dfa0, type: 2}
+  - {fileID: 11400000, guid: a7fc209f043ed8f4d896b19532da59b9, type: 2}
+  - {fileID: 11400000, guid: 79341527d2773c64f93949261d7dca0b, type: 2}
+  - {fileID: 11400000, guid: 8d22a32ad14198d46a702756b97b8a7a, type: 2}
+  - {fileID: 11400000, guid: 89d78f1c4554aa242b24d9c6b45fa836, type: 2}
+  - {fileID: 11400000, guid: 045bff231532ed245b2f5d73f48f1cb3, type: 2}
+  - {fileID: 11400000, guid: 75bcb7765c779514c8ce86cd07146b09, type: 2}
+  - {fileID: 11400000, guid: 21821d6c05cb9774dbe57f3b362e76ad, type: 2}
+  - {fileID: 11400000, guid: d8437fd395f52c94b833414b323ec5c2, type: 2}
+  - {fileID: 11400000, guid: b24cd80dd54c9cb4dab452d09de0e4bd, type: 2}
+  - {fileID: 11400000, guid: 5d052e724a26ecb429189d6f0aed3a53, type: 2}
+  - {fileID: 11400000, guid: 68fb75cf62271c7448e280af615ff421, type: 2}
+  - {fileID: 11400000, guid: 8927798d9bcd83441bc7d1272d04984f, type: 2}
+  - {fileID: 11400000, guid: 6f66d249e5ef4bb46b31c2ccfdf9d405, type: 2}
+  - {fileID: 11400000, guid: 7de2f1ae1c995f54f9b84cfaa9e9b776, type: 2}
+  - {fileID: 11400000, guid: 5bb31f510ce36b248882d87d52112e94, type: 2}
+  - {fileID: 11400000, guid: ec4c4fdf32b497c4095e2717112d3c07, type: 2}
+  - {fileID: 11400000, guid: 6482a4bc9a786744f82ce0b413cc1bbe, type: 2}
+  presets:
+  - presetName: Hog 2.6
+    cards:
+    - {fileID: 11400000, guid: 99ec3b707061eaf4a94018079ac9d758, type: 2}
+    - {fileID: 11400000, guid: 356ad063f336beb46b93a0673e15c22e, type: 2}
+    - {fileID: 11400000, guid: a757182e0b90be64494e2f9e3992dfa0, type: 2}
+    - {fileID: 11400000, guid: a7fc209f043ed8f4d896b19532da59b9, type: 2}
+    - {fileID: 11400000, guid: 79341527d2773c64f93949261d7dca0b, type: 2}
+    - {fileID: 11400000, guid: 8d22a32ad14198d46a702756b97b8a7a, type: 2}
+    - {fileID: 11400000, guid: 89d78f1c4554aa242b24d9c6b45fa836, type: 2}
+    - {fileID: 11400000, guid: 045bff231532ed245b2f5d73f48f1cb3, type: 2}
+  - presetName: Classic LogBait
+    cards:
+    - {fileID: 11400000, guid: 75bcb7765c779514c8ce86cd07146b09, type: 2}
+    - {fileID: 11400000, guid: 21821d6c05cb9774dbe57f3b362e76ad, type: 2}
+    - {fileID: 11400000, guid: d8437fd395f52c94b833414b323ec5c2, type: 2}
+    - {fileID: 11400000, guid: b24cd80dd54c9cb4dab452d09de0e4bd, type: 2}
+    - {fileID: 11400000, guid: 79341527d2773c64f93949261d7dca0b, type: 2}
+    - {fileID: 11400000, guid: 8d22a32ad14198d46a702756b97b8a7a, type: 2}
+    - {fileID: 11400000, guid: 89d78f1c4554aa242b24d9c6b45fa836, type: 2}
+    - {fileID: 11400000, guid: 5d052e724a26ecb429189d6f0aed3a53, type: 2}
+  - presetName: Mid-Ladder MK
+    cards:
+    - {fileID: 11400000, guid: 68fb75cf62271c7448e280af615ff421, type: 2}
+    - {fileID: 11400000, guid: 8927798d9bcd83441bc7d1272d04984f, type: 2}
+    - {fileID: 11400000, guid: 6f66d249e5ef4bb46b31c2ccfdf9d405, type: 2}
+    - {fileID: 11400000, guid: 7de2f1ae1c995f54f9b84cfaa9e9b776, type: 2}
+    - {fileID: 11400000, guid: 5bb31f510ce36b248882d87d52112e94, type: 2}
+    - {fileID: 11400000, guid: ec4c4fdf32b497c4095e2717112d3c07, type: 2}
+    - {fileID: 11400000, guid: 8d22a32ad14198d46a702756b97b8a7a, type: 2}
+    - {fileID: 11400000, guid: 6482a4bc9a786744f82ce0b413cc1bbe, type: 2}

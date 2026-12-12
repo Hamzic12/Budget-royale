@@ -1,0 +1,279 @@
+using System.Collections.Generic;
+using ClashRoyale.Combat;
+using ClashRoyale.Grid;
+using ClashRoyale.Units;
+using UnityEngine;
+
+namespace ClashRoyale.Combat
+{
+    public enum ProjectileVisualType
+    {
+        Arrow,
+        Cannonball,
+        MagicBolt
+    }
+
+    /// <summary>
+    /// Homing or directional projectile supporting single-target and splash damage with TargetType filtering.
+    /// </summary>
+    public class SimpleProjectile : MonoBehaviour
+    {
+        private HealthComponent _target;
+        private Vector3 _targetPoint;
+        private bool _hasTargetObject;
+        private float _damage;
+        private float _speed;
+        private float _splashRadius;
+        private TeamSide _ownerTeam;
+        private TargetType _targetType;
+
+        private static Material _sharedArrowMat;
+        private static Material _sharedCannonballMat;
+        private static Material _sharedMagicMat;
+
+        public static SimpleProjectile Spawn(
+            Vector3 origin,
+            HealthComponent target,
+            float damage,
+            float speed,
+            ProjectileVisualType visualType,
+            TeamSide team,
+            float splashRadius = 0f,
+            TargetType targetType = TargetType.AirAndGround)
+        {
+            GameObject go = CreateVisual(origin, visualType, team);
+            SimpleProjectile proj = go.AddComponent<SimpleProjectile>();
+            proj._target = target;
+            proj._hasTargetObject = target != null;
+            proj._targetPoint = target != null ? target.transform.position + Vector3.up * 0.8f : origin + Vector3.forward;
+            proj._damage = damage;
+            proj._speed = speed;
+            proj._splashRadius = splashRadius;
+            proj._ownerTeam = team;
+            proj._targetType = targetType;
+            return proj;
+        }
+
+        public static SimpleProjectile SpawnToPoint(
+            Vector3 origin,
+            Vector3 destination,
+            float damage,
+            float speed,
+            ProjectileVisualType visualType,
+            TeamSide team,
+            float splashRadius = 0f,
+            TargetType targetType = TargetType.AirAndGround)
+        {
+            GameObject go = CreateVisual(origin, visualType, team);
+            SimpleProjectile proj = go.AddComponent<SimpleProjectile>();
+            proj._target = null;
+            proj._hasTargetObject = false;
+            proj._targetPoint = destination;
+            proj._damage = damage;
+            proj._speed = speed;
+            proj._splashRadius = splashRadius;
+            proj._ownerTeam = team;
+            proj._targetType = targetType;
+            return proj;
+        }
+
+        private static GameObject CreateVisual(Vector3 origin, ProjectileVisualType visualType, TeamSide team)
+        {
+            GameObject go = GameObject.CreatePrimitive(
+                visualType == ProjectileVisualType.Arrow ? PrimitiveType.Cube : PrimitiveType.Sphere
+            );
+            go.name = $"Projectile_{visualType}";
+            DestroyImmediate(go.GetComponent<Collider>());
+
+            go.transform.position = origin;
+            go.transform.localScale = visualType == ProjectileVisualType.Arrow
+                ? new Vector3(0.08f, 0.08f, 0.55f)
+                : (visualType == ProjectileVisualType.MagicBolt
+                    ? new Vector3(0.24f, 0.24f, 0.24f)
+                    : new Vector3(0.26f, 0.26f, 0.26f));
+
+            Renderer rend = go.GetComponent<Renderer>();
+            if (rend != null)
+            {
+                rend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                if (visualType == ProjectileVisualType.Arrow)
+                {
+                    if (_sharedArrowMat == null)
+                    {
+                        _sharedArrowMat = new Material(Shader.Find("Unlit/Color") ?? Shader.Find("Standard"));
+                        _sharedArrowMat.color = new Color(1f, 0.92f, 0.55f);
+                    }
+                    rend.sharedMaterial = _sharedArrowMat;
+                }
+                else if (visualType == ProjectileVisualType.MagicBolt)
+                {
+                    if (_sharedMagicMat == null)
+                    {
+                        _sharedMagicMat = new Material(Shader.Find("Unlit/Color") ?? Shader.Find("Standard"));
+                        _sharedMagicMat.color = new Color(1f, 0.55f, 0.15f);
+                    }
+                    rend.sharedMaterial = _sharedMagicMat;
+                }
+                else
+                {
+                    if (_sharedCannonballMat == null)
+                    {
+                        _sharedCannonballMat = new Material(Shader.Find("Standard"));
+                        _sharedCannonballMat.color = new Color(0.14f, 0.16f, 0.20f);
+                    }
+                    rend.sharedMaterial = _sharedCannonballMat;
+                }
+
+                if (visualType != ProjectileVisualType.Cannonball)
+                {
+                    MaterialPropertyBlock block = new MaterialPropertyBlock();
+                    rend.GetPropertyBlock(block);
+                    Color tint = visualType == ProjectileVisualType.MagicBolt
+                        ? new Color(1f, 0.58f, 0.18f)
+                        : (team == TeamSide.Player ? new Color(0.65f, 0.90f, 1f) : new Color(1f, 0.65f, 0.55f));
+                    block.SetColor("_Color", tint);
+                    rend.SetPropertyBlock(block);
+                }
+            }
+
+            return go;
+        }
+
+        private void Update()
+        {
+            if (_hasTargetObject && _target != null && _target.IsAlive)
+            {
+                _targetPoint = _target.transform.position + Vector3.up * 0.8f;
+            }
+
+            Vector3 toTarget = _targetPoint - transform.position;
+            float dist = toTarget.magnitude;
+            float step = _speed * Time.deltaTime;
+
+            if (dist <= Mathf.Max(0.25f, step))
+            {
+                ExplodeAt(_targetPoint);
+                Destroy(gameObject);
+                return;
+            }
+
+            Vector3 dir = toTarget / dist;
+            transform.position += dir * step;
+            if (dir.sqrMagnitude > 0.001f)
+            {
+                transform.rotation = Quaternion.LookRotation(dir);
+            }
+        }
+
+        private void ExplodeAt(Vector3 impactPoint)
+        {
+            if (_splashRadius <= 0f)
+            {
+                if (_target != null && _target.IsAlive)
+                {
+                    _target.TakeDamage(_damage);
+                }
+                else
+                {
+                    // Point-aimed single-target shot (e.g. FP ranged LMB) hits closest matching target near impact
+                    ApplyClosestHit(impactPoint, 0.85f);
+                }
+                return;
+            }
+
+            ApplySplashDamage(impactPoint, _splashRadius, _damage, _ownerTeam, _targetType);
+        }
+
+        private void ApplyClosestHit(Vector3 point, float hitRadius)
+        {
+            float bestDist = hitRadius;
+            HealthComponent bestTarget = null;
+
+            for (int i = 0; i < UnitController.ActiveUnits.Count; i++)
+            {
+                UnitController u = UnitController.ActiveUnits[i];
+                if (u == null || !u.IsAlive || u.Team == _ownerTeam) continue;
+                if (!CanHitUnit(_targetType, u)) continue;
+
+                float d = FlatDist(point, u.transform.position);
+                if (d <= bestDist)
+                {
+                    bestDist = d;
+                    bestTarget = u.Health;
+                }
+            }
+
+            for (int i = 0; i < TowerController.ActiveTowers.Count; i++)
+            {
+                TowerController t = TowerController.ActiveTowers[i];
+                if (t == null || !t.IsAlive || t.Team == _ownerTeam) continue;
+
+                float d = FlatDist(point, t.GetClosestPoint(point));
+                if (d <= bestDist)
+                {
+                    bestDist = d;
+                    bestTarget = t.Health;
+                }
+            }
+
+            if (bestTarget != null) bestTarget.TakeDamage(_damage);
+        }
+
+        public static void ApplySplashDamage(Vector3 center, float radius, float damage, TeamSide attackerTeam, TargetType targetType)
+        {
+            List<HealthComponent> hits = new List<HealthComponent>();
+
+            for (int i = 0; i < UnitController.ActiveUnits.Count; i++)
+            {
+                UnitController u = UnitController.ActiveUnits[i];
+                if (u == null || !u.IsAlive || u.Team == attackerTeam) continue;
+                if (!CanHitUnit(targetType, u)) continue;
+
+                if (FlatDist(center, u.transform.position) <= radius + 0.35f)
+                {
+                    hits.Add(u.Health);
+                }
+            }
+
+            for (int i = 0; i < TowerController.ActiveTowers.Count; i++)
+            {
+                TowerController t = TowerController.ActiveTowers[i];
+                if (t == null || !t.IsAlive || t.Team == attackerTeam) continue;
+
+                if (FlatDist(center, t.GetClosestPoint(center)) <= radius)
+                {
+                    hits.Add(t.Health);
+                }
+            }
+
+            for (int i = 0; i < hits.Count; i++)
+            {
+                if (hits[i] != null && hits[i].IsAlive)
+                {
+                    hits[i].TakeDamage(damage);
+                }
+            }
+        }
+
+        public static bool CanHitUnit(TargetType filter, UnitController unit)
+        {
+            if (unit == null || unit.Stats == null) return false;
+            switch (filter)
+            {
+                case TargetType.Ground:
+                    return !unit.Stats.isFlying;
+                case TargetType.BuildingsOnly:
+                    return unit.Stats.category == CardCategory.Building;
+                default:
+                    return true;
+            }
+        }
+
+        private static float FlatDist(Vector3 a, Vector3 b)
+        {
+            float dx = a.x - b.x;
+            float dz = a.z - b.z;
+            return Mathf.Sqrt(dx * dx + dz * dz);
+        }
+    }
+}

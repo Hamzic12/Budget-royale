@@ -1,0 +1,1090 @@
+using System.Collections.Generic;
+using ClashRoyale.Combat;
+using ClashRoyale.Core;
+using ClashRoyale.Grid;
+using UnityEngine;
+using UnityEngine.AI;
+using UnityEngine.UI;
+
+namespace ClashRoyale.Units
+{
+    /// <summary>
+    /// Controls Troops (ground, flying, river-jumping, splash, special behaviors), Buildings (Cannon),
+    /// and First-Person player possession with full stat inheritance.
+    /// </summary>
+    [RequireComponent(typeof(HealthComponent))]
+    [RequireComponent(typeof(NavMeshAgent))]
+    [RequireComponent(typeof(Rigidbody))]
+    [RequireComponent(typeof(CapsuleCollider))]
+    public class UnitController : MonoBehaviour
+    {
+        public static readonly List<UnitController> ActiveUnits = new List<UnitController>();
+
+        [Header("Configuration")]
+        [SerializeField] private UnitStats stats;
+        [SerializeField] private TeamSide team = TeamSide.Player;
+
+        [Header("Visual References")]
+        [SerializeField] private Renderer bodyRenderer;
+        [SerializeField] private Renderer visorRenderer;
+        [SerializeField] private GameObject possessionRing;
+        [SerializeField] private Transform visualRoot;
+
+        private HealthComponent _health;
+        private NavMeshAgent _agent;
+        private Rigidbody _rb;
+        private NavMeshObstacle _obstacle;
+        private MatchManager _matchManager;
+
+        private float _attackTimer;
+        private float _attackAnimTimer;
+        private float _periodicSpawnTimer;
+        private Vector3 _manualMoveInput;
+        private MaterialPropertyBlock _propBlock;
+
+        private UnitController _lockedUnit;
+        private TowerController _lockedTower;
+        private bool _isCommittedToTower;
+
+        private GameObject _possessPromptRoot;
+        private Camera _mainCamera;
+
+        // Status effects
+        private float _freezeTimer;
+        private float _slowTimer;
+        private float _slowAmount;
+        private float _rageTimer;
+        private float _rageMultiplier = 1f;
+
+        // Jump state (Hog Rider river jump / Mega Knight jump)
+        private bool _isJumping;
+        private Vector3 _jumpStart;
+        private Vector3 _jumpEnd;
+        private float _jumpElapsed;
+        private float _jumpDuration;
+        private bool _jumpDealsImpactDamage;
+        private float _jumpCooldownTimer;
+        private float _riverJumpCooldown;
+
+        public UnitStats Stats => stats;
+        public TeamSide Team => team;
+        public HealthComponent Health => _health;
+        public float MaxHealth => _health != null ? _health.MaxHealth : (stats != null ? stats.maxHealth : 0f);
+        public float CurrentHealth => _health != null ? _health.CurrentHealth : 0f;
+        public bool IsAlive => _health != null && _health.IsAlive;
+        public bool IsPossessed { get; private set; }
+        public bool IsPossessable => stats != null && stats.IsPossessable && IsAlive;
+        public bool IsFrozen => _freezeTimer > 0f;
+        public UnitController LockedUnit => _lockedUnit;
+        public TowerController LockedTower => _lockedTower;
+        public bool IsCommittedToTower => _isCommittedToTower;
+
+        private void Awake()
+        {
+            _health = GetComponent<HealthComponent>();
+            _agent = GetComponent<NavMeshAgent>();
+            _rb = GetComponent<Rigidbody>();
+            _matchManager = FindAnyObjectByType<MatchManager>();
+            _propBlock = new MaterialPropertyBlock();
+
+            if (bodyRenderer == null)
+            {
+                bodyRenderer = GetComponentInChildren<Renderer>();
+            }
+            if (visorRenderer == null && visualRoot != null)
+            {
+                Transform v = visualRoot.Find("Visor");
+                if (v != null) visorRenderer = v.GetComponent<Renderer>();
+            }
+
+            ConfigurePhysics();
+            CreatePossessPrompt();
+            _health.OnDied += HandleDied;
+
+            if (stats != null)
+            {
+                Initialize(team, stats);
+            }
+
+            if (possessionRing != null)
+            {
+                possessionRing.SetActive(false);
+            }
+        }
+
+        private void OnEnable()
+        {
+            if (!ActiveUnits.Contains(this))
+            {
+                ActiveUnits.Add(this);
+            }
+        }
+
+        private void OnDisable()
+        {
+            ActiveUnits.Remove(this);
+        }
+
+        public void Initialize(TeamSide ownerTeam, UnitStats unitStats, bool triggerSpawnEffects = true)
+        {
+            team = ownerTeam;
+            stats = unitStats;
+
+            if (_health == null) _health = GetComponent<HealthComponent>();
+            if (_agent == null) _agent = GetComponent<NavMeshAgent>();
+
+            if (stats != null)
+            {
+                _health.Initialize(team, stats.maxHealth);
+                _health.SetLabel(stats.unitName);
+                _periodicSpawnTimer = stats.periodicSpawnInterval;
+            }
+
+            ConfigureAgentOrBuilding();
+            ApplyTeamVisuals();
+
+            if (triggerSpawnEffects && stats != null && stats.spawnOrJumpDamage > 0f)
+            {
+                float radius = stats.splashRadius > 0f ? stats.splashRadius : 1.5f;
+                SimpleProjectile.ApplySplashDamage(transform.position, radius, stats.spawnOrJumpDamage, team, stats.targetType);
+                SpellEffect.SpawnFlashRing(transform.position, radius, stats.cardTint, 0.25f);
+            }
+        }
+
+        private void ConfigurePhysics()
+        {
+            _rb.useGravity = false;
+            _rb.isKinematic = true;
+            _rb.collisionDetectionMode = CollisionDetectionMode.Continuous;
+            _rb.constraints = RigidbodyConstraints.FreezeRotation | RigidbodyConstraints.FreezePositionY;
+        }
+
+        private void ConfigureAgentOrBuilding()
+        {
+            if (stats == null) return;
+
+            bool isBuilding = stats.category == CardCategory.Building;
+            bool isFlying = stats.isFlying;
+
+            if (isBuilding || isFlying)
+            {
+                if (_agent != null)
+                {
+                    if (_agent.enabled && _agent.isOnNavMesh) _agent.ResetPath();
+                    _agent.enabled = false;
+                }
+
+                if (isBuilding)
+                {
+                    _obstacle = GetComponent<NavMeshObstacle>();
+                    if (_obstacle == null) _obstacle = gameObject.AddComponent<NavMeshObstacle>();
+                    _obstacle.shape = NavMeshObstacleShape.Capsule;
+                    _obstacle.radius = 0.55f;
+                    _obstacle.height = 1.5f;
+                    _obstacle.carving = false;
+                }
+                return;
+            }
+
+            if (_agent != null)
+            {
+                _agent.enabled = true;
+                _agent.speed = GetCurrentMoveSpeed();
+                _agent.angularSpeed = 720f;
+                _agent.acceleration = 24f;
+                _agent.radius = 0.35f;
+                _agent.height = 1.5f;
+                _agent.stoppingDistance = Mathf.Max(0.25f, stats.attackRange * 0.8f);
+            }
+        }
+
+        private void ApplyTeamVisuals()
+        {
+            if (visualRoot != null && stats != null)
+            {
+                visualRoot.localScale = Vector3.one * stats.visualScale;
+                float baseY = stats.isFlying ? 1.35f : 0f;
+                visualRoot.localPosition = new Vector3(0f, baseY, 0f);
+            }
+
+            Color teamColor = team == TeamSide.Player
+                ? new Color(0.18f, 0.48f, 0.96f)
+                : new Color(0.90f, 0.22f, 0.22f);
+
+            if (bodyRenderer != null)
+            {
+                bodyRenderer.GetPropertyBlock(_propBlock);
+                _propBlock.SetColor("_Color", teamColor);
+                bodyRenderer.SetPropertyBlock(_propBlock);
+            }
+
+            if (visorRenderer != null && stats != null)
+            {
+                visorRenderer.GetPropertyBlock(_propBlock);
+                _propBlock.SetColor("_Color", stats.cardTint);
+                visorRenderer.SetPropertyBlock(_propBlock);
+            }
+        }
+
+        private float GetSpeedMultiplier()
+        {
+            if (_freezeTimer > 0f) return 0f;
+            float mult = 1f;
+            if (_slowTimer > 0f) mult *= (1f - _slowAmount);
+            if (_rageTimer > 0f) mult *= _rageMultiplier;
+            return mult;
+        }
+
+        private float GetCurrentMoveSpeed()
+        {
+            return stats != null ? stats.movementSpeed * GetSpeedMultiplier() : 0f;
+        }
+
+        private float GetCurrentAttackCooldown()
+        {
+            if (stats == null) return 1f;
+            float baseCd = stats.AttackCooldown;
+            float mult = Mathf.Max(0.25f, GetSpeedMultiplier());
+            return baseCd / mult;
+        }
+
+        public void ApplyFreeze(float duration)
+        {
+            _freezeTimer = Mathf.Max(_freezeTimer, duration);
+        }
+
+        public void ApplySlow(float duration, float amount)
+        {
+            _slowTimer = Mathf.Max(_slowTimer, duration);
+            _slowAmount = Mathf.Max(_slowAmount, amount);
+        }
+
+        public void ApplyRage(float duration, float multiplier)
+        {
+            _rageTimer = Mathf.Max(_rageTimer, duration);
+            _rageMultiplier = Mathf.Max(_rageMultiplier, multiplier);
+        }
+
+        public void ApplyKnockback(Vector3 offset)
+        {
+            if (!IsAlive || stats == null || stats.category == CardCategory.Building) return;
+
+            Vector3 targetPos = transform.position + offset;
+            if (!stats.isFlying && NavMesh.SamplePosition(targetPos, out NavMeshHit hit, 1.5f, NavMesh.AllAreas))
+            {
+                targetPos = hit.position;
+            }
+
+            if (_agent != null && _agent.enabled && _agent.isOnNavMesh)
+            {
+                _agent.Warp(targetPos);
+            }
+            else
+            {
+                transform.position = targetPos;
+            }
+        }
+
+        private void Update()
+        {
+            if (!IsAlive || stats == null) return;
+            if (_matchManager != null && !_matchManager.IsMatchActive)
+            {
+                if (_agent != null && _agent.enabled && _agent.isOnNavMesh)
+                {
+                    _agent.isStopped = true;
+                }
+                return;
+            }
+
+            UpdateStatusTimers();
+
+            // Building lifetime decay (e.g. Cannon 30s)
+            if (stats.category == CardCategory.Building && stats.lifetimeSeconds > 0f)
+            {
+                float decay = (stats.maxHealth / stats.lifetimeSeconds) * Time.deltaTime;
+                _health.TakeDamage(decay);
+                if (!IsAlive) return;
+            }
+
+            // Witch periodic Skeleton spawn
+            if (stats.periodicSpawnInterval > 0f && stats.secondarySpawnUnit != null && stats.secondarySpawnCount > 0 && !IsFrozen)
+            {
+                _periodicSpawnTimer -= Time.deltaTime;
+                if (_periodicSpawnTimer <= 0f)
+                {
+                    _periodicSpawnTimer = stats.periodicSpawnInterval;
+                    SpawnPeriodicMinions();
+                }
+            }
+
+            if (_attackTimer > 0f && !IsFrozen)
+            {
+                _attackTimer -= Time.deltaTime;
+            }
+            if (_jumpCooldownTimer > 0f) _jumpCooldownTimer -= Time.deltaTime;
+            if (_riverJumpCooldown > 0f) _riverJumpCooldown -= Time.deltaTime;
+
+            UpdateAttackAnimation();
+
+            if (_isJumping)
+            {
+                UpdateJump();
+                return;
+            }
+
+            if (IsFrozen)
+            {
+                if (_agent != null && _agent.enabled && _agent.isOnNavMesh)
+                {
+                    _agent.isStopped = true;
+                }
+                return;
+            }
+
+            if (!IsPossessed)
+            {
+                UpdateAI();
+            }
+        }
+
+        private void UpdateStatusTimers()
+        {
+            if (_freezeTimer > 0f) _freezeTimer = Mathf.Max(0f, _freezeTimer - Time.deltaTime);
+            if (_slowTimer > 0f) _slowTimer = Mathf.Max(0f, _slowTimer - Time.deltaTime);
+            if (_rageTimer > 0f) _rageTimer = Mathf.Max(0f, _rageTimer - Time.deltaTime);
+
+            if (_agent != null && _agent.enabled)
+            {
+                _agent.speed = GetCurrentMoveSpeed();
+            }
+        }
+
+        private void FixedUpdate()
+        {
+            if (!IsAlive || !IsPossessed || stats == null || IsFrozen)
+            {
+                if (IsPossessed && !_rb.isKinematic) _rb.linearVelocity = Vector3.zero;
+                return;
+            }
+
+            if (_manualMoveInput.sqrMagnitude > 0.001f)
+            {
+                Vector3 dir = _manualMoveInput.normalized;
+                float spd = GetCurrentMoveSpeed();
+                Vector3 velocity = dir * spd;
+                Vector3 nextPos = _rb.position + velocity * Time.fixedDeltaTime;
+
+                if (stats.isFlying || stats.canJumpRiver)
+                {
+                    // Flying / river-jumper stays inside arena bounds
+                    nextPos.x = Mathf.Clamp(nextPos.x, -8.5f, 8.5f);
+                    nextPos.z = Mathf.Clamp(nextPos.z, -15.5f, 15.5f);
+                    _rb.linearVelocity = (nextPos - _rb.position) / Time.fixedDeltaTime;
+                }
+                else if (NavMesh.SamplePosition(nextPos, out NavMeshHit hit, 0.45f, NavMesh.AllAreas))
+                {
+                    Vector3 clampedStep = hit.position - _rb.position;
+                    clampedStep.y = 0f;
+                    _rb.linearVelocity = clampedStep / Time.fixedDeltaTime;
+                }
+                else
+                {
+                    _rb.linearVelocity = Vector3.zero;
+                }
+            }
+            else
+            {
+                _rb.linearVelocity = Vector3.zero;
+            }
+        }
+
+        public void SetYaw(float yawDegrees)
+        {
+            if (!IsPossessed) return;
+            Quaternion rot = Quaternion.Euler(0f, yawDegrees, 0f);
+            transform.rotation = rot;
+            if (_rb != null)
+            {
+                _rb.MoveRotation(rot);
+            }
+        }
+
+        public void SetPossessPromptVisible(bool visible)
+        {
+            if (_possessPromptRoot != null)
+            {
+                _possessPromptRoot.SetActive(visible && IsPossessable && !IsPossessed);
+            }
+        }
+
+        public void SetPossessed(bool possessed)
+        {
+            if (possessed && !IsPossessable) return;
+            if (IsPossessed == possessed) return;
+
+            IsPossessed = possessed;
+            _manualMoveInput = Vector3.zero;
+            _isJumping = false;
+
+            if (possessed)
+            {
+                SetPossessPromptVisible(false);
+                if (visualRoot != null) visualRoot.gameObject.SetActive(false);
+                if (_health != null) _health.SetHealthBarVisible(false);
+
+                _lockedUnit = null;
+                _lockedTower = null;
+                _isCommittedToTower = false;
+
+                if (_agent != null && _agent.enabled)
+                {
+                    _agent.ResetPath();
+                    _agent.enabled = false;
+                }
+                _rb.isKinematic = false;
+                _rb.linearVelocity = Vector3.zero;
+            }
+            else
+            {
+                if (visualRoot != null) visualRoot.gameObject.SetActive(true);
+                if (_health != null) _health.SetHealthBarVisible(true);
+
+                _rb.linearVelocity = Vector3.zero;
+                _rb.isKinematic = true;
+
+                if (!stats.isFlying && NavMesh.SamplePosition(transform.position, out NavMeshHit hit, 2.0f, NavMesh.AllAreas))
+                {
+                    transform.position = hit.position;
+                }
+
+                ConfigureAgentOrBuilding();
+                if (_agent != null && _agent.enabled)
+                {
+                    _agent.Warp(transform.position);
+                    UpdateAI();
+                }
+            }
+
+            if (possessionRing != null)
+            {
+                possessionRing.SetActive(possessed);
+            }
+        }
+
+        public void SetManualMoveInput(Vector3 worldInput)
+        {
+            worldInput.y = 0f;
+            _manualMoveInput = worldInput;
+        }
+
+        public bool TryManualAttack(Vector3 aimWorldPoint)
+        {
+            if (!IsAlive || !IsPossessed || stats == null || IsFrozen || _attackTimer > 0f)
+            {
+                return false;
+            }
+
+            Vector3 aimDir = aimWorldPoint - transform.position;
+            aimDir.y = 0f;
+            if (aimDir.sqrMagnitude > 0.01f)
+            {
+                aimDir.Normalize();
+            }
+            else
+            {
+                aimDir = transform.forward;
+            }
+
+            _attackTimer = GetCurrentAttackCooldown();
+            TriggerAttackFeedback();
+
+            if (stats.isSuicideAttack)
+            {
+                ExecuteIceSpiritExplosion(transform.position);
+                return true;
+            }
+
+            if (stats.IsRanged)
+            {
+                Vector3 origin = transform.position + Vector3.up * 1.1f + aimDir * 0.45f;
+                Vector3 destination = transform.position + aimDir * stats.attackRange + Vector3.up * 0.8f;
+
+                // Snap aim to enemy under crosshair if within range
+                HealthComponent aimedEnemy = FindBestManualAttackTarget(aimDir, stats.attackRange + 0.5f);
+                if (aimedEnemy != null)
+                {
+                    SimpleProjectile.Spawn(
+                        origin, aimedEnemy, stats.damage, 20f,
+                        ProjectileVisualType.MagicBolt, team, stats.splashRadius, stats.targetType);
+                }
+                else
+                {
+                    SimpleProjectile.SpawnToPoint(
+                        origin, destination, stats.damage, 20f,
+                        ProjectileVisualType.MagicBolt, team, stats.splashRadius, stats.targetType);
+                }
+                return true;
+            }
+
+            HealthComponent target = FindBestManualAttackTarget(aimDir, stats.attackRange + 0.5f);
+            if (target != null)
+            {
+                if (stats.splashRadius > 0f)
+                {
+                    SimpleProjectile.ApplySplashDamage(target.transform.position, stats.splashRadius, stats.damage, team, stats.targetType);
+                    SpellEffect.SpawnFlashRing(target.transform.position, stats.splashRadius, stats.cardTint, 0.18f);
+                }
+                else
+                {
+                    target.TakeDamage(stats.damage);
+                }
+            }
+            else if (stats.splashRadius > 0f)
+            {
+                Vector3 strikePoint = transform.position + aimDir * Mathf.Min(1.2f, stats.attackRange);
+                SimpleProjectile.ApplySplashDamage(strikePoint, stats.splashRadius, stats.damage, team, stats.targetType);
+                SpellEffect.SpawnFlashRing(strikePoint, stats.splashRadius, stats.cardTint, 0.18f);
+            }
+
+            return true;
+        }
+
+        private void LateUpdate()
+        {
+            if (_possessPromptRoot != null && _possessPromptRoot.activeSelf)
+            {
+                if (_mainCamera == null) _mainCamera = Camera.main;
+                if (_mainCamera != null)
+                {
+                    _possessPromptRoot.transform.rotation = _mainCamera.transform.rotation;
+                }
+            }
+        }
+
+        private void UpdateAI()
+        {
+            // Building (Cannon) does not move
+            if (stats.category == CardCategory.Building)
+            {
+                UpdateStationaryBuildingAI();
+                return;
+            }
+
+            if (!stats.isFlying && (_agent == null || !_agent.enabled || !_agent.isOnNavMesh))
+            {
+                return;
+            }
+
+            if (_lockedUnit != null && !_lockedUnit.IsAlive) _lockedUnit = null;
+            if (_lockedTower != null && !_lockedTower.IsAlive)
+            {
+                _lockedTower = null;
+                _isCommittedToTower = false;
+            }
+
+            // 1. Committed in attack range of a tower -> stay stuck on that tower until it dies
+            if (_isCommittedToTower && _lockedTower != null)
+            {
+                EngageLockedTower(_lockedTower);
+                return;
+            }
+
+            // 2. Compare nearest valid enemy unit/building within sightRange vs nearest enemy tower
+            float sight = Mathf.Max(stats.sightRange, 0.5f);
+            UnitController nearestUnit = FindNearestValidEnemyUnit(sight, out float unitDist);
+            TowerController nearestTower = FindNearestEnemyTower(out float towerDist);
+
+            if (nearestUnit != null && (nearestTower == null || unitDist < towerDist))
+            {
+                _lockedUnit = nearestUnit;
+                _lockedTower = null;
+                EngageLockedUnit(_lockedUnit, unitDist);
+            }
+            else if (nearestTower != null)
+            {
+                _lockedTower = nearestTower;
+                _lockedUnit = null;
+                EngageLockedTower(_lockedTower);
+            }
+            else
+            {
+                _lockedUnit = null;
+                _lockedTower = null;
+                if (_agent != null && _agent.enabled) _agent.isStopped = true;
+            }
+        }
+
+        private void UpdateStationaryBuildingAI()
+        {
+            UnitController target = FindNearestValidEnemyUnit(stats.attackRange, out float dist);
+            if (target == null || dist > stats.attackRange) return;
+
+            FaceDirection(target.transform.position - transform.position);
+            TryPerformAttack(target.Health, target.transform.position);
+        }
+
+        private void EngageLockedUnit(UnitController target, float dist)
+        {
+            Vector3 enemyPos = target.transform.position;
+
+            // Mega Knight leap onto target at 3.5..5.0 range
+            if (stats.spawnOrJumpDamage > 0f && stats.maxJumpRange > 0f && _jumpCooldownTimer <= 0f &&
+                dist >= stats.minJumpRange && dist <= stats.maxJumpRange)
+            {
+                BeginJump(enemyPos, 0.35f, true);
+                _jumpCooldownTimer = 1.6f;
+                return;
+            }
+
+            float effectiveRange = stats.attackRange +
+                (target.Stats != null && target.Stats.category == CardCategory.Building ? 0.55f : 0f);
+
+            if (dist <= effectiveRange)
+            {
+                if (_agent != null && _agent.enabled) _agent.isStopped = true;
+                FaceDirection(enemyPos - transform.position);
+                TryPerformAttack(target.Health, enemyPos);
+            }
+            else
+            {
+                MoveToward(enemyPos);
+            }
+        }
+
+        private void EngageLockedTower(TowerController tower)
+        {
+            Vector3 closestPoint = tower.GetClosestPoint(transform.position);
+            float dist = FlatDistance(transform.position, closestPoint);
+
+            // Mega Knight leap onto tower at 3.5..5.0 range
+            if (stats.spawnOrJumpDamage > 0f && stats.maxJumpRange > 0f && _jumpCooldownTimer <= 0f &&
+                dist >= stats.minJumpRange && dist <= stats.maxJumpRange)
+            {
+                BeginJump(closestPoint, 0.35f, true);
+                _jumpCooldownTimer = 1.6f;
+                return;
+            }
+
+            if (dist <= stats.attackRange + 0.15f)
+            {
+                _isCommittedToTower = true;
+                if (_agent != null && _agent.enabled) _agent.isStopped = true;
+                FaceDirection(closestPoint - transform.position);
+                TryPerformAttack(tower.Health, closestPoint);
+            }
+            else
+            {
+                MoveToward(closestPoint);
+            }
+        }
+
+        private void MoveToward(Vector3 worldDestination)
+        {
+            if (stats.isFlying)
+            {
+                Vector3 dir = worldDestination - transform.position;
+                dir.y = 0f;
+                if (dir.sqrMagnitude > 0.01f)
+                {
+                    dir.Normalize();
+                    transform.position += dir * (GetCurrentMoveSpeed() * Time.deltaTime);
+                    FaceDirection(dir);
+                }
+                return;
+            }
+
+            // Hog Rider direct river jump
+            if (stats.canJumpRiver && _riverJumpCooldown <= 0f)
+            {
+                float myZ = transform.position.z;
+                float destZ = worldDestination.z;
+                bool crossingRiver = (myZ < -0.9f && destZ > 0.9f && myZ > -2.3f) ||
+                                     (myZ > 0.9f && destZ < -0.9f && myZ < 2.3f);
+                if (crossingRiver)
+                {
+                    float targetZ = myZ < 0f ? 1.55f : -1.55f;
+                    Vector3 landPos = new Vector3(transform.position.x, transform.position.y, targetZ);
+                    if (NavMesh.SamplePosition(landPos, out NavMeshHit landHit, 1.5f, NavMesh.AllAreas))
+                    {
+                        BeginJump(landHit.position, 0.42f, false);
+                        _riverJumpCooldown = 2.0f;
+                        return;
+                    }
+                }
+            }
+
+            if (_agent != null && _agent.enabled && _agent.isOnNavMesh)
+            {
+                _agent.isStopped = false;
+                Vector3 dest = NavMesh.SamplePosition(worldDestination, out NavMeshHit navHit, 1.5f, NavMesh.AllAreas)
+                    ? navHit.position
+                    : worldDestination;
+                _agent.SetDestination(dest);
+            }
+        }
+
+        private void BeginJump(Vector3 targetPos, float duration, bool impactDamage)
+        {
+            _isJumping = true;
+            _jumpStart = transform.position;
+            _jumpEnd = targetPos;
+            _jumpDuration = Mathf.Max(0.15f, duration);
+            _jumpElapsed = 0f;
+            _jumpDealsImpactDamage = impactDamage;
+
+            if (_agent != null && _agent.enabled)
+            {
+                _agent.ResetPath();
+                _agent.enabled = false;
+            }
+
+            FaceDirection(targetPos - transform.position);
+        }
+
+        private void UpdateJump()
+        {
+            _jumpElapsed += Time.deltaTime;
+            float t = Mathf.Clamp01(_jumpElapsed / _jumpDuration);
+            Vector3 pos = Vector3.Lerp(_jumpStart, _jumpEnd, t);
+            float arc = Mathf.Sin(t * Mathf.PI) * 1.25f;
+            pos.y = _jumpStart.y + arc;
+            transform.position = pos;
+
+            if (t >= 1f)
+            {
+                _isJumping = false;
+                Vector3 land = _jumpEnd;
+                land.y = _jumpStart.y;
+                if (NavMesh.SamplePosition(land, out NavMeshHit hit, 1.5f, NavMesh.AllAreas))
+                {
+                    land = hit.position;
+                }
+                transform.position = land;
+
+                if (_jumpDealsImpactDamage && stats.spawnOrJumpDamage > 0f)
+                {
+                    float r = stats.splashRadius > 0f ? stats.splashRadius : 1.5f;
+                    SimpleProjectile.ApplySplashDamage(land, r, stats.spawnOrJumpDamage, team, stats.targetType);
+                    SpellEffect.SpawnFlashRing(land, r, stats.cardTint, 0.25f);
+                }
+
+                ConfigureAgentOrBuilding();
+                if (_agent != null && _agent.enabled)
+                {
+                    _agent.Warp(transform.position);
+                }
+            }
+        }
+
+        private void TryPerformAttack(HealthComponent target, Vector3 targetPoint)
+        {
+            if (target == null || !target.IsAlive || _attackTimer > 0f) return;
+
+            if (stats.isSuicideAttack)
+            {
+                ExecuteIceSpiritExplosion(targetPoint);
+                return;
+            }
+
+            _attackTimer = GetCurrentAttackCooldown();
+            TriggerAttackFeedback();
+
+            if (stats.IsRanged || stats.category == CardCategory.Building)
+            {
+                Vector3 origin = transform.position + Vector3.up * 1.05f;
+                ProjectileVisualType pType = stats.category == CardCategory.Building
+                    ? ProjectileVisualType.Cannonball
+                    : ProjectileVisualType.MagicBolt;
+
+                SimpleProjectile.Spawn(
+                    origin, target, stats.damage, 18f,
+                    pType, team, stats.splashRadius, stats.targetType);
+                return;
+            }
+
+            if (stats.splashRadius > 0f)
+            {
+                SimpleProjectile.ApplySplashDamage(targetPoint, stats.splashRadius, stats.damage, team, stats.targetType);
+                SpellEffect.SpawnFlashRing(targetPoint, stats.splashRadius, stats.cardTint, 0.16f);
+            }
+            else
+            {
+                target.TakeDamage(stats.damage);
+            }
+        }
+
+        private void ExecuteIceSpiritExplosion(Vector3 center)
+        {
+            float r = stats.splashRadius > 0f ? stats.splashRadius : 1.5f;
+            SimpleProjectile.ApplySplashDamage(center, r, stats.damage, team, stats.targetType);
+            if (stats.freezeDuration > 0f)
+            {
+                for (int i = 0; i < ActiveUnits.Count; i++)
+                {
+                    UnitController u = ActiveUnits[i];
+                    if (u == null || !u.IsAlive || u.Team == team) continue;
+                    if (FlatDistance(center, u.transform.position) <= r + 0.35f)
+                    {
+                        u.ApplyFreeze(stats.freezeDuration);
+                    }
+                }
+            }
+            SpellEffect.SpawnFlashRing(center, r, new Color(0.35f, 0.85f, 1f), 0.3f);
+            _health.TakeDamage(stats.maxHealth * 10f);
+        }
+
+        private void SpawnPeriodicMinions()
+        {
+            for (int i = 0; i < stats.secondarySpawnCount; i++)
+            {
+                float angle = (i / (float)stats.secondarySpawnCount) * Mathf.PI * 2f;
+                Vector3 offset = new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle)) * 0.9f;
+                Vector3 pos = transform.position + offset;
+                if (NavMesh.SamplePosition(pos, out NavMeshHit hit, 1.5f, NavMesh.AllAreas))
+                {
+                    pos = hit.position;
+                }
+
+                // Clone this prefab's clean structure via spawner lookup or instantiate from self?
+                // Using UnitSpawner prefab reference or simple self-clone disabled? Better: find prefab via UnitSpawner!
+                var spawner = FindAnyObjectByType<ClashRoyale.Player.UnitSpawner>();
+                UnitController prefab = spawner != null ? spawner.UnitPrefab : null;
+                if (prefab == null) return;
+
+                UnitController minion = Instantiate(prefab, pos, transform.rotation);
+                minion.name = $"{team}_{stats.secondarySpawnUnit.unitName}";
+                minion.Initialize(team, stats.secondarySpawnUnit, false);
+            }
+        }
+
+        private UnitController FindNearestValidEnemyUnit(float maxRange, out float bestDistance)
+        {
+            UnitController best = null;
+            bestDistance = float.MaxValue;
+
+            for (int i = 0; i < ActiveUnits.Count; i++)
+            {
+                UnitController candidate = ActiveUnits[i];
+                if (candidate == null || !candidate.IsAlive || candidate.Team == team) continue;
+                if (!SimpleProjectile.CanHitUnit(stats.targetType, candidate)) continue;
+
+                float dist = Mathf.Sqrt(FlatDistanceSq(transform.position, candidate.transform.position));
+                if (candidate.Stats != null && candidate.Stats.category == CardCategory.Building)
+                {
+                    dist = Mathf.Max(0f, dist - 0.5f);
+                }
+
+                if (dist <= maxRange && dist < bestDistance)
+                {
+                    bestDistance = dist;
+                    best = candidate;
+                }
+            }
+
+            return best;
+        }
+
+        private TowerController FindNearestEnemyTower(out float bestDistance)
+        {
+            TowerController best = null;
+            float bestDistSq = float.MaxValue;
+
+            for (int i = 0; i < TowerController.ActiveTowers.Count; i++)
+            {
+                TowerController tower = TowerController.ActiveTowers[i];
+                if (tower == null || !tower.IsAlive || tower.Team == team) continue;
+
+                Vector3 closest = tower.GetClosestPoint(transform.position);
+                float distSq = FlatDistanceSq(transform.position, closest);
+                if (distSq < bestDistSq)
+                {
+                    bestDistSq = distSq;
+                    best = tower;
+                }
+            }
+
+            bestDistance = best != null ? Mathf.Sqrt(bestDistSq) : float.MaxValue;
+            return best;
+        }
+
+        private HealthComponent FindBestManualAttackTarget(Vector3 aimDir, float maxRange)
+        {
+            HealthComponent bestTarget = null;
+            float bestScore = float.MaxValue;
+
+            for (int i = 0; i < ActiveUnits.Count; i++)
+            {
+                UnitController candidate = ActiveUnits[i];
+                if (candidate == null || !candidate.IsAlive || candidate.Team == team) continue;
+                if (!SimpleProjectile.CanHitUnit(stats.targetType, candidate)) continue;
+
+                Vector3 toTarget = candidate.transform.position - transform.position;
+                toTarget.y = 0f;
+                float dist = toTarget.magnitude;
+                if (candidate.Stats != null && candidate.Stats.category == CardCategory.Building)
+                {
+                    dist = Mathf.Max(0f, dist - 0.5f);
+                }
+                if (dist > maxRange) continue;
+
+                float dot = dist > 0.05f ? Vector3.Dot(aimDir, toTarget / dist) : 1f;
+                if (dot >= 0.15f || (!stats.IsRanged && dist <= 1.0f))
+                {
+                    if (dist < bestScore)
+                    {
+                        bestScore = dist;
+                        bestTarget = candidate.Health;
+                    }
+                }
+            }
+
+            for (int i = 0; i < TowerController.ActiveTowers.Count; i++)
+            {
+                TowerController tower = TowerController.ActiveTowers[i];
+                if (tower == null || !tower.IsAlive || tower.Team == team) continue;
+
+                Vector3 closest = tower.GetClosestPoint(transform.position);
+                Vector3 toTower = closest - transform.position;
+                toTower.y = 0f;
+                float dist = toTower.magnitude;
+                if (dist > maxRange) continue;
+
+                float dot = dist > 0.05f ? Vector3.Dot(aimDir, toTower / dist) : 1f;
+                if (dot >= 0.10f || (!stats.IsRanged && dist <= 1.1f))
+                {
+                    if (dist < bestScore)
+                    {
+                        bestScore = dist;
+                        bestTarget = tower.Health;
+                    }
+                }
+            }
+
+            return bestTarget;
+        }
+
+        private void TriggerAttackFeedback()
+        {
+            _attackAnimTimer = 0.16f;
+        }
+
+        private void UpdateAttackAnimation()
+        {
+            if (visualRoot == null) return;
+            float baseY = (stats != null && stats.isFlying) ? 1.35f : 0f;
+
+            if (_attackAnimTimer > 0f)
+            {
+                _attackAnimTimer = Mathf.Max(0f, _attackAnimTimer - Time.deltaTime);
+                float t = Mathf.Sin((_attackAnimTimer / 0.16f) * Mathf.PI);
+                visualRoot.localPosition = new Vector3(0f, baseY, t * 0.25f);
+            }
+            else if (Mathf.Abs(visualRoot.localPosition.z) > 0.001f)
+            {
+                visualRoot.localPosition = new Vector3(0f, baseY, 0f);
+            }
+        }
+
+        private void FaceDirection(Vector3 dir)
+        {
+            dir.y = 0f;
+            if (dir.sqrMagnitude < 0.001f) return;
+
+            Quaternion targetRot = Quaternion.LookRotation(dir.normalized);
+            transform.rotation = Quaternion.Slerp(transform.rotation, targetRot, Time.deltaTime * 16f);
+        }
+
+        private void HandleDied(HealthComponent _)
+        {
+            if (stats != null)
+            {
+                if (stats.deathDamage > 0f)
+                {
+                    SimpleProjectile.ApplySplashDamage(transform.position, 2.0f, stats.deathDamage, team, TargetType.AirAndGround);
+                    SpellEffect.SpawnFlashRing(transform.position, 2.0f, stats.cardTint, 0.25f);
+                }
+
+                if (stats.deathSlowDuration > 0f)
+                {
+                    for (int i = 0; i < ActiveUnits.Count; i++)
+                    {
+                        UnitController u = ActiveUnits[i];
+                        if (u == null || !u.IsAlive || u.Team == team) continue;
+                        if (FlatDistance(transform.position, u.transform.position) <= 2.2f)
+                        {
+                            u.ApplySlow(stats.deathSlowDuration, stats.deathSlowAmount);
+                        }
+                    }
+                }
+            }
+
+            ActiveUnits.Remove(this);
+            Destroy(gameObject);
+        }
+
+        private void CreatePossessPrompt()
+        {
+            if (_possessPromptRoot != null) return;
+
+            GameObject root = new GameObject("PossessPrompt_E");
+            root.transform.SetParent(transform, false);
+            root.transform.localPosition = new Vector3(0f, 2.65f, 0f);
+            root.transform.localScale = Vector3.one * 0.02f;
+
+            Canvas canvas = root.AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.WorldSpace;
+            canvas.sortingOrder = 10;
+            canvas.worldCamera = Camera.main;
+            RectTransform rt = root.GetComponent<RectTransform>();
+            rt.sizeDelta = new Vector2(54f, 54f);
+
+            GameObject bgGo = new GameObject("BG");
+            bgGo.transform.SetParent(root.transform, false);
+            RectTransform bgRt = bgGo.AddComponent<RectTransform>();
+            bgRt.anchorMin = Vector2.zero;
+            bgRt.anchorMax = Vector2.one;
+            bgRt.sizeDelta = Vector2.zero;
+            Image bg = bgGo.AddComponent<Image>();
+            bg.color = new Color(0.08f, 0.25f, 0.55f, 0.95f);
+
+            GameObject txtGo = new GameObject("Label");
+            txtGo.transform.SetParent(root.transform, false);
+            RectTransform txtRt = txtGo.AddComponent<RectTransform>();
+            txtRt.anchorMin = Vector2.zero;
+            txtRt.anchorMax = Vector2.one;
+            txtRt.sizeDelta = Vector2.zero;
+            Text txt = txtGo.AddComponent<Text>();
+            txt.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            txt.text = "E";
+            txt.fontSize = 36;
+            txt.fontStyle = FontStyle.Bold;
+            txt.alignment = TextAnchor.MiddleCenter;
+            txt.color = new Color(1f, 0.92f, 0.25f, 1f);
+
+            _possessPromptRoot = root;
+            _possessPromptRoot.SetActive(false);
+        }
+
+        private void OnDrawGizmosSelected()
+        {
+            if (stats == null) return;
+            Gizmos.color = new Color(0.2f, 0.85f, 1f, 0.35f);
+            Gizmos.DrawWireSphere(transform.position, stats.sightRange);
+        }
+
+        private static float FlatDistance(Vector3 a, Vector3 b)
+        {
+            float dx = a.x - b.x;
+            float dz = a.z - b.z;
+            return Mathf.Sqrt(dx * dx + dz * dz);
+        }
+
+        private static float FlatDistanceSq(Vector3 a, Vector3 b)
+        {
+            float dx = a.x - b.x;
+            float dz = a.z - b.z;
+            return dx * dx + dz * dz;
+        }
+    }
+}

@@ -1,0 +1,153 @@
+using System;
+using System.Collections.Generic;
+using ClashRoyale.Core;
+using ClashRoyale.Units;
+using UnityEngine;
+
+namespace ClashRoyale.Player
+{
+    /// <summary>
+    /// Manages an 8-card deck with a 4-card active hand and Clash Royale-style card cycling.
+    /// </summary>
+    public class CardDeckManager : MonoBehaviour
+    {
+        public const int HandSize = 4;
+
+        [SerializeField] private List<UnitStats> deck = new List<UnitStats>();
+        [SerializeField] private bool shuffleOnStart = true;
+        [SerializeField] private PossessionController possessionController;
+
+        private readonly UnitStats[] _hand = new UnitStats[HandSize];
+        private readonly Queue<UnitStats> _drawQueue = new Queue<UnitStats>();
+
+        public int SelectedSlotIndex { get; private set; } = -1;
+        public bool HasSelection => SelectedSlotIndex >= 0 && SelectedSlotIndex < HandSize && _hand[SelectedSlotIndex] != null;
+        public UnitStats SelectedCard => HasSelection ? _hand[SelectedSlotIndex] : null;
+        public UnitStats NextCard => _drawQueue.Count > 0 ? _drawQueue.Peek() : null;
+
+        public event Action OnHandChanged;
+        public event Action<int> OnSelectionChanged;
+
+        private void Awake()
+        {
+            if (possessionController == null)
+            {
+                possessionController = FindAnyObjectByType<PossessionController>();
+            }
+
+            if (GameSession.ActiveDeck != null && GameSession.ActiveDeck.Count == 8)
+            {
+                deck = new List<UnitStats>(GameSession.ActiveDeck);
+            }
+            else if (GameSession.CurrentLevel != null && GameSession.CurrentLevel.playerDeck.Count > 0)
+            {
+                deck = new List<UnitStats>(GameSession.CurrentLevel.playerDeck);
+            }
+
+            InitializeDeck();
+        }
+
+        private void Update()
+        {
+            if (Time.timeScale == 0f) return;
+
+            // Optional quick number keys 1-4 alongside mouse clicking
+            if (Input.GetKeyDown(KeyCode.Alpha1)) SelectSlot(0);
+            else if (Input.GetKeyDown(KeyCode.Alpha2)) SelectSlot(1);
+            else if (Input.GetKeyDown(KeyCode.Alpha3)) SelectSlot(2);
+            else if (Input.GetKeyDown(KeyCode.Alpha4)) SelectSlot(3);
+
+            if (HasSelection && (Input.GetMouseButtonDown(1) || Input.GetKeyDown(KeyCode.Escape)))
+            {
+                ClearSelection();
+            }
+        }
+
+        public void ApplyNewDeck(List<UnitStats> newDeck)
+        {
+            if (newDeck == null || newDeck.Count != 8) return;
+            deck = new List<UnitStats>(newDeck);
+            GameSession.ActiveDeck = new List<UnitStats>(newDeck);
+            InitializeDeck();
+        }
+
+        public void InitializeDeck()
+        {
+            _drawQueue.Clear();
+            SelectedSlotIndex = -1;
+
+            if (deck.Count == 0) return;
+
+            List<UnitStats> working = new List<UnitStats>(deck);
+            if (shuffleOnStart)
+            {
+                for (int i = working.Count - 1; i > 0; i--)
+                {
+                    int j = UnityEngine.Random.Range(0, i + 1);
+                    (working[i], working[j]) = (working[j], working[i]);
+                }
+            }
+
+            for (int i = 0; i < HandSize; i++)
+            {
+                _hand[i] = i < working.Count ? working[i] : working[i % working.Count];
+            }
+
+            for (int i = HandSize; i < working.Count; i++)
+            {
+                _drawQueue.Enqueue(working[i]);
+            }
+
+            OnHandChanged?.Invoke();
+            OnSelectionChanged?.Invoke(SelectedSlotIndex);
+        }
+
+        public UnitStats GetHandCard(int slotIndex)
+        {
+            return (slotIndex >= 0 && slotIndex < HandSize) ? _hand[slotIndex] : null;
+        }
+
+        public void SelectSlot(int slotIndex)
+        {
+            if (slotIndex < 0 || slotIndex >= HandSize || _hand[slotIndex] == null) return;
+
+            if (SelectedSlotIndex == slotIndex)
+            {
+                ClearSelection();
+                return;
+            }
+
+            // Selecting a card detaches from any possessed unit so the player can place immediately
+            if (possessionController != null && possessionController.IsPossessing)
+            {
+                possessionController.ReleasePossession();
+            }
+
+            SelectedSlotIndex = slotIndex;
+            OnSelectionChanged?.Invoke(SelectedSlotIndex);
+        }
+
+        public void ClearSelection()
+        {
+            if (SelectedSlotIndex == -1) return;
+            SelectedSlotIndex = -1;
+            OnSelectionChanged?.Invoke(SelectedSlotIndex);
+        }
+
+        public void ConsumeSelectedCard()
+        {
+            if (!HasSelection) return;
+
+            UnitStats played = _hand[SelectedSlotIndex];
+            if (_drawQueue.Count > 0)
+            {
+                _hand[SelectedSlotIndex] = _drawQueue.Dequeue();
+                _drawQueue.Enqueue(played);
+            }
+
+            SelectedSlotIndex = -1;
+            OnHandChanged?.Invoke();
+            OnSelectionChanged?.Invoke(SelectedSlotIndex);
+        }
+    }
+}

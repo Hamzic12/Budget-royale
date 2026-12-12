@@ -1,0 +1,177 @@
+using System;
+using ClashRoyale.Grid;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace ClashRoyale.Combat
+{
+    /// <summary>
+    /// Shared health & team ownership component with a lightweight world-space HP bar.
+    /// </summary>
+    public class HealthComponent : MonoBehaviour
+    {
+        [SerializeField] private TeamSide team = TeamSide.Player;
+        [SerializeField] private float maxHealth = 100f;
+        [SerializeField] private float barHeightOffset = 1.65f;
+        [SerializeField] private float barWidth = 1.1f;
+
+        private Transform _barRoot;
+        private Transform _barFill;
+        private Renderer _fillRenderer;
+        private Text _nameLabel;
+        private Camera _mainCamera;
+        private static Material _sharedUnlitMaterial;
+
+        public TeamSide Team => team;
+        public float MaxHealth => maxHealth;
+        public float CurrentHealth { get; private set; }
+        public bool IsAlive => CurrentHealth > 0f;
+
+        public event Action<float, float> OnHealthChanged;
+        public event Action<HealthComponent> OnDied;
+
+        private void Awake()
+        {
+            CurrentHealth = maxHealth;
+            _mainCamera = Camera.main;
+            CreateHealthBar();
+            RefreshHealthBar();
+        }
+
+        public void Initialize(TeamSide ownerTeam, float maxHp)
+        {
+            team = ownerTeam;
+            maxHealth = Mathf.Max(1f, maxHp);
+            CurrentHealth = maxHealth;
+            UpdateFillColor();
+            RefreshHealthBar();
+            OnHealthChanged?.Invoke(CurrentHealth, maxHealth);
+        }
+
+        public void SetLabel(string label)
+        {
+            if (_barRoot == null) CreateHealthBar();
+            if (_nameLabel == null && _barRoot != null)
+            {
+                GameObject lblGo = new GameObject("NameLabel");
+                lblGo.transform.SetParent(_barRoot, false);
+                lblGo.transform.localPosition = new Vector3(0f, 0.24f, 0f);
+                lblGo.transform.localScale = Vector3.one * 0.015f;
+
+                Canvas c = lblGo.AddComponent<Canvas>();
+                c.renderMode = RenderMode.WorldSpace;
+                c.sortingOrder = 5;
+                RectTransform rt = lblGo.GetComponent<RectTransform>();
+                rt.sizeDelta = new Vector2(180f, 30f);
+
+                _nameLabel = lblGo.AddComponent<Text>();
+                _nameLabel.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+                _nameLabel.fontSize = 18;
+                _nameLabel.fontStyle = FontStyle.Bold;
+                _nameLabel.alignment = TextAnchor.MiddleCenter;
+                _nameLabel.color = Color.white;
+            }
+
+            if (_nameLabel != null)
+            {
+                _nameLabel.text = label;
+                _nameLabel.gameObject.SetActive(!string.IsNullOrEmpty(label));
+            }
+        }
+
+        public void SetHealthBarVisible(bool visible)
+        {
+            if (_barRoot != null)
+            {
+                _barRoot.gameObject.SetActive(visible);
+            }
+        }
+
+        public void TakeDamage(float amount)
+        {
+            if (!IsAlive || amount <= 0f) return;
+
+            CurrentHealth = Mathf.Max(0f, CurrentHealth - amount);
+            RefreshHealthBar();
+            OnHealthChanged?.Invoke(CurrentHealth, maxHealth);
+
+            if (CurrentHealth <= 0f)
+            {
+                OnDied?.Invoke(this);
+            }
+        }
+
+        private void LateUpdate()
+        {
+            if (_barRoot == null) return;
+            if (_mainCamera == null) _mainCamera = Camera.main;
+            if (_mainCamera != null)
+            {
+                _barRoot.rotation = _mainCamera.transform.rotation;
+            }
+        }
+
+        private void CreateHealthBar()
+        {
+            if (_barRoot != null) return;
+
+            GameObject root = new GameObject("HealthBar");
+            root.transform.SetParent(transform, false);
+            root.transform.localPosition = new Vector3(0f, barHeightOffset, 0f);
+            _barRoot = root.transform;
+
+            GameObject bg = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            bg.name = "BG";
+            DestroyImmediate(bg.GetComponent<Collider>());
+            bg.transform.SetParent(_barRoot, false);
+            bg.transform.localScale = new Vector3(barWidth + 0.08f, 0.18f, 1f);
+            SetUnlitColor(bg.GetComponent<Renderer>(), new Color(0.08f, 0.08f, 0.08f, 0.85f));
+
+            GameObject fill = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            fill.name = "Fill";
+            DestroyImmediate(fill.GetComponent<Collider>());
+            fill.transform.SetParent(_barRoot, false);
+            fill.transform.localPosition = new Vector3(0f, 0f, -0.01f);
+            fill.transform.localScale = new Vector3(barWidth, 0.12f, 1f);
+            _barFill = fill.transform;
+            _fillRenderer = fill.GetComponent<Renderer>();
+            UpdateFillColor();
+        }
+
+        private void UpdateFillColor()
+        {
+            if (_fillRenderer == null) return;
+            Color c = team == TeamSide.Player
+                ? new Color(0.22f, 0.65f, 1f)
+                : new Color(0.95f, 0.25f, 0.25f);
+            SetUnlitColor(_fillRenderer, c);
+        }
+
+        private void RefreshHealthBar()
+        {
+            if (_barFill == null) return;
+            float ratio = maxHealth > 0f ? Mathf.Clamp01(CurrentHealth / maxHealth) : 0f;
+            _barFill.localScale = new Vector3(barWidth * ratio, 0.12f, 1f);
+            _barFill.localPosition = new Vector3(-(1f - ratio) * barWidth * 0.5f, 0f, -0.01f);
+        }
+
+        private static void SetUnlitColor(Renderer rend, Color color)
+        {
+            if (rend == null) return;
+            if (_sharedUnlitMaterial == null)
+            {
+                Shader shader = Shader.Find("Unlit/Color") ?? Shader.Find("Standard");
+                _sharedUnlitMaterial = new Material(shader);
+            }
+
+            rend.sharedMaterial = _sharedUnlitMaterial;
+            rend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            rend.receiveShadows = false;
+
+            MaterialPropertyBlock block = new MaterialPropertyBlock();
+            rend.GetPropertyBlock(block);
+            block.SetColor("_Color", color);
+            rend.SetPropertyBlock(block);
+        }
+    }
+}
