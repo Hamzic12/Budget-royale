@@ -92,6 +92,43 @@ namespace ClashRoyale.Units
         public UnitController LockedUnit => _lockedUnit;
         public TowerController LockedTower => _lockedTower;
         public bool IsCommittedToTower => _isCommittedToTower;
+        public bool IsFlyingUnit => stats != null && stats.isFlying;
+        public bool IsBuildingUnit => stats != null && stats.category == CardCategory.Building;
+        public bool IsJumping => _isJumping;
+        public float CollisionMass => stats != null ? stats.EffectiveMass : 5f;
+        public float CollisionRadius => stats != null ? stats.EffectiveCollisionRadius : 0.5f;
+
+        public bool IsInAttackState
+        {
+            get
+            {
+                if (!IsAlive || stats == null || IsPossessed || stats.category == CardCategory.Building) return false;
+                if (_attackAnimTimer > 0f) return true;
+                if (_lockedUnit != null && _lockedUnit.IsAlive &&
+                    FlatDistance(transform.position, _lockedUnit.transform.position) <= stats.attackRange)
+                {
+                    return true;
+                }
+                if (_lockedTower != null && _lockedTower.IsAlive)
+                {
+                    float d = FlatDistance(transform.position, _lockedTower.GetClosestPoint(transform.position));
+                    return d <= stats.attackRange + 0.15f;
+                }
+                return false;
+            }
+        }
+
+        public Vector3 PlanarVelocity
+        {
+            get
+            {
+                Vector3 v = Vector3.zero;
+                if (IsPossessed && _rb != null) v = _rb.linearVelocity;
+                else if (_agent != null && _agent.enabled) v = _agent.velocity;
+                v.y = 0f;
+                return v;
+            }
+        }
 
         private void Awake()
         {
@@ -101,6 +138,7 @@ namespace ClashRoyale.Units
             _capsuleCollider = GetComponent<CapsuleCollider>();
             _matchManager = FindAnyObjectByType<MatchManager>();
             _propBlock = new MaterialPropertyBlock();
+            UnitCollisionResolver.EnsureExists();
 
             ArenaGrid arenaGrid = FindAnyObjectByType<ArenaGrid>();
             if (arenaGrid != null)
@@ -406,6 +444,50 @@ namespace ClashRoyale.Units
             {
                 transform.position = targetPos;
             }
+        }
+
+        /// <summary>
+        /// Applies a soft-collision push offset while respecting NavMesh (ground units) or arena bounds (flying).
+        /// Returns false if the destination is not safely walkable, in which case the unit stays put.
+        /// </summary>
+        public bool ApplyPushOffset(Vector3 offset)
+        {
+            if (!IsAlive || stats == null || IsFrozen || _isJumping) return false;
+            if (stats.category == CardCategory.Building) return false;
+
+            offset.y = 0f;
+            if (offset.sqrMagnitude < 0.0000001f) return false;
+
+            Vector3 target = transform.position + offset;
+            target.y = transform.position.y;
+
+            if (stats.isFlying)
+            {
+                target.x = Mathf.Clamp(target.x, -8.5f, 8.5f);
+                target.z = Mathf.Clamp(target.z, -15.5f, 15.5f);
+            }
+            else if (NavMesh.SamplePosition(target, out NavMeshHit hit, 0.65f, NavMesh.AllAreas))
+            {
+                target = hit.position;
+            }
+            else
+            {
+                return false;
+            }
+
+            if (IsPossessed && _rb != null)
+            {
+                _rb.position = target;
+                return true;
+            }
+
+            if (_agent != null && _agent.enabled && _agent.isOnNavMesh)
+            {
+                return _agent.Warp(target);
+            }
+
+            transform.position = target;
+            return true;
         }
 
         private void Update()

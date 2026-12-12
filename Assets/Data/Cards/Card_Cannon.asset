@@ -31,6 +31,8 @@ MonoBehaviour:
   footprintTiles: 2
   attractRangeBonus: 3
   attractStrength: 0.4
+  mass: 999
+  collisionRadius: 1
   isSuicideAttack: 0
   freezeDuration: 0
   deathDamage: 0

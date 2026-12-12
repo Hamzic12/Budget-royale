@@ -63,6 +63,12 @@ namespace ClashRoyale.Units
         [Tooltip("Distance discount applied when building-targeting troops (e.g. Hog Rider) pick a target. 0 = none.")]
         [Range(0f, 0.85f)] public float attractStrength;
 
+        [Header("Mass & Collision (Unit Pushing)")]
+        [Tooltip("Soft-collision weight for unit pushing. 0 = default by unit name (see EffectiveMass). Buildings/towers use 999.")]
+        [Min(0f)] public float mass;
+        [Tooltip("Soft-collision radius in tiles. 0 = default by unit name (see EffectiveCollisionRadius).")]
+        [Min(0f)] public float collisionRadius;
+
         [Header("Special Behaviors")]
         public bool isSuicideAttack;
         public float freezeDuration;
@@ -97,6 +103,65 @@ namespace ClashRoyale.Units
         public float AttackCooldown => hitSpeed > 0f ? hitSpeed : 0.1f;
         public bool IsPossessable => category == CardCategory.Troop;
         public bool IsRanged => attackRange >= 2.2f && !isSuicideAttack;
+
+        public float EffectiveMass => mass > 0f ? mass : GetDefaultMass();
+
+        public float EffectiveCollisionRadius => collisionRadius > 0f ? collisionRadius : GetDefaultCollisionRadius();
+
+        private float GetDefaultMass()
+        {
+            switch (unitName)
+            {
+                case "Skeletons": return 1f;
+                case "Goblin":
+                case "Goblin Gang":
+                case "Spear Goblin":
+                case "Ice Spirit": return 2f;
+                case "Musketeer":
+                case "Wizard":
+                case "Witch":
+                case "Princess":
+                case "Ice Golem": return 4f;
+                case "Knight":
+                case "Elite Barbarians": return 5f;
+                case "Hog Rider": return 6f;
+                case "Mega Knight": return 15f;
+                case "P.E.K.K.A": return 18f;
+                case "Balloon": return 5f;
+                case "Cannon": return 999f;
+                default:
+                    return category == CardCategory.Troop ? 5f : 999f;
+            }
+        }
+
+        private float GetDefaultCollisionRadius()
+        {
+            if (category == CardCategory.Building)
+            {
+                return Mathf.Max(1, footprintTiles) * 0.5f;
+            }
+
+            switch (unitName)
+            {
+                case "Skeletons": return 0.35f;
+                case "Spear Goblin": return 0.35f;
+                case "Ice Spirit": return 0.35f;
+                case "Goblin":
+                case "Goblin Gang": return 0.40f;
+                case "Musketeer":
+                case "Wizard":
+                case "Witch":
+                case "Princess":
+                case "Knight":
+                case "Ice Golem":
+                case "Elite Barbarians": return 0.50f;
+                case "Hog Rider": return 0.60f;
+                case "Mega Knight":
+                case "P.E.K.K.A": return 0.75f;
+                case "Balloon": return 0.60f;
+                default: return 0.50f;
+            }
+        }
 
         public float movementSpeed
         {
