@@ -28,6 +28,9 @@ MonoBehaviour:
   canJumpRiver: 0
   canDeployAnywhere: 0
   lifetimeSeconds: 30
+  footprintTiles: 2
+  attractRangeBonus: 3
+  attractStrength: 0.4
   isSuicideAttack: 0
   freezeDuration: 0
   deathDamage: 0
@@ -45,5 +48,5 @@ MonoBehaviour:
   isRageSpell: 0
   rageDuration: 6
   rageSpeedMultiplier: 1.35
-  visualScale: 1.15
+  visualScale: 1
   cardTint: {r: 0.38, g: 0.42, b: 0.48, a: 1}

@@ -212,15 +212,16 @@ namespace ClashRoyale.Player
             {
                 // Cannon placed centrally in front of King Tower (col 8 or 9, row 23)
                 Vector2Int cannonTile = new Vector2Int(Random.value < 0.5f ? 8 : 9, 23);
-                if (!arenaGrid.CanDeployAt(cannonTile, TeamSide.Enemy)) return false;
-                worldPos = arenaGrid.GridToWorld(cannonTile, 0.04f);
+                if (!arenaGrid.CanDeployFootprint(cannonTile, TeamSide.Enemy, card.footprintTiles)) return false;
+                worldPos = arenaGrid.GetFootprintCenter(cannonTile, card.footprintTiles, 0.04f);
                 return true;
             }
 
             // Troops: defend if player unit is on enemy side, else push left/right lane
             int laneCol = _preferLeftLane ? 3 : 14;
             _preferLeftLane = !_preferLeftLane;
-            int row = card.IsRanged ? 24 : 20;
+            // Ranged troops stay one row behind the melee line (row 23, just in front of the Princess Tower).
+            int row = card.IsRanged ? 23 : 20;
 
             for (int i = 0; i < UnitController.ActiveUnits.Count; i++)
             {

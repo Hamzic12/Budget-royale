@@ -55,6 +55,14 @@ namespace ClashRoyale.Units
         [Tooltip("Building lifetime in seconds (0 = permanent)")]
         public float lifetimeSeconds;
 
+        [Header("Footprint & Attraction")]
+        [Tooltip("Square footprint in tiles (1 = one tile, 2 = 2x2 tiles). Buildings only.")]
+        [Min(1)] public int footprintTiles = 1;
+        [Tooltip("Extra tiles beyond the attacker's sight range in which this building is considered as a target.")]
+        [Min(0f)] public float attractRangeBonus;
+        [Tooltip("Distance discount applied when building-targeting troops (e.g. Hog Rider) pick a target. 0 = none.")]
+        [Range(0f, 0.85f)] public float attractStrength;
+
         [Header("Special Behaviors")]
         public bool isSuicideAttack;
         public float freezeDuration;
@@ -76,7 +84,8 @@ namespace ClashRoyale.Units
         public float lineLength = 10.1f;
         public bool isRageSpell;
         public float rageDuration = 6f;
-        public float rageSpeedMultiplier = 1.35f;
+        [Tooltip("Multiplies both movement speed and attack rate while inside the Rage zone (1.30 = +30%).")]
+        public float rageSpeedMultiplier = 1.30f;
 
         [Header("Placeholder Visuals")]
         [Range(0.55f, 1.6f)] public float visualScale = 1f;
@@ -93,12 +102,13 @@ namespace ClashRoyale.Units
         {
             get
             {
+                // Clash Royale-accurate speeds in tiles per second.
                 switch (moveSpeedTier)
                 {
-                    case MoveSpeedTier.Slow: return 1.9f;
-                    case MoveSpeedTier.Medium: return 2.5f;
-                    case MoveSpeedTier.Fast: return 3.8f;
-                    case MoveSpeedTier.VeryFast: return 5.0f;
+                    case MoveSpeedTier.Slow: return 0.75f;
+                    case MoveSpeedTier.Medium: return 1.0f;
+                    case MoveSpeedTier.Fast: return 1.5f;
+                    case MoveSpeedTier.VeryFast: return 2.0f;
                     default: return 0f;
                 }
             }

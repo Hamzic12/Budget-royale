@@ -11,7 +11,10 @@ namespace ClashRoyale.Combat
     /// </summary>
     public class SpellEffect : MonoBehaviour
     {
-        private enum Mode { Impact, RollingLog, RageZone }
+        // The Log rolls at this speed (tiles per second).
+        private const float LogSpeedTilesPerSecond = 2.5f;
+
+        private enum Mode { Impact, RollingLog, RageZone, BarrelFlight, RageFlight }
 
         private Mode _mode;
         private UnitStats _stats;
@@ -21,17 +24,19 @@ namespace ClashRoyale.Combat
         private float _timer;
         private float _duration;
         private float _traveled;
+        private UnitStats _spawnUnit;
+        private int _spawnCount;
+        private UnitController _spawnPrefab;
         private readonly HashSet<HealthComponent> _hitOnce = new HashSet<HealthComponent>();
 
         public static void Cast(UnitStats spellStats, Vector3 targetWorldPos, TeamSide casterTeam, UnitController unitPrefab)
         {
             if (spellStats == null) return;
 
-            // Goblin Barrel spawns Goblins anywhere on the map
+            // Goblin Barrel flies from the King Tower and breaks open where it lands.
             if (spellStats.secondarySpawnUnit != null && spellStats.secondarySpawnCount > 0 && unitPrefab != null)
             {
-                SpawnBarrelUnits(spellStats.secondarySpawnUnit, spellStats.secondarySpawnCount, targetWorldPos, casterTeam, unitPrefab);
-                SpawnFlashRing(targetWorldPos, 1.3f, new Color(0.25f, 0.85f, 0.35f, 0.7f), 0.35f);
+                SpawnBarrelFlight(spellStats, targetWorldPos, casterTeam, unitPrefab);
                 return;
             }
 
@@ -43,7 +48,7 @@ namespace ClashRoyale.Combat
 
             if (spellStats.isRageSpell)
             {
-                SpawnRage(spellStats, targetWorldPos, casterTeam);
+                SpawnRageFlight(spellStats, targetWorldPos, casterTeam);
                 return;
             }
 
@@ -71,7 +76,7 @@ namespace ClashRoyale.Combat
         private static void SpawnImpactSpell(UnitStats stats, Vector3 targetPos, TeamSide team)
         {
             bool isRocket = stats.elixirCost >= 6;
-            Vector3 startPos = targetPos + new Vector3(isRocket ? -3f : 0f, 12f, team == TeamSide.Player ? -5f : 5f);
+            Vector3 startPos = GetSpellLaunchPoint(team, targetPos);
 
             GameObject go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
             go.name = $"Spell_{stats.unitName}";
@@ -87,7 +92,70 @@ namespace ClashRoyale.Combat
             fx._team = team;
             fx._startPos = startPos;
             fx._targetPos = targetPos + Vector3.up * 0.2f;
-            fx._duration = isRocket ? 0.55f : 0.35f;
+            float distance = Vector3.Distance(startPos, fx._targetPos);
+            fx._duration = Mathf.Clamp(distance / 25f, 0.35f, 1.1f);
+            fx._timer = 0f;
+        }
+
+        private static Vector3 GetSpellLaunchPoint(TeamSide team, Vector3 targetPos)
+        {
+            TowerController king = TowerController.FindKingTower(team);
+            if (king != null)
+            {
+                return king.SpellLaunchPoint;
+            }
+
+            // Fallback if the King Tower is already gone.
+            return targetPos + new Vector3(0f, 12f, team == TeamSide.Player ? -6f : 6f);
+        }
+
+        private static void SpawnBarrelFlight(UnitStats stats, Vector3 targetPos, TeamSide team, UnitController prefab)
+        {
+            Vector3 startPos = GetSpellLaunchPoint(team, targetPos);
+
+            GameObject go = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            go.name = $"Spell_{stats.unitName}";
+            DestroyImmediate(go.GetComponent<Collider>());
+            go.transform.position = startPos;
+            go.transform.rotation = Quaternion.Euler(0f, 0f, 90f);
+            go.transform.localScale = new Vector3(0.42f, 0.32f, 0.42f);
+
+            ApplyColor(go.GetComponent<Renderer>(), new Color(0.55f, 0.33f, 0.15f));
+
+            SpellEffect fx = go.AddComponent<SpellEffect>();
+            fx._mode = Mode.BarrelFlight;
+            fx._stats = stats;
+            fx._team = team;
+            fx._startPos = startPos;
+            fx._targetPos = targetPos + Vector3.up * 0.2f;
+            float distance = Vector3.Distance(startPos, fx._targetPos);
+            fx._duration = Mathf.Clamp(distance / 18f, 0.5f, 1.3f);
+            fx._spawnUnit = stats.secondarySpawnUnit;
+            fx._spawnCount = stats.secondarySpawnCount;
+            fx._spawnPrefab = prefab;
+            fx._timer = 0f;
+        }
+
+        private static void SpawnRageFlight(UnitStats stats, Vector3 targetPos, TeamSide team)
+        {
+            Vector3 startPos = GetSpellLaunchPoint(team, targetPos);
+
+            GameObject go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            go.name = $"Spell_{stats.unitName}";
+            DestroyImmediate(go.GetComponent<Collider>());
+            go.transform.position = startPos;
+            go.transform.localScale = Vector3.one * 0.5f;
+
+            ApplyColor(go.GetComponent<Renderer>(), new Color(0.82f, 0.20f, 0.95f));
+
+            SpellEffect fx = go.AddComponent<SpellEffect>();
+            fx._mode = Mode.RageFlight;
+            fx._stats = stats;
+            fx._team = team;
+            fx._startPos = startPos;
+            fx._targetPos = targetPos + Vector3.up * 0.2f;
+            float distance = Vector3.Distance(startPos, fx._targetPos);
+            fx._duration = Mathf.Clamp(distance / 20f, 0.4f, 1.1f);
             fx._timer = 0f;
         }
 
@@ -107,14 +175,14 @@ namespace ClashRoyale.Combat
             fx._stats = stats;
             fx._team = team;
             fx._startPos = go.transform.position;
-            fx._duration = 1.0f;
+            fx._duration = Mathf.Max(0.1f, stats.lineLength / LogSpeedTilesPerSecond);
             fx._traveled = 0f;
         }
 
         private static void SpawnRage(UnitStats stats, Vector3 center, TeamSide team)
         {
             // Initial spell damage
-            SimpleProjectile.ApplySplashDamage(center, stats.spellRadius, stats.damage, team, stats.targetType);
+            SimpleProjectile.ApplySplashDamage(center, stats.spellRadius, stats.damage, team, stats.targetType, SimpleProjectile.SpellTowerDamageMultiplier);
 
             GameObject go = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
             go.name = "Spell_RageZone";
@@ -154,7 +222,7 @@ namespace ClashRoyale.Combat
 
                 if (t >= 1f)
                 {
-                    SimpleProjectile.ApplySplashDamage(_targetPos, _stats.spellRadius, _stats.damage, _team, _stats.targetType);
+                    SimpleProjectile.ApplySplashDamage(_targetPos, _stats.spellRadius, _stats.damage, _team, _stats.targetType, SimpleProjectile.SpellTowerDamageMultiplier);
                     SpawnFlashRing(_targetPos, _stats.spellRadius, _stats.cardTint, 0.35f);
                     Destroy(gameObject);
                 }
@@ -171,6 +239,40 @@ namespace ClashRoyale.Combat
 
                 if (_traveled >= _stats.lineLength)
                 {
+                    Destroy(gameObject);
+                }
+            }
+            else if (_mode == Mode.BarrelFlight)
+            {
+                _timer += Time.deltaTime;
+                float t = Mathf.Clamp01(_timer / _duration);
+                Vector3 pos = Vector3.Lerp(_startPos, _targetPos, t);
+                pos.y += Mathf.Sin(t * Mathf.PI) * 2.2f;
+                transform.position = pos;
+                transform.Rotate(Vector3.right, 540f * Time.deltaTime, Space.Self);
+
+                if (t >= 1f)
+                {
+                    Vector3 ground = new Vector3(_targetPos.x, 0.04f, _targetPos.z);
+                    if (_spawnUnit != null && _spawnPrefab != null)
+                    {
+                        SpawnBarrelUnits(_spawnUnit, _spawnCount, ground, _team, _spawnPrefab);
+                    }
+                    SpawnFlashRing(ground, 1.3f, new Color(0.25f, 0.85f, 0.35f, 0.7f), 0.35f);
+                    Destroy(gameObject);
+                }
+            }
+            else if (_mode == Mode.RageFlight)
+            {
+                _timer += Time.deltaTime;
+                float t = Mathf.Clamp01(_timer / _duration);
+                Vector3 pos = Vector3.Lerp(_startPos, _targetPos, t);
+                pos.y += Mathf.Sin(t * Mathf.PI) * 1.6f;
+                transform.position = pos;
+
+                if (t >= 1f)
+                {
+                    SpawnRage(_stats, new Vector3(_targetPos.x, 0.04f, _targetPos.z), _team);
                     Destroy(gameObject);
                 }
             }
@@ -217,7 +319,7 @@ namespace ClashRoyale.Combat
                 if (Mathf.Abs(delta.x) <= logHalfWidth && Mathf.Abs(delta.z) <= logHalfDepth)
                 {
                     _hitOnce.Add(t.Health);
-                    t.Health.TakeDamage(_stats.damage);
+                    t.Health.TakeDamage(_stats.damage * SimpleProjectile.SpellTowerDamageMultiplier);
                 }
             }
         }

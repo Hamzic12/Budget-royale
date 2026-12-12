@@ -44,6 +44,6 @@ MonoBehaviour:
   lineLength: 10.1
   isRageSpell: 1
   rageDuration: 6
-  rageSpeedMultiplier: 1.35
+  rageSpeedMultiplier: 1.3
   visualScale: 1
   cardTint: {r: 0.75, g: 0.2, b: 0.88, a: 1}

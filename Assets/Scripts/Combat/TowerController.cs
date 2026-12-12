@@ -114,6 +114,32 @@ namespace ClashRoyale.Combat
             return transform.position;
         }
 
+        /// <summary>
+        /// Where spells cast by this team leave the King Tower.
+        /// </summary>
+        public Vector3 SpellLaunchPoint
+        {
+            get
+            {
+                if (firePoint != null) return firePoint.position;
+                return transform.position + Vector3.up * (isKingTower ? 3.2f : 1.5f);
+            }
+        }
+
+        public static TowerController FindKingTower(TeamSide forTeam)
+        {
+            for (int i = 0; i < ActiveTowers.Count; i++)
+            {
+                TowerController tower = ActiveTowers[i];
+                if (tower != null && tower.IsAlive && tower.IsKingTower && tower.Team == forTeam)
+                {
+                    return tower;
+                }
+            }
+
+            return null;
+        }
+
         private void HandleHealthChanged(float current, float max)
         {
             if (isKingTower && !_isWeaponActive && current < max && current > 0f)

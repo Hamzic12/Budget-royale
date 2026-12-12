@@ -20,6 +20,9 @@ namespace ClashRoyale.Units
     {
         public static readonly List<UnitController> ActiveUnits = new List<UnitController>();
 
+        // Mega Knight covers the jump distance at this speed (tiles per second).
+        private const float MegaKnightJumpSpeed = 4f;
+
         [Header("Configuration")]
         [SerializeField] private UnitStats stats;
         [SerializeField] private TeamSide team = TeamSide.Player;
@@ -33,14 +36,21 @@ namespace ClashRoyale.Units
         private HealthComponent _health;
         private NavMeshAgent _agent;
         private Rigidbody _rb;
+        private CapsuleCollider _capsuleCollider;
         private NavMeshObstacle _obstacle;
         private MatchManager _matchManager;
+        private float _tileSize = 1f;
 
         private float _attackTimer;
         private float _attackAnimTimer;
         private float _periodicSpawnTimer;
         private Vector3 _manualMoveInput;
         private MaterialPropertyBlock _propBlock;
+
+        private Transform _aimPivot;
+        private bool _buildingVisualBuilt;
+        private GameObject _placeholderBodyGo;
+        private GameObject _placeholderVisorGo;
 
         private UnitController _lockedUnit;
         private TowerController _lockedTower;
@@ -84,8 +94,15 @@ namespace ClashRoyale.Units
             _health = GetComponent<HealthComponent>();
             _agent = GetComponent<NavMeshAgent>();
             _rb = GetComponent<Rigidbody>();
+            _capsuleCollider = GetComponent<CapsuleCollider>();
             _matchManager = FindAnyObjectByType<MatchManager>();
             _propBlock = new MaterialPropertyBlock();
+
+            ArenaGrid arenaGrid = FindAnyObjectByType<ArenaGrid>();
+            if (arenaGrid != null)
+            {
+                _tileSize = Mathf.Max(0.01f, arenaGrid.TileSize);
+            }
 
             if (bodyRenderer == null)
             {
@@ -96,6 +113,9 @@ namespace ClashRoyale.Units
                 Transform v = visualRoot.Find("Visor");
                 if (v != null) visorRenderer = v.GetComponent<Renderer>();
             }
+
+            if (bodyRenderer != null) _placeholderBodyGo = bodyRenderer.gameObject;
+            if (visorRenderer != null) _placeholderVisorGo = visorRenderer.gameObject;
 
             ConfigurePhysics();
             CreatePossessPrompt();
@@ -141,6 +161,7 @@ namespace ClashRoyale.Units
             }
 
             ConfigureAgentOrBuilding();
+            SetupBuildingVisual();
             ApplyTeamVisuals();
 
             if (triggerSpawnEffects && stats != null && stats.spawnOrJumpDamage > 0f)
@@ -176,12 +197,23 @@ namespace ClashRoyale.Units
 
                 if (isBuilding)
                 {
+                    int footprint = Mathf.Max(1, stats.footprintTiles);
+                    float footprintWorld = footprint * _tileSize;
+
                     _obstacle = GetComponent<NavMeshObstacle>();
                     if (_obstacle == null) _obstacle = gameObject.AddComponent<NavMeshObstacle>();
                     _obstacle.shape = NavMeshObstacleShape.Capsule;
-                    _obstacle.radius = 0.55f;
-                    _obstacle.height = 1.5f;
+                    _obstacle.radius = footprintWorld * 0.5f - 0.05f;
+                    _obstacle.height = Mathf.Max(1.5f, footprintWorld * 0.75f);
+                    _obstacle.center = new Vector3(0f, 0.75f, 0f);
                     _obstacle.carving = false;
+
+                    if (_capsuleCollider != null)
+                    {
+                        _capsuleCollider.radius = footprintWorld * 0.45f;
+                        _capsuleCollider.height = Mathf.Max(1.5f, footprintWorld * 0.9f);
+                        _capsuleCollider.center = new Vector3(0f, _capsuleCollider.height * 0.5f, 0f);
+                    }
                 }
                 return;
             }
@@ -196,6 +228,25 @@ namespace ClashRoyale.Units
                 _agent.height = 1.5f;
                 _agent.stoppingDistance = Mathf.Max(0.25f, stats.attackRange * 0.8f);
             }
+        }
+
+        private void SetupBuildingVisual()
+        {
+            if (_buildingVisualBuilt || stats == null || visualRoot == null) return;
+            if (stats.category != CardCategory.Building) return;
+
+            _buildingVisualBuilt = true;
+
+            // Hide the generic capsule body/visor used by troops.
+            if (_placeholderBodyGo != null) _placeholderBodyGo.SetActive(false);
+            if (_placeholderVisorGo != null) _placeholderVisorGo.SetActive(false);
+
+            float footprintWorld = Mathf.Max(1, stats.footprintTiles) * _tileSize;
+            BuildingVisuals.BuildCannon(visualRoot, footprintWorld, out _aimPivot, out Renderer carriageRenderer);
+
+            // Tint the carriage with the team colour and drop the troop visor reference.
+            if (carriageRenderer != null) bodyRenderer = carriageRenderer;
+            visorRenderer = null;
         }
 
         private void ApplyTeamVisuals()
@@ -592,10 +643,10 @@ namespace ClashRoyale.Units
 
             // 2. Compare nearest valid enemy unit/building within sightRange vs nearest enemy tower
             float sight = Mathf.Max(stats.sightRange, 0.5f);
-            UnitController nearestUnit = FindNearestValidEnemyUnit(sight, out float unitDist);
+            UnitController nearestUnit = FindNearestValidEnemyUnit(sight, out float unitDist, out float unitScore);
             TowerController nearestTower = FindNearestEnemyTower(out float towerDist);
 
-            if (nearestUnit != null && (nearestTower == null || unitDist < towerDist))
+            if (nearestUnit != null && (nearestTower == null || unitScore < towerDist))
             {
                 _lockedUnit = nearestUnit;
                 _lockedTower = null;
@@ -617,7 +668,7 @@ namespace ClashRoyale.Units
 
         private void UpdateStationaryBuildingAI()
         {
-            UnitController target = FindNearestValidEnemyUnit(stats.attackRange, out float dist);
+            UnitController target = FindNearestValidEnemyUnit(stats.attackRange, out float dist, out _);
             if (target == null || dist > stats.attackRange) return;
 
             FaceDirection(target.transform.position - transform.position);
@@ -632,13 +683,13 @@ namespace ClashRoyale.Units
             if (stats.spawnOrJumpDamage > 0f && stats.maxJumpRange > 0f && _jumpCooldownTimer <= 0f &&
                 dist >= stats.minJumpRange && dist <= stats.maxJumpRange)
             {
-                BeginJump(enemyPos, 0.35f, true);
+                float jumpDistance = FlatDistance(transform.position, enemyPos);
+                BeginJump(enemyPos, Mathf.Max(0.15f, jumpDistance / MegaKnightJumpSpeed), true);
                 _jumpCooldownTimer = 1.6f;
                 return;
             }
 
-            float effectiveRange = stats.attackRange +
-                (target.Stats != null && target.Stats.category == CardCategory.Building ? 0.55f : 0f);
+            float effectiveRange = stats.attackRange;
 
             if (dist <= effectiveRange)
             {
@@ -661,7 +712,7 @@ namespace ClashRoyale.Units
             if (stats.spawnOrJumpDamage > 0f && stats.maxJumpRange > 0f && _jumpCooldownTimer <= 0f &&
                 dist >= stats.minJumpRange && dist <= stats.maxJumpRange)
             {
-                BeginJump(closestPoint, 0.35f, true);
+                BeginJump(closestPoint, Mathf.Max(0.15f, dist / MegaKnightJumpSpeed), true);
                 _jumpCooldownTimer = 1.6f;
                 return;
             }
@@ -858,10 +909,14 @@ namespace ClashRoyale.Units
             }
         }
 
-        private UnitController FindNearestValidEnemyUnit(float maxRange, out float bestDistance)
+        private UnitController FindNearestValidEnemyUnit(float maxRange, out float bestDistance, out float bestScore)
         {
             UnitController best = null;
             bestDistance = float.MaxValue;
+            bestScore = float.MaxValue;
+
+            // Attraction only applies to building-targeting troops (Hog Rider, Ice Golem, ...).
+            bool attractedByBuildings = stats.targetType == TargetType.BuildingsOnly;
 
             for (int i = 0; i < ActiveUnits.Count; i++)
             {
@@ -869,20 +924,45 @@ namespace ClashRoyale.Units
                 if (candidate == null || !candidate.IsAlive || candidate.Team == team) continue;
                 if (!SimpleProjectile.CanHitUnit(stats.targetType, candidate)) continue;
 
-                float dist = Mathf.Sqrt(FlatDistanceSq(transform.position, candidate.transform.position));
-                if (candidate.Stats != null && candidate.Stats.category == CardCategory.Building)
+                bool isBuilding = candidate.Stats != null && candidate.Stats.category == CardCategory.Building;
+                float edgeDistance = Mathf.Sqrt(FlatDistanceSq(transform.position, candidate.transform.position));
+                if (isBuilding)
                 {
-                    dist = Mathf.Max(0f, dist - 0.5f);
+                    edgeDistance = Mathf.Max(0f, edgeDistance - GetFootprintRadius(candidate.Stats));
                 }
 
-                if (dist <= maxRange && dist < bestDistance)
+                float effectiveRange = maxRange;
+                if (isBuilding && attractedByBuildings)
                 {
-                    bestDistance = dist;
+                    effectiveRange += Mathf.Max(0f, candidate.Stats.attractRangeBonus);
+                }
+
+                if (edgeDistance > effectiveRange) continue;
+
+                // The selection score can be discounted by the building's attraction, but the
+                // distance handed back to the AI stays physical so attack range checks are correct.
+                float score = edgeDistance;
+                if (isBuilding && attractedByBuildings)
+                {
+                    float pull = Mathf.Clamp(candidate.Stats.attractStrength, 0f, 0.85f);
+                    score *= 1f - pull;
+                }
+
+                if (score < bestScore)
+                {
+                    bestScore = score;
+                    bestDistance = edgeDistance;
                     best = candidate;
                 }
             }
 
             return best;
+        }
+
+        private float GetFootprintRadius(UnitStats unitStats)
+        {
+            if (unitStats == null || unitStats.category != CardCategory.Building) return 0f;
+            return Mathf.Max(1, unitStats.footprintTiles) * _tileSize * 0.5f;
         }
 
         private TowerController FindNearestEnemyTower(out float bestDistance)
@@ -924,7 +1004,7 @@ namespace ClashRoyale.Units
                 float dist = toTarget.magnitude;
                 if (candidate.Stats != null && candidate.Stats.category == CardCategory.Building)
                 {
-                    dist = Mathf.Max(0f, dist - 0.5f);
+                    dist = Mathf.Max(0f, dist - GetFootprintRadius(candidate.Stats));
                 }
                 if (dist > maxRange) continue;
 
@@ -972,6 +1052,10 @@ namespace ClashRoyale.Units
         private void UpdateAttackAnimation()
         {
             if (visualRoot == null) return;
+
+            // Buildings are stationary: no forward lunge, the turret does the aiming instead.
+            if (stats != null && stats.category == CardCategory.Building) return;
+
             float baseY = (stats != null && stats.isFlying) ? 1.35f : 0f;
 
             if (_attackAnimTimer > 0f)
@@ -992,6 +1076,14 @@ namespace ClashRoyale.Units
             if (dir.sqrMagnitude < 0.001f) return;
 
             Quaternion targetRot = Quaternion.LookRotation(dir.normalized);
+
+            // Cannon: keep the base fixed and rotate only the turret/barrel.
+            if (stats != null && stats.category == CardCategory.Building && _aimPivot != null)
+            {
+                _aimPivot.rotation = Quaternion.Slerp(_aimPivot.rotation, targetRot, Time.deltaTime * 10f);
+                return;
+            }
+
             transform.rotation = Quaternion.Slerp(transform.rotation, targetRot, Time.deltaTime * 16f);
         }
 

@@ -58,6 +58,13 @@ namespace ClashRoyale.CameraSystem
                 return;
             }
 
+            // The possessed unit can be destroyed on death without ExitFirstPerson being
+            // called first; make sure the overview FOV comes back in that case too.
+            if (_camera != null && !Mathf.Approximately(_camera.fieldOfView, overviewFov))
+            {
+                _camera.fieldOfView = overviewFov;
+            }
+
             Quaternion desiredRotation = Quaternion.Euler(overviewEulerAngles);
             transform.position = Vector3.SmoothDamp(transform.position, overviewPosition, ref _velocity, overviewReturnSmoothTime);
             transform.rotation = Quaternion.Slerp(transform.rotation, desiredRotation, Time.deltaTime * 10f);

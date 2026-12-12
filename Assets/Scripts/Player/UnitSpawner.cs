@@ -70,6 +70,10 @@ namespace ClashRoyale.Player
             {
                 validPlacement = arenaGrid.CanCastOwnSideSpell(coords, TeamSide.Player);
             }
+            else if (card.category == CardCategory.Building)
+            {
+                validPlacement = arenaGrid.CanDeployFootprint(coords, TeamSide.Player, card.footprintTiles);
+            }
             else
             {
                 validPlacement = arenaGrid.CanDeployAt(coords, TeamSide.Player);
@@ -80,7 +84,9 @@ namespace ClashRoyale.Player
                 return;
             }
 
-            Vector3 centerWorld = arenaGrid.GridToWorld(coords, 0.04f);
+            Vector3 centerWorld = card.category == CardCategory.Building
+                ? arenaGrid.GetFootprintCenter(coords, card.footprintTiles, 0.04f)
+                : arenaGrid.GridToWorld(coords, 0.04f);
             if (card.category == CardCategory.Spell)
             {
                 if (!matchManager.TrySpendElixir(card.elixirCost)) return;

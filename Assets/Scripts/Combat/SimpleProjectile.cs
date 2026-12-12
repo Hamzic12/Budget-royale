@@ -18,6 +18,11 @@ namespace ClashRoyale.Combat
     /// </summary>
     public class SimpleProjectile : MonoBehaviour
     {
+        /// <summary>
+        /// Clash Royale rule: spells deal 30% of their damage to crown towers (archer and king).
+        /// </summary>
+        public const float SpellTowerDamageMultiplier = 0.3f;
+
         private HealthComponent _target;
         private Vector3 _targetPoint;
         private bool _hasTargetObject;
@@ -219,9 +224,10 @@ namespace ClashRoyale.Combat
             if (bestTarget != null) bestTarget.TakeDamage(_damage);
         }
 
-        public static void ApplySplashDamage(Vector3 center, float radius, float damage, TeamSide attackerTeam, TargetType targetType)
+        public static void ApplySplashDamage(Vector3 center, float radius, float damage, TeamSide attackerTeam, TargetType targetType, float towerDamageMultiplier = 1f)
         {
-            List<HealthComponent> hits = new List<HealthComponent>();
+            List<HealthComponent> unitHits = new List<HealthComponent>();
+            List<HealthComponent> towerHits = new List<HealthComponent>();
 
             for (int i = 0; i < UnitController.ActiveUnits.Count; i++)
             {
@@ -231,7 +237,7 @@ namespace ClashRoyale.Combat
 
                 if (FlatDist(center, u.transform.position) <= radius + 0.35f)
                 {
-                    hits.Add(u.Health);
+                    unitHits.Add(u.Health);
                 }
             }
 
@@ -242,15 +248,24 @@ namespace ClashRoyale.Combat
 
                 if (FlatDist(center, t.GetClosestPoint(center)) <= radius)
                 {
-                    hits.Add(t.Health);
+                    towerHits.Add(t.Health);
                 }
             }
 
-            for (int i = 0; i < hits.Count; i++)
+            for (int i = 0; i < unitHits.Count; i++)
             {
-                if (hits[i] != null && hits[i].IsAlive)
+                if (unitHits[i] != null && unitHits[i].IsAlive)
                 {
-                    hits[i].TakeDamage(damage);
+                    unitHits[i].TakeDamage(damage);
+                }
+            }
+
+            float towerDamage = damage * towerDamageMultiplier;
+            for (int i = 0; i < towerHits.Count; i++)
+            {
+                if (towerHits[i] != null && towerHits[i].IsAlive)
+                {
+                    towerHits[i].TakeDamage(towerDamage);
                 }
             }
         }

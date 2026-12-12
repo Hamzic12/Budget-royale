@@ -25,11 +25,12 @@ namespace ClashRoyale.Player
 
         private float _yaw;
         private float _pitch;
+        private bool _possessionActive;
 
         public UnitController SelectedUnit { get; private set; }
         public UnitController PossessedUnit { get; private set; }
         public bool HasSelectedUnit => SelectedUnit != null && SelectedUnit.IsAlive;
-        public bool IsPossessing => PossessedUnit != null && PossessedUnit.IsAlive;
+        public bool IsPossessing => _possessionActive && PossessedUnit != null && PossessedUnit.IsAlive;
 
         private void Awake()
         {
@@ -58,12 +59,14 @@ namespace ClashRoyale.Player
                 return;
             }
 
-            if (SelectedUnit != null && !SelectedUnit.IsAlive)
+            if (!HasSelectedUnit)
             {
                 ClearSelection();
             }
 
-            if (PossessedUnit != null && !PossessedUnit.IsAlive)
+            // A dead possessed unit is destroyed on death, which makes PossessedUnit a
+            // "fake null" reference, so rely on the flag instead of the field itself.
+            if (_possessionActive && (PossessedUnit == null || !PossessedUnit.IsAlive))
             {
                 ReleasePossession();
             }
@@ -175,8 +178,8 @@ namespace ClashRoyale.Player
             if (SelectedUnit != null)
             {
                 SelectedUnit.SetPossessPromptVisible(false);
-                SelectedUnit = null;
             }
+            SelectedUnit = null;
         }
 
         public void PossessUnit(UnitController unit)
@@ -193,6 +196,7 @@ namespace ClashRoyale.Player
 
             PossessedUnit = unit;
             PossessedUnit.SetPossessed(true);
+            _possessionActive = true;
 
             _yaw = PossessedUnit.transform.eulerAngles.y;
             _pitch = 8f;
@@ -211,8 +215,9 @@ namespace ClashRoyale.Player
             if (PossessedUnit != null)
             {
                 PossessedUnit.SetPossessed(false);
-                PossessedUnit = null;
             }
+            PossessedUnit = null;
+            _possessionActive = false;
 
             if (cameraController != null)
             {

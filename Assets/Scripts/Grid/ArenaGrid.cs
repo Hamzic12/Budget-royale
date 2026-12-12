@@ -184,6 +184,37 @@ namespace ClashRoyale.Grid
             return false;
         }
 
+        /// <summary>
+        /// Checks whether a square footprint anchored at <paramref name="origin"/> (growing +x/+y) can be deployed.
+        /// </summary>
+        public bool CanDeployFootprint(Vector2Int origin, TeamSide side, int footprintTiles)
+        {
+            int n = Mathf.Max(1, footprintTiles);
+            for (int dx = 0; dx < n; dx++)
+            {
+                for (int dy = 0; dy < n; dy++)
+                {
+                    if (!CanDeployAt(new Vector2Int(origin.x + dx, origin.y + dy), side))
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// World position of the center of a square footprint anchored at <paramref name="origin"/>.
+        /// </summary>
+        public Vector3 GetFootprintCenter(Vector2Int origin, int footprintTiles, float yOffset = 0f)
+        {
+            int n = Mathf.Max(1, footprintTiles);
+            Vector3 corner = GridToWorld(origin, yOffset);
+            float offset = (n - 1) * 0.5f * tileSize;
+            return corner + transform.rotation * new Vector3(offset, 0f, offset);
+        }
+
         public void SetPocketUnlocked(TeamSide forSide, LaneSide lane, bool unlocked)
         {
             if (forSide == TeamSide.Player)
