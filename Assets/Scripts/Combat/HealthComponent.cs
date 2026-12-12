@@ -96,6 +96,15 @@ namespace ClashRoyale.Combat
             }
         }
 
+        public void SetBarScale(Vector3 localScale)
+        {
+            if (_barRoot == null) CreateHealthBar();
+            if (_barRoot != null)
+            {
+                _barRoot.localScale = localScale;
+            }
+        }
+
         public void TakeDamage(float amount)
         {
             if (!IsAlive || amount <= 0f) return;

@@ -10,6 +10,7 @@ namespace ClashRoyale.Combat
     /// Defense tower controller supporting Tournament Standard (Level 11) Princess and King Towers,
     /// King Tower wake-up (on direct damage or allied Princess death), and Pocket zone unlocking.
     /// </summary>
+    [ExecuteAlways]
     [RequireComponent(typeof(HealthComponent))]
     public class TowerController : MonoBehaviour
     {
@@ -41,6 +42,8 @@ namespace ClashRoyale.Combat
         private ArenaGrid _arenaGrid;
         private float _attackTimer;
         private bool _isWeaponActive;
+        private bool _visualsBuilt;
+        private bool _editorPreviewQueued;
 
         public TeamSide Team => team;
         public bool IsKingTower => isKingTower;
@@ -51,6 +54,13 @@ namespace ClashRoyale.Combat
 
         private void Awake()
         {
+            if (!Application.isPlaying)
+            {
+                // Edit Mode preview only. Runtime initialization happens in Play/build.
+                BuildTowerVisuals();
+                return;
+            }
+
             _health = GetComponent<HealthComponent>();
             _collider = GetComponent<Collider>();
             _matchManager = FindAnyObjectByType<MatchManager>();
@@ -60,6 +70,8 @@ namespace ClashRoyale.Combat
             _health.OnHealthChanged += HandleHealthChanged;
             _health.OnDied += HandleTowerDestroyed;
 
+            BuildTowerVisuals();
+
             // Princess towers start active; King tower sleeps until damaged or allied Princess falls
             _isWeaponActive = !isKingTower;
             if (kingCannonVisual != null)
@@ -68,8 +80,78 @@ namespace ClashRoyale.Combat
             }
         }
 
+        private void BuildTowerVisuals()
+        {
+            if (_visualsBuilt || transform == null) return;
+            _visualsBuilt = true;
+
+            TowerVisuals.Build(team, isKingTower, transform, out turretHead, out kingCannonVisual, out firePoint);
+
+            if (_health != null)
+            {
+                float desiredWorldY = isKingTower ? 4.90f : 3.75f;
+                float scaleY = Mathf.Abs(transform.lossyScale.y);
+                if (scaleY > 0.001f)
+                {
+                    _health.SetBarHeight((desiredWorldY - transform.position.y) / scaleY);
+                }
+            }
+
+            NormalizeHealthBarScale();
+        }
+
+        private void NormalizeHealthBarScale()
+        {
+            if (_health == null) return;
+
+            Vector3 scale = transform.lossyScale;
+            _health.SetBarScale(new Vector3(
+                InverseScale(scale.x),
+                InverseScale(scale.y),
+                InverseScale(scale.z)));
+        }
+
+        private static float InverseScale(float value)
+        {
+            float abs = Mathf.Abs(value);
+            return abs > 0.001f ? 1f / abs : 1f;
+        }
+
+        private void OnValidate()
+        {
+            if (Application.isPlaying) return;
+
+#if UNITY_EDITOR
+            // Neither Destroy nor DestroyImmediate may be used directly inside OnValidate.
+            // Schedule the Edit Mode preview rebuild for the next editor tick instead.
+            if (!_editorPreviewQueued)
+            {
+                _editorPreviewQueued = true;
+                UnityEditor.EditorApplication.delayCall += BuildEditorPreviewDelayed;
+            }
+#endif
+        }
+
+        private void BuildEditorPreviewDelayed()
+        {
+#if UNITY_EDITOR
+            _editorPreviewQueued = false;
+#endif
+            if (Application.isPlaying || this == null) return;
+
+            _visualsBuilt = false;
+            BuildTowerVisuals();
+        }
+
         private void OnEnable()
         {
+#if UNITY_EDITOR
+            if (!UnityEditor.EditorApplication.isPlaying)
+            {
+                BuildTowerVisuals();
+                return;
+            }
+#endif
             if (!ActiveTowers.Contains(this))
             {
                 ActiveTowers.Add(this);
@@ -83,6 +165,7 @@ namespace ClashRoyale.Combat
 
         private void Update()
         {
+            if (!Application.isPlaying) return;
             if (!IsAlive || !_isWeaponActive) return;
             if (_matchManager != null && !_matchManager.IsMatchActive) return;
 

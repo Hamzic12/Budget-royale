@@ -258,7 +258,7 @@ namespace ClashRoyale.Combat
                     {
                         SpawnBarrelUnits(_spawnUnit, _spawnCount, ground, _team, _spawnPrefab);
                     }
-                    SpawnFlashRing(ground, 1.3f, new Color(0.25f, 0.85f, 0.35f, 0.7f), 0.35f);
+                    SpawnFlashRing(ground, ArenaGridCursor.BarrelPreviewRadius, new Color(0.25f, 0.85f, 0.35f, 0.7f), 0.35f);
                     Destroy(gameObject);
                 }
             }

@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using ClashRoyale.Player;
 using ClashRoyale.Units;
 using UnityEngine;
@@ -9,6 +10,9 @@ namespace ClashRoyale.Grid
     /// </summary>
     public class ArenaGridCursor : MonoBehaviour
     {
+        // Slightly larger than the actual Goblin spawn ring so the preview visibly surrounds a Princess Tower.
+        public const float BarrelPreviewRadius = 1.8f;
+
         [SerializeField] private ArenaGrid arenaGrid;
         [SerializeField] private Camera targetCamera;
         [SerializeField] private CardDeckManager deckManager;
@@ -17,13 +21,24 @@ namespace ClashRoyale.Grid
         [SerializeField] private Color invalidColor = new Color(0.95f, 0.25f, 0.25f, 0.55f);
 
         [Header("Spell Radius Preview")]
-        [SerializeField] private Color spellRadiusValidColor = new Color(0.30f, 0.85f, 1f, 0.22f);
-        [SerializeField] private Color spellRadiusInvalidColor = new Color(0.95f, 0.25f, 0.25f, 0.22f);
+        [SerializeField] private Color spellRadiusValidColor = new Color(0.30f, 0.85f, 1f, 0.30f);
+        [SerializeField] private Color spellRadiusInvalidColor = new Color(0.95f, 0.25f, 0.25f, 0.30f);
+
+        [Header("Deployment Lockout Overlay")]
+        [SerializeField] private Color forbiddenDeploymentColor = new Color(0.90f, 0f, 0f, 0.88f);
 
         private Renderer _cursorRenderer;
         private Material _runtimeMaterial;
         private Renderer _spellRadiusRenderer;
         private Material _spellRadiusMaterial;
+        private Renderer _forbiddenRenderer;
+        private Material _forbiddenMaterial;
+        private Mesh _forbiddenMesh;
+        private UnitStats _overlayCard;
+        private int _overlayFootprint;
+        private bool _overlayLeftPocketUnlocked;
+        private bool _overlayRightPocketUnlocked;
+        private bool _overlayBuilt;
         private Vector2Int? _hoveredCoords;
 
         public Vector2Int? HoveredCoords => _hoveredCoords;
@@ -36,10 +51,13 @@ namespace ClashRoyale.Grid
 
             CreateCursorQuad();
             CreateSpellRadiusDisc();
+            CreateForbiddenDeploymentOverlay();
         }
 
         private void Update()
         {
+            UpdateForbiddenDeploymentOverlay();
+
             if (arenaGrid == null || targetCamera == null || _cursorRenderer == null) return;
 
             Ray ray = targetCamera.ScreenPointToRay(Input.mousePosition);
@@ -120,7 +138,7 @@ namespace ClashRoyale.Grid
             }
             else
             {
-                float radius = isBarrel ? 1.3f : Mathf.Max(0.5f, card.spellRadius);
+                float radius = isBarrel ? BarrelPreviewRadius : Mathf.Max(0.5f, card.spellRadius);
                 width = radius * 2f;
                 depth = radius * 2f;
             }
@@ -140,6 +158,118 @@ namespace ClashRoyale.Grid
             {
                 _spellRadiusMaterial.color = valid ? spellRadiusValidColor : spellRadiusInvalidColor;
             }
+        }
+
+        private void UpdateForbiddenDeploymentOverlay()
+        {
+            UnitStats card = (deckManager != null && deckManager.HasSelection) ? deckManager.SelectedCard : null;
+            bool shouldShow = card != null
+                && arenaGrid != null
+                && !card.canDeployAnywhere
+                && card.category != CardCategory.Spell;
+
+            if (!shouldShow || _forbiddenRenderer == null)
+            {
+                if (_forbiddenRenderer != null) _forbiddenRenderer.enabled = false;
+                _overlayBuilt = false;
+                _overlayCard = null;
+                return;
+            }
+
+            int footprint = card.category == CardCategory.Building
+                ? Mathf.Max(1, card.footprintTiles)
+                : 1;
+            bool leftPocketUnlocked = arenaGrid.IsPocketUnlocked(activeTeam, LaneSide.Left);
+            bool rightPocketUnlocked = arenaGrid.IsPocketUnlocked(activeTeam, LaneSide.Right);
+
+            if (_overlayBuilt
+                && _overlayCard == card
+                && _overlayFootprint == footprint
+                && _overlayLeftPocketUnlocked == leftPocketUnlocked
+                && _overlayRightPocketUnlocked == rightPocketUnlocked)
+            {
+                _forbiddenRenderer.enabled = _forbiddenMesh != null && _forbiddenMesh.vertexCount > 0;
+                return;
+            }
+
+            RebuildForbiddenDeploymentOverlay(card, footprint, leftPocketUnlocked, rightPocketUnlocked);
+        }
+
+        private void RebuildForbiddenDeploymentOverlay(UnitStats card, int footprint, bool leftPocketUnlocked, bool rightPocketUnlocked)
+        {
+            var vertices = new List<Vector3>();
+            var normals = new List<Vector3>();
+            var uvs = new List<Vector2>();
+            var triangles = new List<int>();
+
+            float half = arenaGrid.TileSize * 0.48f;
+            for (int y = arenaGrid.RiverEndRow + 1; y < arenaGrid.Height; y++)
+            {
+                for (int x = 0; x < arenaGrid.Width; x++)
+                {
+                    Vector2Int coords = new Vector2Int(x, y);
+                    bool valid = card.category == CardCategory.Building
+                        ? arenaGrid.CanDeployFootprint(coords, activeTeam, footprint)
+                        : arenaGrid.CanDeployAt(coords, activeTeam);
+                    if (valid) continue;
+
+                    Vector3 worldCenter = arenaGrid.GridToWorld(coords, 0.12f);
+                    Vector3 localCenter = arenaGrid.transform.InverseTransformPoint(worldCenter);
+                    AddForbiddenQuad(vertices, normals, uvs, triangles, localCenter, half);
+                }
+            }
+
+            if (_forbiddenMesh != null) Destroy(_forbiddenMesh);
+            _forbiddenMesh = new Mesh
+            {
+                name = "ForbiddenDeploymentOverlayMesh",
+                hideFlags = HideFlags.DontSave
+            };
+            _forbiddenMesh.SetVertices(vertices);
+            _forbiddenMesh.SetNormals(normals);
+            _forbiddenMesh.SetUVs(0, uvs);
+            _forbiddenMesh.SetTriangles(triangles, 0);
+            _forbiddenMesh.RecalculateBounds();
+
+            MeshFilter filter = _forbiddenRenderer.GetComponent<MeshFilter>();
+            if (filter == null) filter = _forbiddenRenderer.gameObject.AddComponent<MeshFilter>();
+            filter.sharedMesh = _forbiddenMesh;
+
+            _forbiddenRenderer.enabled = triangles.Count > 0;
+
+            _overlayCard = card;
+            _overlayFootprint = footprint;
+            _overlayLeftPocketUnlocked = leftPocketUnlocked;
+            _overlayRightPocketUnlocked = rightPocketUnlocked;
+            _overlayBuilt = true;
+        }
+
+        private static void AddForbiddenQuad(
+            List<Vector3> vertices,
+            List<Vector3> normals,
+            List<Vector2> uvs,
+            List<int> triangles,
+            Vector3 center,
+            float half)
+        {
+            int start = vertices.Count;
+            vertices.Add(center + new Vector3(-half, 0f, -half));
+            vertices.Add(center + new Vector3(half, 0f, -half));
+            vertices.Add(center + new Vector3(half, 0f, half));
+            vertices.Add(center + new Vector3(-half, 0f, half));
+
+            for (int i = 0; i < 4; i++)
+            {
+                normals.Add(Vector3.up);
+                uvs.Add(Vector2.zero);
+            }
+
+            triangles.Add(start);
+            triangles.Add(start + 2);
+            triangles.Add(start + 1);
+            triangles.Add(start);
+            triangles.Add(start + 3);
+            triangles.Add(start + 2);
         }
 
         private void HideSpellPreview()
@@ -178,6 +308,24 @@ namespace ClashRoyale.Grid
             _spellRadiusRenderer.enabled = false;
         }
 
+        private void CreateForbiddenDeploymentOverlay()
+        {
+            if (arenaGrid == null) return;
+
+            GameObject visual = new GameObject("ForbiddenDeploymentOverlay");
+            visual.transform.SetParent(arenaGrid.transform, false);
+            visual.AddComponent<MeshFilter>();
+
+            _forbiddenRenderer = visual.AddComponent<MeshRenderer>();
+            _forbiddenMaterial = CreateTransparentMaterial(forbiddenDeploymentColor, 2900);
+            _forbiddenMaterial.SetInt("_Cull", (int)UnityEngine.Rendering.CullMode.Off);
+            _forbiddenMaterial.SetFloat("_Glossiness", 0f);
+            _forbiddenMaterial.SetColor("_SpecColor", Color.black);
+            _forbiddenRenderer.sharedMaterial = _forbiddenMaterial;
+            _forbiddenRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            _forbiddenRenderer.enabled = false;
+        }
+
         private static Material CreateTransparentMaterial(Color color, int renderQueue)
         {
             Material material = new Material(Shader.Find("Standard"));
@@ -203,6 +351,16 @@ namespace ClashRoyale.Grid
             if (_spellRadiusMaterial != null)
             {
                 Destroy(_spellRadiusMaterial);
+            }
+
+            if (_forbiddenMaterial != null)
+            {
+                Destroy(_forbiddenMaterial);
+            }
+
+            if (_forbiddenMesh != null)
+            {
+                Destroy(_forbiddenMesh);
             }
         }
     }
