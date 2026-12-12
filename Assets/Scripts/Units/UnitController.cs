@@ -48,7 +48,11 @@ namespace ClashRoyale.Units
         private MaterialPropertyBlock _propBlock;
 
         private Transform _aimPivot;
-        private bool _buildingVisualBuilt;
+        private UnitStats _buildingVisualStats;
+        private GameObject _buildingModelRoot;
+        private UnitStats _troopVisualStats;
+        private TeamSide _troopVisualTeam;
+        private GameObject _troopModelRoot;
         private GameObject _placeholderBodyGo;
         private GameObject _placeholderVisorGo;
 
@@ -162,6 +166,7 @@ namespace ClashRoyale.Units
 
             ConfigureAgentOrBuilding();
             SetupBuildingVisual();
+            SetupTroopVisual();
             ApplyTeamVisuals();
 
             if (triggerSpawnEffects && stats != null && stats.spawnOrJumpDamage > 0f)
@@ -232,21 +237,84 @@ namespace ClashRoyale.Units
 
         private void SetupBuildingVisual()
         {
-            if (_buildingVisualBuilt || stats == null || visualRoot == null) return;
+            if (stats == null || visualRoot == null) return;
             if (stats.category != CardCategory.Building) return;
+            if (_buildingModelRoot != null && _buildingVisualStats == stats) return;
 
-            _buildingVisualBuilt = true;
+            ClearTroopVisual();
+            DestroyVisualModel(_buildingModelRoot);
+            _buildingModelRoot = null;
+            _buildingVisualStats = stats;
 
             // Hide the generic capsule body/visor used by troops.
             if (_placeholderBodyGo != null) _placeholderBodyGo.SetActive(false);
             if (_placeholderVisorGo != null) _placeholderVisorGo.SetActive(false);
 
+            GameObject model = new GameObject("BuildingModel");
+            model.transform.SetParent(visualRoot, false);
+            _buildingModelRoot = model;
+
             float footprintWorld = Mathf.Max(1, stats.footprintTiles) * _tileSize;
-            BuildingVisuals.BuildCannon(visualRoot, footprintWorld, out _aimPivot, out Renderer carriageRenderer);
+            BuildingVisuals.BuildCannon(model.transform, footprintWorld, out _aimPivot, out Renderer carriageRenderer);
 
             // Tint the carriage with the team colour and drop the troop visor reference.
             if (carriageRenderer != null) bodyRenderer = carriageRenderer;
             visorRenderer = null;
+        }
+
+        private void SetupTroopVisual()
+        {
+            if (stats == null || visualRoot == null) return;
+            if (stats.category != CardCategory.Troop) return;
+
+            // The prefab's serialized DefaultUnitStats builds a model during Awake, so rebuild
+            // whenever the real stats or team arrive from the spawner. A container keeps the swap clean.
+            if (_troopModelRoot != null && _troopVisualStats == stats && _troopVisualTeam == team) return;
+
+            ClearBuildingVisual();
+            DestroyVisualModel(_troopModelRoot);
+            _troopModelRoot = null;
+            _troopVisualStats = stats;
+            _troopVisualTeam = team;
+
+            // Replace the generic capsule/visor with the model for this character.
+            if (_placeholderBodyGo != null) _placeholderBodyGo.SetActive(false);
+            if (_placeholderVisorGo != null) _placeholderVisorGo.SetActive(false);
+
+            GameObject model = new GameObject("TroopModel");
+            model.transform.SetParent(visualRoot, false);
+            _troopModelRoot = model;
+
+            TroopVisuals.Build(stats, team, model.transform);
+
+            // The model carries its own palette, so skip the flat team/card tint pass.
+            bodyRenderer = null;
+            visorRenderer = null;
+        }
+
+        private void ClearTroopVisual()
+        {
+            DestroyVisualModel(_troopModelRoot);
+            _troopModelRoot = null;
+            _troopVisualStats = null;
+        }
+
+        private void ClearBuildingVisual()
+        {
+            DestroyVisualModel(_buildingModelRoot);
+            _buildingModelRoot = null;
+            _buildingVisualStats = null;
+            _aimPivot = null;
+        }
+
+        private static void DestroyVisualModel(GameObject model)
+        {
+            if (model == null) return;
+
+            // Destroy is deferred in Play Mode; hide immediately so the old model can't overlap for a frame.
+            model.SetActive(false);
+            if (Application.isPlaying) Destroy(model);
+            else DestroyImmediate(model);
         }
 
         private void ApplyTeamVisuals()
@@ -256,6 +324,10 @@ namespace ClashRoyale.Units
                 visualRoot.localScale = Vector3.one * stats.visualScale;
                 float baseY = stats.isFlying ? 1.35f : 0f;
                 visualRoot.localPosition = new Vector3(0f, baseY, 0f);
+                if (_health != null)
+                {
+                    _health.SetBarHeight(1.8f * stats.visualScale + baseY);
+                }
             }
 
             Color teamColor = team == TeamSide.Player

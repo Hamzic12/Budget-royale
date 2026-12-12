@@ -87,6 +87,15 @@ namespace ClashRoyale.Combat
             }
         }
 
+        public void SetBarHeight(float offset)
+        {
+            barHeightOffset = offset;
+            if (_barRoot != null)
+            {
+                _barRoot.localPosition = new Vector3(0f, barHeightOffset, 0f);
+            }
+        }
+
         public void TakeDamage(float amount)
         {
             if (!IsAlive || amount <= 0f) return;
