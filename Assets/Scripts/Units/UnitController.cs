@@ -121,6 +121,7 @@ namespace ClashRoyale.Units
         }
         public bool IsCommittedToTower => _isCommittedToTower;
         public bool IsFlyingUnit => stats != null && stats.isFlying;
+        public bool IsMeleeUnit => stats != null && stats.category == CardCategory.Troop && !stats.IsRanged && !stats.isSuicideAttack;
         public bool IsBuildingUnit => stats != null && stats.category == CardCategory.Building;
         public bool IsJumping => _isJumping;
         public float CollisionMass => stats != null ? stats.EffectiveMass : 5f;
@@ -448,8 +449,16 @@ namespace ClashRoyale.Units
 
             // Walk bob + forward lean + lateral rock on the whole model.
             float bob = Mathf.Abs(swing) * Mathf.Lerp(0.015f, 0.055f, speedNorm);
-            model.localPosition = new Vector3(0f, bob, 0f);
-            model.localRotation = Quaternion.Euler(speedNorm * 6f, Mathf.Sin(_animPhase * 0.5f) * 2f, swing * 3.5f * speedNorm);
+
+            // Melee chop: the whole model swings into the strike with the attack feedback timer.
+            float atkT = 0f;
+            if (_attackAnimTimer > 0f && IsMeleeUnit)
+            {
+                atkT = Mathf.Sin(Mathf.Clamp01(_attackAnimTimer / 0.16f) * Mathf.PI);
+            }
+
+            model.localPosition = new Vector3(0f, bob, atkT * 0.15f);
+            model.localRotation = Quaternion.Euler(speedNorm * 6f + atkT * 22f, Mathf.Sin(_animPhase * 0.5f) * 2f, swing * 3.5f * speedNorm);
 
             // Limb swing (legs opposite, arms counter-swing). Idle keeps a gentle breathing sway.
             float legSwing = swing * 28f * speedNorm;
