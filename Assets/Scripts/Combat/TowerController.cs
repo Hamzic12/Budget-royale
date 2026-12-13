@@ -41,6 +41,7 @@ namespace ClashRoyale.Combat
         private MatchManager _matchManager;
         private ArenaGrid _arenaGrid;
         private float _attackTimer;
+        private float _freezeTimer;
         private bool _isWeaponActive;
         private bool _visualsBuilt;
         private bool _editorPreviewQueued;
@@ -50,7 +51,13 @@ namespace ClashRoyale.Combat
         public LaneSide Lane => laneSide;
         public bool IsAlive => _health != null && _health.IsAlive;
         public bool IsWeaponActive => _isWeaponActive;
+        public bool IsFrozen => _freezeTimer > 0f;
         public HealthComponent Health => _health;
+
+        public void ApplyFreeze(float duration)
+        {
+            _freezeTimer = Mathf.Max(_freezeTimer, duration);
+        }
 
         private void Awake()
         {
@@ -166,7 +173,8 @@ namespace ClashRoyale.Combat
         private void Update()
         {
             if (!Application.isPlaying) return;
-            if (!IsAlive || !_isWeaponActive) return;
+            if (_freezeTimer > 0f) _freezeTimer -= Time.deltaTime;
+            if (!IsAlive || !_isWeaponActive || IsFrozen) return;
             if (_matchManager != null && !_matchManager.IsMatchActive) return;
 
             if (_attackTimer > 0f)

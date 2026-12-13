@@ -215,6 +215,32 @@ namespace ClashRoyale.Grid
             return corner + transform.rotation * new Vector3(offset, 0f, offset);
         }
 
+        public void MarkFootprintOccupied(Vector2Int origin, int footprintTiles, GameObject occupant)
+        {
+            int n = Mathf.Max(1, footprintTiles);
+            for (int dx = 0; dx < n; dx++)
+            {
+                for (int dy = 0; dy < n; dy++)
+                {
+                    ArenaTile tile = GetTile(new Vector2Int(origin.x + dx, origin.y + dy));
+                    if (tile != null) tile.Occupant = occupant;
+                }
+            }
+        }
+
+        public void ClearFootprintOccupied(Vector2Int origin, int footprintTiles, GameObject occupant)
+        {
+            int n = Mathf.Max(1, footprintTiles);
+            for (int dx = 0; dx < n; dx++)
+            {
+                for (int dy = 0; dy < n; dy++)
+                {
+                    ArenaTile tile = GetTile(new Vector2Int(origin.x + dx, origin.y + dy));
+                    if (tile != null && tile.Occupant == occupant) tile.Occupant = null;
+                }
+            }
+        }
+
         public void SetPocketUnlocked(TeamSide forSide, LaneSide lane, bool unlocked)
         {
             if (forSide == TeamSide.Player)

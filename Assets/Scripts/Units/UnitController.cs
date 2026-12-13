@@ -35,6 +35,9 @@ namespace ClashRoyale.Units
 
         private HealthComponent _health;
         private NavMeshAgent _agent;
+        private ArenaGrid _arenaGrid;
+        private Vector2Int _footprintOrigin;
+        private bool _footprintOccupied;
         private Rigidbody _rb;
         private CapsuleCollider _capsuleCollider;
         private NavMeshObstacle _obstacle;
@@ -210,6 +213,7 @@ namespace ClashRoyale.Units
             ConfigureAgentOrBuilding();
             SetupBuildingVisual();
             SetupTroopVisual();
+            MarkFootprintOccupiedIfBuilding();
             ApplyTeamVisuals();
 
             if (triggerSpawnEffects && stats != null && stats.spawnOrJumpDamage > 0f)
@@ -218,6 +222,29 @@ namespace ClashRoyale.Units
                 SimpleProjectile.ApplySplashDamage(transform.position, radius, stats.spawnOrJumpDamage, team, stats.targetType);
                 SpellEffect.SpawnFlashRing(transform.position, radius, stats.cardTint, 0.25f);
             }
+        }
+
+        private void MarkFootprintOccupiedIfBuilding()
+        {
+            if (stats == null || stats.category != CardCategory.Building) return;
+
+            if (_arenaGrid == null) _arenaGrid = FindAnyObjectByType<ArenaGrid>();
+            if (_arenaGrid == null) return;
+
+            int n = Mathf.Max(1, stats.footprintTiles);
+            float offset = (n - 1) * 0.5f * _tileSize;
+            Vector3 corner = transform.position - new Vector3(offset, 0f, offset);
+            _footprintOrigin = _arenaGrid.WorldToGrid(corner);
+            _arenaGrid.MarkFootprintOccupied(_footprintOrigin, n, gameObject);
+            _footprintOccupied = true;
+        }
+
+        private void ClearFootprintOccupied()
+        {
+            if (!_footprintOccupied || _arenaGrid == null || stats == null) return;
+
+            _arenaGrid.ClearFootprintOccupied(_footprintOrigin, Mathf.Max(1, stats.footprintTiles), gameObject);
+            _footprintOccupied = false;
         }
 
         private void ConfigurePhysics()
@@ -1173,6 +1200,17 @@ namespace ClashRoyale.Units
                         u.ApplyFreeze(stats.freezeDuration);
                     }
                 }
+
+                // Ice Spirit freeze also hits towers in the blast (CR: it can freeze a Crown Tower).
+                for (int i = 0; i < TowerController.ActiveTowers.Count; i++)
+                {
+                    TowerController tower = TowerController.ActiveTowers[i];
+                    if (tower == null || !tower.IsAlive || tower.Team == team) continue;
+                    if (FlatDistance(center, tower.GetClosestPoint(center)) <= r + 0.35f)
+                    {
+                        tower.ApplyFreeze(stats.freezeDuration);
+                    }
+                }
             }
             SpellEffect.SpawnFlashRing(center, r, new Color(0.35f, 0.85f, 1f), 0.3f);
             _health.TakeDamage(stats.maxHealth * 10f);
@@ -1404,8 +1442,12 @@ namespace ClashRoyale.Units
 
         private void HandleDied(HealthComponent _)
         {
+            ClearFootprintOccupied();
+
             if (stats != null)
             {
+                float deathRadius = stats.splashRadius > 0f ? stats.splashRadius : 2f;
+
                 if (stats.unitName == "Balloon")
                 {
                     // Balloon drops a delayed ground bomb instead of dealing instant death damage.
@@ -1413,8 +1455,8 @@ namespace ClashRoyale.Units
                 }
                 else if (stats.deathDamage > 0f)
                 {
-                    SimpleProjectile.ApplySplashDamage(transform.position, 2.0f, stats.deathDamage, team, TargetType.AirAndGround);
-                    SpellEffect.SpawnFlashRing(transform.position, 2.0f, stats.cardTint, 0.25f);
+                    SimpleProjectile.ApplySplashDamage(transform.position, deathRadius, stats.deathDamage, team, TargetType.AirAndGround);
+                    SpellEffect.SpawnFlashRing(transform.position, deathRadius, stats.cardTint, 0.25f);
                 }
 
                 if (stats.deathSlowDuration > 0f)
@@ -1423,7 +1465,7 @@ namespace ClashRoyale.Units
                     {
                         UnitController u = ActiveUnits[i];
                         if (u == null || !u.IsAlive || u.Team == team) continue;
-                        if (FlatDistance(transform.position, u.transform.position) <= 2.2f)
+                        if (FlatDistance(transform.position, u.transform.position) <= deathRadius)
                         {
                             u.ApplySlow(stats.deathSlowDuration, stats.deathSlowAmount);
                         }

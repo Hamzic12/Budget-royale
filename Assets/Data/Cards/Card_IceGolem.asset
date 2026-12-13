@@ -36,8 +36,8 @@ MonoBehaviour:
   isSuicideAttack: 0
   freezeDuration: 0
   deathDamage: 84
-  deathSlowDuration: 2.5
-  deathSlowAmount: 0.35
+  deathSlowDuration: 2
+  deathSlowAmount: 0.3
   spawnOrJumpDamage: 0
   minJumpRange: 0
   maxJumpRange: 0
