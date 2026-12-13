@@ -168,13 +168,20 @@ namespace ClashRoyale.Player
         }
 
         /// <summary>
-        /// Goblin Gang rows: 3 stab goblins in front, 3 spear goblins behind.
-        /// Horizontal neighbour spacing 1.0 tile, rows 1.2 tiles apart.
+        /// Goblin Gang hexagon: all six goblins on a ring of radius 1.15 tiles around the
+        /// deploy point (regular hexagon, so neighbour spacing equals the radius). The 3
+        /// stab goblins take the front semicircle (front-middle + both front sides), the
+        /// 3 spear goblins the back semicircle (both back sides + back-middle).
         /// </summary>
         public static Vector3 GetGoblinGangOffset(int index, bool frontRow, TeamSide team)
         {
+            const float radius = 1.15f;
             float fwd = team == TeamSide.Player ? 1f : -1f;
-            return new Vector3((index - 1) * 1.0f, 0f, (frontRow ? 0.6f : -0.6f) * fwd);
+            float deg = frontRow
+                ? new[] { -60f, 0f, 60f }[Mathf.Clamp(index, 0, 2)]
+                : new[] { 120f, 180f, 240f }[Mathf.Clamp(index, 0, 2)];
+            float rad = deg * Mathf.Deg2Rad;
+            return new Vector3(Mathf.Sin(rad) * radius, 0f, Mathf.Cos(rad) * radius * fwd);
         }
 
         private System.Collections.Generic.List<UnitController> SpawnGang(UnitStats card, Vector3 center, TeamSide team)
