@@ -29,7 +29,13 @@ namespace ClashRoyale.Player
         private bool _possessionActive;
         private GameObject _viewModelRoot;
         private float _viewModelSwingTimer;
+        private float _viewModelSwingDuration = 0.42f;
         private float _viewModelPhase;
+        private Vector2 _viewModelSway;
+        private Vector2 _viewModelSwayVelocity;
+        private float _strafeTilt;
+        private float _strafeTiltVelocity;
+        private bool _viewModelImpactFired;
         private static readonly Dictionary<Color, Material> ViewModelMatCache = new Dictionary<Color, Material>();
 
         public UnitController SelectedUnit { get; private set; }
@@ -107,7 +113,9 @@ namespace ClashRoyale.Player
                 Vector3 aimPoint = PossessedUnit.transform.position + PossessedUnit.transform.forward * Mathf.Max(2f, PossessedUnit.Stats.attackRange);
                 if (PossessedUnit.TryManualAttack(aimPoint))
                 {
-                    _viewModelSwingTimer = 0.26f;
+                    _viewModelSwingDuration = PossessedUnit.AttackAnimationDuration;
+                    _viewModelSwingTimer = _viewModelSwingDuration;
+                    _viewModelImpactFired = false;
                 }
                 return;
             }
@@ -264,7 +272,13 @@ namespace ClashRoyale.Player
             BuildViewModelWeapon(unit.Stats.unitName, root.transform);
             _viewModelRoot = root;
             _viewModelSwingTimer = 0f;
+            _viewModelSwingDuration = Mathf.Max(0.2f, unit.AttackAnimationDuration);
             _viewModelPhase = 0f;
+            _viewModelSway = Vector2.zero;
+            _viewModelSwayVelocity = Vector2.zero;
+            _strafeTilt = 0f;
+            _strafeTiltVelocity = 0f;
+            _viewModelImpactFired = false;
         }
 
         private static readonly Vector3 ViewModelBasePos = new Vector3(0.55f, -0.52f, 0.95f);
@@ -278,27 +292,69 @@ namespace ClashRoyale.Player
                 _viewModelRoot = null;
             }
             _viewModelSwingTimer = 0f;
+            _viewModelImpactFired = false;
+            _viewModelSway = Vector2.zero;
+            _viewModelSwayVelocity = Vector2.zero;
+            _strafeTilt = 0f;
+            _strafeTiltVelocity = 0f;
         }
 
         private void AnimateViewModel()
         {
             if (_viewModelRoot == null || !IsPossessing) return;
 
+            float dt = Time.deltaTime;
             float speed = PossessedUnit.PlanarVelocity.magnitude;
             float speedNorm = Mathf.Clamp01(speed / 2f);
-            _viewModelPhase += Time.deltaTime * (2f + speed * 3.5f);
 
-            float bobY = Mathf.Sin(_viewModelPhase * 2f) * 0.018f * (0.4f + speedNorm);
-            float bobX = Mathf.Cos(_viewModelPhase) * 0.012f * speedNorm;
+            bool heavyView = PossessedUnit.Stats != null && PossessedUnit.Stats.EffectiveMass >= 12f;
+            float cadence = heavyView ? Mathf.Lerp(2.2f, 5.8f, speedNorm) : Mathf.Lerp(2.2f, 9.5f, speedNorm);
+            _viewModelPhase += dt * cadence;
 
-            float chop = 0f;
+            // Figure-8 bob: vertical double bounce + lateral single swing + subtle roll.
+            float step = _viewModelPhase;
+            float figure8X = Mathf.Cos(step) * 0.016f * speedNorm;
+            float figure8Y = Mathf.Abs(Mathf.Sin(step)) * 0.026f * speedNorm;
+            float figure8Roll = Mathf.Sin(step) * 2.4f * speedNorm;
+            float breathe = Mathf.Sin(Time.time * 1.7f) * 0.003f * (1f - speedNorm);
+
+            // Weapon sway: lags behind mouse look, then springs back to rest.
+            float lookX = Input.GetAxisRaw("Mouse X");
+            float lookY = Input.GetAxisRaw("Mouse Y");
+            Vector2 swayTarget = new Vector2(
+                Mathf.Clamp(-lookX * 0.012f, -0.032f, 0.032f),
+                Mathf.Clamp(-lookY * 0.01f, -0.024f, 0.024f));
+            _viewModelSway = Vector2.SmoothDamp(_viewModelSway, swayTarget, ref _viewModelSwayVelocity, 0.07f, Mathf.Infinity, dt);
+
+            // Lean the weapon into A/D strafing.
+            float strafe = Input.GetAxisRaw("Horizontal");
+            _strafeTilt = Mathf.SmoothDamp(_strafeTilt, strafe * 6f, ref _strafeTiltVelocity, 0.12f, Mathf.Infinity, dt);
+
+            // Identical three-phase swing to the third-person model.
+            float wind = 0f;
+            float strike = 0f;
             if (_viewModelSwingTimer > 0f)
             {
-                _viewModelSwingTimer -= Time.deltaTime;
-                float t = 1f - Mathf.Clamp01(_viewModelSwingTimer / 0.26f);
-                if (t < 0.3f) chop = -0.35f * (t / 0.3f);
-                else if (t < 0.65f) chop = Mathf.Lerp(-0.35f, 1f, (t - 0.3f) / 0.35f);
-                else chop = Mathf.Lerp(1f, 0f, (t - 0.65f) / 0.35f);
+                _viewModelSwingTimer = Mathf.Max(0f, _viewModelSwingTimer - dt);
+                ProceduralAnim.SwingPose pose = ProceduralAnim.EvaluateSwing(
+                    _viewModelSwingDuration - _viewModelSwingTimer, _viewModelSwingDuration);
+
+                wind = pose.Windup * (1f - pose.Strike);
+                strike = pose.Strike;
+
+                // Camera punch exactly on the impact frame.
+                if (!_viewModelImpactFired && pose.Impact >= 0.6f)
+                {
+                    _viewModelImpactFired = true;
+                    if (cameraController != null)
+                    {
+                        cameraController.PunchFirstPerson(2.0f, -1.0f, 1.5f);
+                    }
+                }
+            }
+            else
+            {
+                _viewModelImpactFired = false;
             }
 
             // Mega Knight jump attack: both maces raise overhead mid-air.
@@ -309,10 +365,14 @@ namespace ClashRoyale.Player
             }
 
             _viewModelRoot.transform.localPosition = new Vector3(
-                ViewModelBasePos.x + bobX,
-                ViewModelBasePos.y + bobY - chop * 0.10f + jumpRaise * 0.12f,
-                ViewModelBasePos.z + chop * 0.18f);
-            _viewModelRoot.transform.localRotation = Quaternion.Euler(-18f - chop * 55f - jumpRaise * 120f, 8f, chop * -6f);
+                ViewModelBasePos.x + figure8X + _viewModelSway.x + 0.09f * wind - 0.13f * strike,
+                ViewModelBasePos.y + figure8Y + breathe + _viewModelSway.y + 0.05f * wind - 0.16f * strike + jumpRaise * 0.12f,
+                ViewModelBasePos.z - 0.1f * wind + 0.26f * strike);
+
+            _viewModelRoot.transform.localRotation = Quaternion.Euler(
+                -18f - 32f * wind + 92f * strike - jumpRaise * 120f,
+                8f + 12f * wind - 16f * strike,
+                figure8Roll - _strafeTilt + 14f * wind - 22f * strike);
         }
 
         private static void BuildViewModelWeapon(string unitName, Transform root)
