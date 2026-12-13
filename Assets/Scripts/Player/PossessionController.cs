@@ -42,6 +42,10 @@ namespace ClashRoyale.Player
         private bool _viewModelTwoFists;
         private Transform _vmArmL;
         private Transform _vmArmR;
+        private Transform _vmArrow;
+        private Transform _vmCastOrb;
+        private float _vmCastOrbBaseScale = 1f;
+        private string _viewModelUnitName;
         private static readonly Dictionary<Color, Material> ViewModelMatCache = new Dictionary<Color, Material>();
 
         public UnitController SelectedUnit { get; private set; }
@@ -267,14 +271,40 @@ namespace ClashRoyale.Player
         private void CreateViewModel(UnitController unit)
         {
             DestroyViewModel();
-            if (unit == null || mainCamera == null || !unit.IsMeleeUnit) return;
+            if (unit == null || mainCamera == null) return;
+
+            string unitName = unit.Stats != null ? unit.Stats.unitName : null;
+            bool isRangedViewModel = unitName == "Princess" || unitName == "Wizard" || unitName == "Witch";
+            if (!unit.IsMeleeUnit && !isRangedViewModel) return;
+
+            _viewModelUnitName = unitName;
 
             // The Mega Knight fights with both fists, so his viewmodel sits centred in front of
             // the camera with one iron fist on each side instead of the usual right-hand weapon.
-            _viewModelTwoFists = unit.Stats != null && unit.Stats.unitName == "Mega Knight";
-            _viewModelBasePos = _viewModelTwoFists ? TwoFistBasePos : ViewModelBasePos;
-            _viewModelBasePitch = _viewModelTwoFists ? -10f : -18f;
-            _viewModelBaseYaw = _viewModelTwoFists ? 0f : 8f;
+            _viewModelTwoFists = unitName == "Mega Knight";
+            if (_viewModelTwoFists)
+            {
+                _viewModelBasePos = TwoFistBasePos;
+                _viewModelBasePitch = -10f;
+                _viewModelBaseYaw = 0f;
+            }
+            else if (isRangedViewModel)
+            {
+                // Ranged viewmodels sit a bit more centred / higher than the melee weapon.
+                _viewModelBasePos = unitName == "Princess"
+                    ? new Vector3(0.38f, -0.40f, 0.92f)
+                    : unitName == "Wizard"
+                        ? new Vector3(0.48f, -0.46f, 0.88f)
+                        : new Vector3(0.42f, -0.38f, 0.85f);
+                _viewModelBasePitch = unitName == "Princess" ? -6f : -12f;
+                _viewModelBaseYaw = unitName == "Princess" ? -4f : 6f;
+            }
+            else
+            {
+                _viewModelBasePos = ViewModelBasePos;
+                _viewModelBasePitch = -18f;
+                _viewModelBaseYaw = 8f;
+            }
 
             GameObject root = new GameObject("FPViewModel");
             root.transform.SetParent(mainCamera.transform, false);
@@ -282,10 +312,13 @@ namespace ClashRoyale.Player
             root.transform.localScale = Vector3.one * (_viewModelTwoFists ? 0.75f : 0.6f);
             root.transform.localRotation = Quaternion.Euler(_viewModelBasePitch, _viewModelBaseYaw, 0f);
 
-            BuildViewModelWeapon(unit.Stats.unitName, root.transform);
+            BuildViewModelWeapon(unitName, root.transform, unit.Stats != null ? unit.Stats.cardTint : Color.white);
             _viewModelRoot = root;
             _vmArmL = _viewModelTwoFists ? root.transform.Find("VmArmL") : null;
             _vmArmR = _viewModelTwoFists ? root.transform.Find("VmArmR") : null;
+            _vmArrow = root.transform.Find("VmArrow");
+            _vmCastOrb = root.transform.Find("VmOrb");
+            _vmCastOrbBaseScale = _vmCastOrb != null ? _vmCastOrb.localScale.x : 1f;
             _viewModelSwingTimer = 0f;
             _viewModelSwingDuration = Mathf.Max(0.2f, unit.AttackAnimationDuration);
             _viewModelPhase = 0f;
@@ -311,6 +344,9 @@ namespace ClashRoyale.Player
             _viewModelTwoFists = false;
             _vmArmL = null;
             _vmArmR = null;
+            _vmArrow = null;
+            _vmCastOrb = null;
+            _viewModelUnitName = null;
             _viewModelBasePos = ViewModelBasePos;
             _viewModelBasePitch = -18f;
             _viewModelBaseYaw = 8f;
@@ -372,9 +408,14 @@ namespace ClashRoyale.Player
                     if (cameraController != null)
                     {
                         bool isMega = PossessedUnit.Stats != null && PossessedUnit.Stats.unitName == "Mega Knight";
+                        bool isRangedShot = _viewModelUnitName == "Princess" || _viewModelUnitName == "Wizard" || _viewModelUnitName == "Witch";
                         if (isMega)
                         {
                             cameraController.PunchFirstPerson(3.4f, -2.0f, 2.4f);
+                        }
+                        else if (isRangedShot)
+                        {
+                            cameraController.PunchFirstPerson(0.9f, -0.5f, 0.7f);
                         }
                         else
                         {
@@ -414,6 +455,36 @@ namespace ClashRoyale.Player
                 if (_vmArmL != null) _vmArmL.localPosition = new Vector3(-0.30f - spread, 0.05f * wind - 0.03f * strike, 0f);
                 if (_vmArmR != null) _vmArmR.localPosition = new Vector3(0.30f + spread, 0.05f * wind - 0.03f * strike, 0f);
             }
+            else if (_viewModelUnitName == "Princess" || _viewModelUnitName == "Wizard" || _viewModelUnitName == "Witch")
+            {
+                // Ranged shot, not a melee chop: a small draw-back / charge on the windup,
+                // then a short forward thrust / release on the strike.
+                bool isPrincess = _viewModelUnitName == "Princess";
+                float backZ = isPrincess ? 0.06f : 0.10f;
+                float thrustZ = isPrincess ? 0.04f : 0.22f;
+
+                _viewModelRoot.transform.localPosition = new Vector3(
+                    _viewModelBasePos.x + figure8X + _viewModelSway.x,
+                    _viewModelBasePos.y + figure8Y + breathe + _viewModelSway.y + 0.05f * wind - 0.04f * strike,
+                    _viewModelBasePos.z - backZ * wind + thrustZ * strike);
+
+                _viewModelRoot.transform.localRotation = Quaternion.Euler(
+                    _viewModelBasePitch - (isPrincess ? 6f : 14f) * wind + (isPrincess ? 4f : 16f) * strike,
+                    _viewModelBaseYaw - 4f * wind + 5f * strike,
+                    figure8Roll - _strafeTilt + 3f * wind - 4f * strike);
+
+                if (isPrincess && _vmArrow != null)
+                {
+                    // Arrow is drawn back along the bow, then snaps forward on release.
+                    _vmArrow.localPosition = new Vector3(0f, 0f, -0.16f * wind + 0.04f * strike);
+                }
+                if (!isPrincess && _vmCastOrb != null)
+                {
+                    // Fireball / soul orb charges up during the windup, bursts on the cast.
+                    float s = _vmCastOrbBaseScale * (1f + 0.35f * wind - 0.15f * strike);
+                    _vmCastOrb.localScale = Vector3.one * s;
+                }
+            }
             else
             {
                 _viewModelRoot.transform.localPosition = new Vector3(
@@ -428,12 +499,14 @@ namespace ClashRoyale.Player
             }
         }
 
-        private static void BuildViewModelWeapon(string unitName, Transform root)
+        private static void BuildViewModelWeapon(string unitName, Transform root, Color accent)
         {
             Color steel = new Color(0.82f, 0.84f, 0.88f);
             Color iron = new Color(0.25f, 0.26f, 0.30f);
             Color gold = new Color(0.95f, 0.76f, 0.24f);
             Color wood = new Color(0.45f, 0.30f, 0.15f);
+            Color bone = new Color(0.90f, 0.88f, 0.77f);
+            Color skin = new Color(0.93f, 0.73f, 0.56f);
 
             switch (unitName)
             {
@@ -453,6 +526,52 @@ namespace ClashRoyale.Player
                     // and converge on the slam.
                     BuildViewModelMegaArm(root, -1);
                     BuildViewModelMegaArm(root, 1);
+                    break;
+                case "Princess":
+                    // Bow held forward, correct D profile: the grip bulges furthest toward the
+                    // target (+Z), the limbs bend back toward the archer, and the straight
+                    // string sits behind the grip (closest to the camera). The arrow rests on
+                    // the grip, nock at the string, tip pointing straight ahead.
+                    VmPart(PrimitiveType.Cube, "VmBowGrip", root, new Vector3(0f, 0f, 0.10f), new Vector3(0.06f, 0.24f, 0.07f), wood);
+                    VmPart(PrimitiveType.Cube, "VmBowWrap", root, new Vector3(0f, 0f, 0.10f), new Vector3(0.075f, 0.09f, 0.085f), gold);
+                    VmPart(PrimitiveType.Cube, "VmBowMidU", root, new Vector3(0f, 0.20f, 0.04f), new Vector3(0.05f, 0.32f, 0.05f), wood, Quaternion.Euler(-16f, 0f, 0f));
+                    VmPart(PrimitiveType.Cube, "VmBowTipU", root, new Vector3(0f, 0.44f, -0.06f), new Vector3(0.045f, 0.28f, 0.045f), wood, Quaternion.Euler(-48f, 0f, 0f));
+                    VmPart(PrimitiveType.Cube, "VmBowMidD", root, new Vector3(0f, -0.20f, 0.04f), new Vector3(0.05f, 0.32f, 0.05f), wood, Quaternion.Euler(16f, 0f, 0f));
+                    VmPart(PrimitiveType.Cube, "VmBowTipD", root, new Vector3(0f, -0.44f, -0.06f), new Vector3(0.045f, 0.28f, 0.045f), wood, Quaternion.Euler(48f, 0f, 0f));
+                    VmPart(PrimitiveType.Cube, "VmBowString", root, new Vector3(0f, 0f, -0.17f), new Vector3(0.014f, 0.95f, 0.014f), bone);
+                    // Nocked arrow (own group so it can draw back and release).
+                    GameObject arrowGroup = new GameObject("VmArrow");
+                    arrowGroup.transform.SetParent(root, false);
+                    arrowGroup.transform.localPosition = new Vector3(0f, 0f, 0.02f);
+                    VmPart(PrimitiveType.Cylinder, "VmArrowShaft", arrowGroup.transform, new Vector3(0f, 0f, 0.12f), new Vector3(0.022f, 0.30f, 0.022f), wood, Quaternion.Euler(90f, 0f, 0f));
+                    VmPart(PrimitiveType.Sphere, "VmArrowTip", arrowGroup.transform, new Vector3(0f, 0f, 0.44f), new Vector3(0.05f, 0.05f, 0.16f), steel);
+                    VmPart(PrimitiveType.Cube, "VmFletchV", arrowGroup.transform, new Vector3(0f, 0f, -0.16f), new Vector3(0.02f, 0.12f, 0.10f), accent);
+                    VmPart(PrimitiveType.Cube, "VmFletchH", arrowGroup.transform, new Vector3(0f, 0f, -0.16f), new Vector3(0.12f, 0.02f, 0.10f), accent);
+                    break;
+                case "Wizard":
+                    // Sleeved hand thrust forward with an open palm facing the target - the
+                    // fireball is cast straight out of the palm (no orb held in the hand).
+                    VmPart(PrimitiveType.Cylinder, "VmSleeve", root, new Vector3(0.18f, -0.40f, -0.05f), new Vector3(0.26f, 0.42f, 0.26f), new Color(0.18f, 0.35f, 0.85f), Quaternion.Euler(0f, 0f, 22f));
+                    VmPart(PrimitiveType.Sphere, "VmPalm", root, new Vector3(0f, 0.06f, 0.06f), new Vector3(0.34f, 0.22f, 0.36f), skin);
+                    VmPart(PrimitiveType.Cylinder, "VmFinger1", root, new Vector3(-0.12f, 0.17f, 0.20f), new Vector3(0.055f, 0.16f, 0.055f), skin, Quaternion.Euler(70f, 0f, 0f));
+                    VmPart(PrimitiveType.Cylinder, "VmFinger2", root, new Vector3(-0.04f, 0.18f, 0.21f), new Vector3(0.055f, 0.17f, 0.055f), skin, Quaternion.Euler(70f, 0f, 0f));
+                    VmPart(PrimitiveType.Cylinder, "VmFinger3", root, new Vector3(0.04f, 0.18f, 0.21f), new Vector3(0.055f, 0.17f, 0.055f), skin, Quaternion.Euler(70f, 0f, 0f));
+                    VmPart(PrimitiveType.Cylinder, "VmFinger4", root, new Vector3(0.12f, 0.17f, 0.20f), new Vector3(0.055f, 0.15f, 0.055f), skin, Quaternion.Euler(70f, 0f, 0f));
+                    VmPart(PrimitiveType.Sphere, "VmThumb", root, new Vector3(-0.19f, 0.10f, 0.14f), Vector3.one * 0.10f, skin);
+                    break;
+                case "Witch":
+                    // Staff thrust forward, ram-skull on top with its face pointing ahead (+Z);
+                    // the glowing orb in front of the skull is where the projectiles come from.
+                    VmPart(PrimitiveType.Cylinder, "VmStaff", root, new Vector3(0.08f, -0.08f, 0.05f), new Vector3(0.055f, 0.55f, 0.055f), wood, Quaternion.Euler(18f, 0f, 0f));
+                    VmPart(PrimitiveType.Cylinder, "VmStaffWrap", root, new Vector3(0.08f, -0.28f, -0.02f), new Vector3(0.075f, 0.07f, 0.075f), gold, Quaternion.Euler(18f, 0f, 0f));
+                    VmPart(PrimitiveType.Sphere, "VmSkull", root, new Vector3(0.08f, 0.42f, 0.26f), new Vector3(0.30f, 0.34f, 0.32f), bone);
+                    VmPart(PrimitiveType.Cube, "VmJaw", root, new Vector3(0.08f, 0.26f, 0.34f), new Vector3(0.20f, 0.08f, 0.16f), bone);
+                    VmPart(PrimitiveType.Sphere, "VmEyeL", root, new Vector3(0.01f, 0.46f, 0.40f), Vector3.one * 0.07f, iron);
+                    VmPart(PrimitiveType.Sphere, "VmEyeR", root, new Vector3(0.15f, 0.46f, 0.40f), Vector3.one * 0.07f, iron);
+                    VmPart(PrimitiveType.Cube, "VmNose", root, new Vector3(0.08f, 0.39f, 0.42f), new Vector3(0.04f, 0.07f, 0.03f), iron);
+                    VmPart(PrimitiveType.Cylinder, "VmHornL", root, new Vector3(-0.06f, 0.54f, 0.20f), new Vector3(0.05f, 0.18f, 0.05f), gold, Quaternion.Euler(0f, 0f, 55f));
+                    VmPart(PrimitiveType.Cylinder, "VmHornR", root, new Vector3(0.22f, 0.54f, 0.20f), new Vector3(0.05f, 0.18f, 0.05f), gold, Quaternion.Euler(0f, 0f, -55f));
+                    VmPart(PrimitiveType.Sphere, "VmOrb", root, new Vector3(0.08f, 0.30f, 0.42f), Vector3.one * 0.15f, accent);
                     break;
                 case "Goblin":
                 case "Goblin Gang":

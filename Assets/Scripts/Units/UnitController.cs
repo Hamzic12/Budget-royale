@@ -1195,7 +1195,8 @@ namespace ClashRoyale.Units
 
             if (stats.IsRanged)
             {
-                Vector3 origin = transform.position + Vector3.up * 1.1f + aimDir * 0.45f;
+                // Shots leave from the weapon (bow / palm / staff skull / musket), not the body centre.
+                Vector3 origin = GetWeaponMuzzle() + aimDir * 0.1f;
                 Vector3 destination = transform.position + aimDir * stats.attackRange + Vector3.up * 0.8f;
 
                 // Snap aim to enemy under crosshair if within range
@@ -1570,6 +1571,39 @@ namespace ClashRoyale.Units
             }
         }
 
+        /// <summary>
+        /// World position of the unit's weapon (bow grip, casting palm, staff skull, musket
+        /// muzzle...), in the unit's visual-model local space scaled by visualScale.
+        /// Projectiles spawn here instead of from the middle of the character.
+        /// </summary>
+        private Vector3 GetWeaponMuzzle()
+        {
+            float s = stats != null ? Mathf.Clamp(stats.visualScale, 0.7f, 1.8f) : 1f;
+            Vector3 forward = transform.forward;
+            forward.y = 0f;
+            forward = forward.sqrMagnitude > 0.001f ? forward.normalized : Vector3.forward;
+            Vector3 right = Vector3.Cross(Vector3.up, forward).normalized;
+
+            Vector3 local;
+            switch (stats != null ? stats.unitName : "")
+            {
+                case "Princess": local = new Vector3(-0.40f, 0.92f, 0.32f); break;
+                case "Wizard": local = new Vector3(0.34f, 1.08f, 0.44f); break;
+                case "Witch": local = new Vector3(0.38f, 1.66f, 0.30f); break;
+                case "Musketeer": local = new Vector3(0.06f, 1.16f, 0.72f); break;
+                case "Spear Goblin": local = new Vector3(0.25f, 1.00f, 0.65f); break;
+                default:
+                    if (stats != null && stats.category == CardCategory.Building)
+                    {
+                        return transform.position + Vector3.up * 1.05f * s + forward * 0.5f * s;
+                    }
+                    local = new Vector3(0f, 1.05f, 0.45f);
+                    break;
+            }
+
+            return transform.position + (right * local.x + Vector3.up * local.y + forward * local.z) * s;
+        }
+
         private void TryPerformAttack(HealthComponent target, Vector3 targetPoint)
         {
             if (target == null || !target.IsAlive || _attackTimer > 0f) return;
@@ -1592,11 +1626,14 @@ namespace ClashRoyale.Units
 
             if (stats.IsRanged || stats.category == CardCategory.Building)
             {
-                Vector3 origin = transform.position + Vector3.up * 1.05f;
+                // Shots leave from the weapon, not the body centre. Splash impacts are centred
+                // on the target itself (unit/tower centre), not its near edge.
+                Vector3 origin = GetWeaponMuzzle();
+                Vector3 splashCenter = target != null ? target.transform.position : targetPoint;
 
                 if (stats.category != CardCategory.Building && SplashProjectile.IsSplashUnit(stats))
                 {
-                    SplashProjectile.Spawn(stats, origin, targetPoint, team);
+                    SplashProjectile.Spawn(stats, origin, splashCenter, team);
                     return;
                 }
 
@@ -1630,8 +1667,10 @@ namespace ClashRoyale.Units
                 }
                 else
                 {
-                    SimpleProjectile.ApplySplashDamage(targetPoint, stats.splashRadius, stats.damage, team, stats.targetType);
-                    SpellEffect.SpawnFlashRing(targetPoint, stats.splashRadius, stats.cardTint, 0.16f);
+                    // Splash is centred on the target's centre, not its near edge.
+                    Vector3 splashCenter = target != null ? target.transform.position : targetPoint;
+                    SimpleProjectile.ApplySplashDamage(splashCenter, stats.splashRadius, stats.damage, team, stats.targetType);
+                    SpellEffect.SpawnFlashRing(splashCenter, stats.splashRadius, stats.cardTint, 0.16f);
                 }
             }
             else

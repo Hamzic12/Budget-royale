@@ -145,9 +145,9 @@ namespace ClashRoyale.Combat
 
         private static void BuildWizardModel(Transform root)
         {
-            Part(PrimitiveType.Sphere, "FireballOuter", root, Vector3.zero, Vector3.one * 0.50f, new Color(1f, 0.48f, 0.12f));
-            Part(PrimitiveType.Sphere, "FireballCore", root, new Vector3(0f, 0f, 0.12f), Vector3.one * 0.30f, new Color(1f, 0.85f, 0.30f));
-            Part(PrimitiveType.Sphere, "FireballTail", root, new Vector3(0f, 0f, -0.30f), Vector3.one * 0.36f, new Color(0.92f, 0.30f, 0.08f));
+            Part(PrimitiveType.Sphere, "FireballOuter", root, Vector3.zero, Vector3.one * 0.62f, new Color(1f, 0.48f, 0.12f));
+            Part(PrimitiveType.Sphere, "FireballCore", root, new Vector3(0f, 0f, 0.15f), Vector3.one * 0.38f, new Color(1f, 0.85f, 0.30f));
+            Part(PrimitiveType.Sphere, "FireballTail", root, new Vector3(0f, 0f, -0.36f), Vector3.one * 0.44f, new Color(0.92f, 0.30f, 0.08f));
         }
 
         private static void BuildWitchModel(Transform root)
