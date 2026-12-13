@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using ClashRoyale.CameraSystem;
 using ClashRoyale.Core;
 using ClashRoyale.Grid;
@@ -26,6 +27,10 @@ namespace ClashRoyale.Player
         private float _yaw;
         private float _pitch;
         private bool _possessionActive;
+        private GameObject _viewModelRoot;
+        private float _viewModelSwingTimer;
+        private float _viewModelPhase;
+        private static readonly Dictionary<Color, Material> ViewModelMatCache = new Dictionary<Color, Material>();
 
         public UnitController SelectedUnit { get; private set; }
         public UnitController PossessedUnit { get; private set; }
@@ -73,6 +78,7 @@ namespace ClashRoyale.Player
 
             HandleInput();
             HandleFirstPersonLookAndMovement();
+            AnimateViewModel();
         }
 
         private void HandleInput()
@@ -99,7 +105,10 @@ namespace ClashRoyale.Player
             if (IsPossessing && Input.GetMouseButton(0))
             {
                 Vector3 aimPoint = PossessedUnit.transform.position + PossessedUnit.transform.forward * Mathf.Max(2f, PossessedUnit.Stats.attackRange);
-                PossessedUnit.TryManualAttack(aimPoint);
+                if (PossessedUnit.TryManualAttack(aimPoint))
+                {
+                    _viewModelSwingTimer = 0.26f;
+                }
                 return;
             }
 
@@ -208,12 +217,16 @@ namespace ClashRoyale.Player
                 cameraController.EnterFirstPerson(PossessedUnit.transform, _pitch, eyeBonus);
             }
 
+            CreateViewModel(PossessedUnit);
+
             Cursor.lockState = CursorLockMode.Locked;
             Cursor.visible = false;
         }
 
         public void ReleasePossession()
         {
+            DestroyViewModel();
+
             if (PossessedUnit != null)
             {
                 PossessedUnit.SetPossessed(false);
@@ -233,6 +246,156 @@ namespace ClashRoyale.Player
         {
             Cursor.lockState = CursorLockMode.None;
             Cursor.visible = true;
+        }
+
+        // ---------------------------------------------------------------- First-person melee viewmodel
+
+        private void CreateViewModel(UnitController unit)
+        {
+            DestroyViewModel();
+            if (unit == null || mainCamera == null || !unit.IsMeleeUnit) return;
+
+            GameObject root = new GameObject("FPViewModel");
+            root.transform.SetParent(mainCamera.transform, false);
+            root.transform.localPosition = ViewModelBasePos;
+            root.transform.localScale = Vector3.one * 0.6f;
+            root.transform.localRotation = Quaternion.Euler(-18f, 8f, 0f);
+
+            BuildViewModelWeapon(unit.Stats.unitName, root.transform);
+            _viewModelRoot = root;
+            _viewModelSwingTimer = 0f;
+            _viewModelPhase = 0f;
+        }
+
+        private static readonly Vector3 ViewModelBasePos = new Vector3(0.55f, -0.52f, 0.95f);
+
+        private void DestroyViewModel()
+        {
+            if (_viewModelRoot != null)
+            {
+                _viewModelRoot.SetActive(false);
+                Destroy(_viewModelRoot);
+                _viewModelRoot = null;
+            }
+            _viewModelSwingTimer = 0f;
+        }
+
+        private void AnimateViewModel()
+        {
+            if (_viewModelRoot == null || !IsPossessing) return;
+
+            float speed = PossessedUnit.PlanarVelocity.magnitude;
+            float speedNorm = Mathf.Clamp01(speed / 2f);
+            _viewModelPhase += Time.deltaTime * (2f + speed * 3.5f);
+
+            float bobY = Mathf.Sin(_viewModelPhase * 2f) * 0.018f * (0.4f + speedNorm);
+            float bobX = Mathf.Cos(_viewModelPhase) * 0.012f * speedNorm;
+
+            float chop = 0f;
+            if (_viewModelSwingTimer > 0f)
+            {
+                _viewModelSwingTimer -= Time.deltaTime;
+                float t = 1f - Mathf.Clamp01(_viewModelSwingTimer / 0.26f);
+                if (t < 0.3f) chop = -0.35f * (t / 0.3f);
+                else if (t < 0.65f) chop = Mathf.Lerp(-0.35f, 1f, (t - 0.3f) / 0.35f);
+                else chop = Mathf.Lerp(1f, 0f, (t - 0.65f) / 0.35f);
+            }
+
+            _viewModelRoot.transform.localPosition = new Vector3(
+                ViewModelBasePos.x + bobX,
+                ViewModelBasePos.y + bobY - chop * 0.10f,
+                ViewModelBasePos.z + chop * 0.18f);
+            _viewModelRoot.transform.localRotation = Quaternion.Euler(-18f - chop * 55f, 8f, chop * -6f);
+        }
+
+        private static void BuildViewModelWeapon(string unitName, Transform root)
+        {
+            Color steel = new Color(0.82f, 0.84f, 0.88f);
+            Color iron = new Color(0.25f, 0.26f, 0.30f);
+            Color gold = new Color(0.95f, 0.76f, 0.24f);
+            Color wood = new Color(0.45f, 0.30f, 0.15f);
+
+            switch (unitName)
+            {
+                case "Hog Rider":
+                    VmPart(PrimitiveType.Cylinder, "VmHandle", root, Vector3.zero, new Vector3(0.06f, 0.30f, 0.06f), wood);
+                    VmPart(PrimitiveType.Cube, "VmHammerHead", root, new Vector3(0f, 0.22f, 0f), new Vector3(0.34f, 0.26f, 0.26f), iron);
+                    VmPart(PrimitiveType.Cylinder, "VmHammerBand", root, new Vector3(0f, 0.22f, 0f), new Vector3(0.30f, 0.08f, 0.30f), gold, Quaternion.Euler(90f, 0f, 0f));
+                    break;
+                case "P.E.K.K.A":
+                    VmPart(PrimitiveType.Cylinder, "VmGrip", root, Vector3.zero, new Vector3(0.07f, 0.14f, 0.07f), wood);
+                    VmPart(PrimitiveType.Cube, "VmGuard", root, new Vector3(0f, 0.10f, 0f), new Vector3(0.30f, 0.05f, 0.08f), gold);
+                    VmPart(PrimitiveType.Cube, "VmBlade", root, new Vector3(0f, 0.55f, 0f), new Vector3(0.13f, 0.85f, 0.05f), steel);
+                    break;
+                case "Mega Knight":
+                    VmPart(PrimitiveType.Cylinder, "VmGrip", root, Vector3.zero, new Vector3(0.07f, 0.16f, 0.07f), wood);
+                    VmPart(PrimitiveType.Sphere, "VmMaceHead", root, new Vector3(0f, 0.28f, 0f), Vector3.one * 0.30f, iron);
+                    VmPart(PrimitiveType.Cube, "VmSpike", root, new Vector3(0f, 0.48f, 0f), new Vector3(0.07f, 0.14f, 0.07f), steel);
+                    break;
+                case "Goblin":
+                case "Goblin Gang":
+                    VmPart(PrimitiveType.Cylinder, "VmGrip", root, Vector3.zero, new Vector3(0.05f, 0.12f, 0.05f), wood);
+                    VmPart(PrimitiveType.Cube, "VmBlade", root, new Vector3(0f, 0.22f, 0f), new Vector3(0.06f, 0.30f, 0.025f), steel);
+                    break;
+                case "Spear Goblin":
+                    VmPart(PrimitiveType.Cylinder, "VmShaft", root, Vector3.zero, new Vector3(0.05f, 0.55f, 0.05f), wood);
+                    VmPart(PrimitiveType.Sphere, "VmTip", root, new Vector3(0f, 0.62f, 0f), new Vector3(0.09f, 0.22f, 0.09f), steel);
+                    break;
+                case "Ice Golem":
+                    VmPart(PrimitiveType.Sphere, "VmFist", root, new Vector3(0f, 0.10f, 0f), Vector3.one * 0.34f, new Color(0.85f, 0.94f, 1f));
+                    VmPart(PrimitiveType.Cylinder, "VmWrist", root, new Vector3(0f, -0.10f, 0f), new Vector3(0.16f, 0.12f, 0.16f), new Color(0.55f, 0.78f, 0.95f));
+                    break;
+                case "Balloon":
+                    VmPart(PrimitiveType.Sphere, "VmBomb", root, new Vector3(0f, 0.08f, 0f), Vector3.one * 0.30f, new Color(0.10f, 0.10f, 0.12f));
+                    VmPart(PrimitiveType.Cylinder, "VmFuse", root, new Vector3(0.05f, 0.28f, 0f), new Vector3(0.04f, 0.10f, 0.04f), wood, Quaternion.Euler(0f, 0f, -35f));
+                    break;
+                default:
+                    VmPart(PrimitiveType.Cylinder, "VmGrip", root, Vector3.zero, new Vector3(0.06f, 0.14f, 0.06f), wood);
+                    VmPart(PrimitiveType.Cube, "VmGuard", root, new Vector3(0f, 0.12f, 0f), new Vector3(0.24f, 0.045f, 0.07f), gold);
+                    VmPart(PrimitiveType.Cube, "VmBlade", root, new Vector3(0f, 0.42f, 0f), new Vector3(0.08f, 0.58f, 0.035f), steel);
+                    break;
+            }
+        }
+
+        private static GameObject VmPart(
+            PrimitiveType type,
+            string partName,
+            Transform parent,
+            Vector3 pos,
+            Vector3 scale,
+            Color color,
+            Quaternion? rot = null)
+        {
+            GameObject go = GameObject.CreatePrimitive(type);
+            go.name = partName;
+
+            Collider collider = go.GetComponent<Collider>();
+            if (collider != null) Destroy(collider);
+
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = pos;
+            go.transform.localRotation = rot ?? Quaternion.identity;
+            go.transform.localScale = scale;
+
+            Renderer renderer = go.GetComponent<Renderer>();
+            if (renderer != null)
+            {
+                renderer.sharedMaterial = GetViewModelMaterial(color);
+                renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
+
+            return go;
+        }
+
+        private static Material GetViewModelMaterial(Color color)
+        {
+            if (ViewModelMatCache.TryGetValue(color, out Material cached) && cached != null) return cached;
+
+            Material material = new Material(Shader.Find("Standard"));
+            material.color = color;
+            material.SetFloat("_Glossiness", 0.25f);
+            ViewModelMatCache[color] = material;
+            return material;
         }
 
         public bool TryHitFriendlyUnit(out UnitController unit)
