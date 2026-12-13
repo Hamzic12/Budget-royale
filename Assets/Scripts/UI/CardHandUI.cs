@@ -45,7 +45,21 @@ namespace ClashRoyale.UI
                 {
                     slots[i].button.onClick.AddListener(() => OnSlotClicked(slotIndex));
                 }
+                if (slots[i] != null) ConfigureNameText(slots[i].nameText);
             }
+            ConfigureNameText(nextCardNameText);
+        }
+
+        private static void ConfigureNameText(Text text)
+        {
+            if (text == null) return;
+
+            // Long names like "Goblin Barrel" must fully fit the card slot instead of being cut off.
+            text.horizontalOverflow = HorizontalWrapMode.Wrap;
+            text.verticalOverflow = VerticalWrapMode.Overflow;
+            text.resizeTextForBestFit = true;
+            text.resizeTextMinSize = 9;
+            text.resizeTextMaxSize = Mathf.Max(10, text.fontSize);
         }
 
         private void OnEnable()

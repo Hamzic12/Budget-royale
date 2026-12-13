@@ -12,7 +12,7 @@ namespace ClashRoyale.Combat
     public class SpellEffect : MonoBehaviour
     {
         // The Log rolls at this speed (tiles per second).
-        private const float LogSpeedTilesPerSecond = 2.5f;
+        private const float LogSpeedTilesPerSecond = 3.33f;
 
         private enum Mode { Impact, RollingLog, RageZone, BarrelFlight, RageFlight }
 
