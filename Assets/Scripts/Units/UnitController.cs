@@ -92,6 +92,7 @@ namespace ClashRoyale.Units
         private MaterialPropertyBlock _ragePropBlock;
         private bool _rageCoated;
         private GameObject _occlusionMarker;
+        private float _modelTopHeight = -1f;
         private static Material _markerMatPlayer;
         private static Material _markerMatEnemy;
 
@@ -739,6 +740,27 @@ namespace ClashRoyale.Units
             UpdateOcclusionMarker();
         }
 
+        /// <summary>
+        /// Actual world height of this model's top at its current scale (cached once the
+        /// spawn pop-in finishes). Marker/health anchors hang off this so they follow the
+        /// model proportionally when its scale changes.
+        /// </summary>
+        private float MeasureModelTopHeight()
+        {
+            if (_modelTopHeight > 0f) return _modelTopHeight;
+            if (_spawnAnimTimer > 0f || visualRoot == null) return Mathf.Clamp(stats.visualScale, 0.7f, 1.8f) * 1.7f;
+
+            bool found = false;
+            float topY = transform.position.y;
+            foreach (Renderer r in visualRoot.GetComponentsInChildren<Renderer>(true))
+            {
+                if (r == null || !r.enabled || !r.gameObject.activeInHierarchy) continue;
+                if (r.bounds.max.y > topY) { topY = r.bounds.max.y; found = true; }
+            }
+            _modelTopHeight = found ? topY - transform.position.y : Mathf.Clamp(stats.visualScale, 0.7f, 1.8f) * 1.7f;
+            return _modelTopHeight;
+        }
+
         /// <summary>Creates the floating team-coloured marker shown while this unit is hidden behind a tower/building.</summary>
         private void EnsureOcclusionMarker()
         {
@@ -812,8 +834,11 @@ namespace ClashRoyale.Units
             if (occluded)
             {
                 float s = Mathf.Clamp(stats.visualScale, 0.7f, 1.8f);
-                float bob = Mathf.Sin(Time.time * 4f) * 0.08f;
-                _occlusionMarker.transform.localPosition = new Vector3(0f, s * 2.0f + 0.45f + bob, 0f);
+                float bob = Mathf.Sin(Time.time * 4f) * 0.05f * s;
+                // Fixed percentage above the model's actual top, so the marker rides along
+                // proportionally whenever the model itself is scaled up/down.
+                float top = MeasureModelTopHeight();
+                _occlusionMarker.transform.localPosition = new Vector3(0f, top * 1.18f + bob, 0f);
                 _occlusionMarker.transform.localScale = new Vector3(0.30f, 0.46f, 0.30f) * s;
                 _occlusionMarker.transform.localRotation = Quaternion.Euler(0f, Time.time * 120f, 0f);
             }
@@ -866,8 +891,9 @@ namespace ClashRoyale.Units
                 }
                 if (_possessPromptRoot != null)
                 {
-                    // Balloon flies high above its transform origin, so its E prompt must sit above the balloon.
-                    float promptY = stats.isFlying ? 4.2f : 2.65f;
+                    // Placeholder height (recomputed properly in SetPossessPromptVisible);
+                    // roughly above the model at its current scale.
+                    float promptY = (stats.isFlying ? 2.6f : 1.9f) * Mathf.Clamp(stats.visualScale, 0.7f, 1.9f);
                     _possessPromptRoot.transform.localPosition = new Vector3(0f, promptY, 0f);
                 }
             }
@@ -1243,6 +1269,16 @@ namespace ClashRoyale.Units
         {
             if (_possessPromptRoot != null)
             {
+                // Sit a fixed percentage above the model's actual top (e.g. Balloon's
+                // envelope, Witch's staff skull), re-measured in the current scale - a
+                // fixed world height ends up buried inside tall models.
+                if (visible && stats != null)
+                {
+                    _modelTopHeight = -1f;
+                    float top = MeasureModelTopHeight();
+                    float s = Mathf.Clamp(stats.visualScale, 0.7f, 1.8f);
+                    _possessPromptRoot.transform.localPosition = new Vector3(0f, top * 1.15f + 0.3f * s, 0f);
+                }
                 _possessPromptRoot.SetActive(visible && IsPossessable && !IsPossessed);
             }
         }
