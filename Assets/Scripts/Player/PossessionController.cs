@@ -301,11 +301,18 @@ namespace ClashRoyale.Player
                 else chop = Mathf.Lerp(1f, 0f, (t - 0.65f) / 0.35f);
             }
 
+            // Mega Knight jump attack: both maces raise overhead mid-air.
+            float jumpRaise = 0f;
+            if (PossessedUnit.Stats != null && PossessedUnit.Stats.unitName == "Mega Knight" && PossessedUnit.IsJumping)
+            {
+                jumpRaise = Mathf.Sin(PossessedUnit.JumpProgress * Mathf.PI);
+            }
+
             _viewModelRoot.transform.localPosition = new Vector3(
                 ViewModelBasePos.x + bobX,
-                ViewModelBasePos.y + bobY - chop * 0.10f,
+                ViewModelBasePos.y + bobY - chop * 0.10f + jumpRaise * 0.12f,
                 ViewModelBasePos.z + chop * 0.18f);
-            _viewModelRoot.transform.localRotation = Quaternion.Euler(-18f - chop * 55f, 8f, chop * -6f);
+            _viewModelRoot.transform.localRotation = Quaternion.Euler(-18f - chop * 55f - jumpRaise * 120f, 8f, chop * -6f);
         }
 
         private static void BuildViewModelWeapon(string unitName, Transform root)
@@ -328,9 +335,12 @@ namespace ClashRoyale.Player
                     VmPart(PrimitiveType.Cube, "VmBlade", root, new Vector3(0f, 0.55f, 0f), new Vector3(0.13f, 0.85f, 0.05f), steel);
                     break;
                 case "Mega Knight":
-                    VmPart(PrimitiveType.Cylinder, "VmGrip", root, Vector3.zero, new Vector3(0.07f, 0.16f, 0.07f), wood);
-                    VmPart(PrimitiveType.Sphere, "VmMaceHead", root, new Vector3(0f, 0.28f, 0f), Vector3.one * 0.30f, iron);
-                    VmPart(PrimitiveType.Cube, "VmSpike", root, new Vector3(0f, 0.48f, 0f), new Vector3(0.07f, 0.14f, 0.07f), steel);
+                    VmPart(PrimitiveType.Cylinder, "VmGripL", root, new Vector3(-0.17f, 0f, 0f), new Vector3(0.06f, 0.16f, 0.06f), wood);
+                    VmPart(PrimitiveType.Cylinder, "VmGripR", root, new Vector3(0.17f, 0f, 0f), new Vector3(0.06f, 0.16f, 0.06f), wood);
+                    VmPart(PrimitiveType.Sphere, "VmMaceHeadL", root, new Vector3(-0.17f, 0.26f, 0f), Vector3.one * 0.26f, iron);
+                    VmPart(PrimitiveType.Sphere, "VmMaceHeadR", root, new Vector3(0.17f, 0.26f, 0f), Vector3.one * 0.26f, iron);
+                    VmPart(PrimitiveType.Cube, "VmSpikeL", root, new Vector3(-0.17f, 0.44f, 0f), new Vector3(0.06f, 0.14f, 0.06f), steel);
+                    VmPart(PrimitiveType.Cube, "VmSpikeR", root, new Vector3(0.17f, 0.44f, 0f), new Vector3(0.06f, 0.14f, 0.06f), steel);
                     break;
                 case "Goblin":
                 case "Goblin Gang":
