@@ -299,7 +299,7 @@ namespace ClashRoyale.Units
                 _agent.speed = GetCurrentMoveSpeed();
                 _agent.angularSpeed = 720f;
                 _agent.acceleration = 24f;
-                _agent.radius = 0.35f;
+                _agent.radius = Mathf.Clamp(stats.EffectiveCollisionRadius, 0.2f, 0.5f);
                 _agent.height = 1.5f;
                 _agent.stoppingDistance = Mathf.Max(0.25f, stats.attackRange * 0.8f);
             }
@@ -750,6 +750,9 @@ namespace ClashRoyale.Units
                 }
                 _rb.isKinematic = false;
                 _rb.linearVelocity = Vector3.zero;
+                // No physics collider while possessed: ground troops must not shove a flying
+                // unit (e.g. Balloon) around, and soft-collision pushing handles the rest.
+                if (_capsuleCollider != null) _capsuleCollider.enabled = false;
             }
             else
             {
@@ -758,6 +761,7 @@ namespace ClashRoyale.Units
 
                 _rb.linearVelocity = Vector3.zero;
                 _rb.isKinematic = true;
+                if (_capsuleCollider != null) _capsuleCollider.enabled = true;
 
                 if (!stats.isFlying && NavMesh.SamplePosition(transform.position, out NavMeshHit hit, 2.0f, NavMesh.AllAreas))
                 {

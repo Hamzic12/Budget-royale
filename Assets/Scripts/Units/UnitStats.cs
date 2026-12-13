@@ -106,7 +106,18 @@ namespace ClashRoyale.Units
 
         public float EffectiveMass => mass > 0f ? mass : GetDefaultMass();
 
-        public float EffectiveCollisionRadius => collisionRadius > 0f ? collisionRadius : GetDefaultCollisionRadius();
+        public float EffectiveCollisionRadius
+        {
+            get
+            {
+                float baseRadius = collisionRadius > 0f ? collisionRadius : GetDefaultCollisionRadius();
+                if (category == CardCategory.Building) return baseRadius;
+
+                // Collision radius follows the unit's visual size: small troops (Skeletons, Ice Spirit,
+                // goblins) collide tighter than their table radius, big troops keep the table radius.
+                return baseRadius * Mathf.Min(1f, visualScale);
+            }
+        }
 
         private float GetDefaultMass()
         {
