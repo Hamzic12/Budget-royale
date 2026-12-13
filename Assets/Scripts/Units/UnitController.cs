@@ -91,6 +91,9 @@ namespace ClashRoyale.Units
         private readonly List<Color> _coatOriginalColors = new List<Color>();
         private MaterialPropertyBlock _ragePropBlock;
         private bool _rageCoated;
+        private GameObject _occlusionMarker;
+        private static Material _markerMatPlayer;
+        private static Material _markerMatEnemy;
 
         // Jump state (Hog Rider river jump / Mega Knight jump)
         private bool _isJumping;
@@ -281,6 +284,7 @@ namespace ClashRoyale.Units
             MarkFootprintOccupiedIfBuilding();
             ApplyTeamVisuals();
             RefreshCoatingRenderers();
+            EnsureOcclusionMarker();
 
             if (triggerSpawnEffects && stats != null && stats.spawnOrJumpDamage > 0f)
             {
@@ -730,6 +734,88 @@ namespace ClashRoyale.Units
                     + Mathf.Sin(Time.time * 2f) * 0.006f * (1f - _moveBlend);
                 _headPart.localPosition = p;
                 _headPart.localRotation = _headBaseRot * Quaternion.Euler(-lagSwing * 2.5f * _moveBlend, counterYaw * 0.35f, 0f);
+            }
+
+            UpdateOcclusionMarker();
+        }
+
+        /// <summary>Creates the floating team-coloured marker shown while this unit is hidden behind a tower/building.</summary>
+        private void EnsureOcclusionMarker()
+        {
+            if (_occlusionMarker != null || stats == null) return;
+
+            if (_markerMatPlayer == null)
+            {
+                _markerMatPlayer = new Material(Shader.Find("Unlit/Color") ?? Shader.Find("Standard"));
+                _markerMatPlayer.color = new Color(0.18f, 0.48f, 0.96f);
+            }
+            if (_markerMatEnemy == null)
+            {
+                _markerMatEnemy = new Material(Shader.Find("Unlit/Color") ?? Shader.Find("Standard"));
+                _markerMatEnemy.color = new Color(0.90f, 0.22f, 0.22f);
+            }
+
+            _occlusionMarker = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            _occlusionMarker.name = "OcclusionMarker";
+            Collider col = _occlusionMarker.GetComponent<Collider>();
+            if (col != null) Destroy(col);
+            _occlusionMarker.transform.SetParent(transform, false);
+            Renderer rend = _occlusionMarker.GetComponent<Renderer>();
+            if (rend != null)
+            {
+                rend.sharedMaterial = team == TeamSide.Player ? _markerMatPlayer : _markerMatEnemy;
+                rend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
+            _occlusionMarker.SetActive(false);
+        }
+
+        /// <summary>
+        /// Shows a team-coloured diamond above this unit while a tower or building hides it
+        /// from the overview camera (unit on the far side of the building, within its shadow).
+        /// </summary>
+        private void UpdateOcclusionMarker()
+        {
+            if (_occlusionMarker == null || stats == null) return;
+
+            bool occluded = false;
+            if (IsAlive && !IsPossessed && !stats.isFlying && stats.category == CardCategory.Troop)
+            {
+                Vector3 camFwd = Camera.main != null ? Camera.main.transform.forward : Vector3.forward;
+                camFwd.y = 0f;
+                if (camFwd.sqrMagnitude > 0.001f) camFwd.Normalize();
+
+                for (int i = 0; i < TowerController.ActiveTowers.Count && !occluded; i++)
+                {
+                    TowerController tw = TowerController.ActiveTowers[i];
+                    if (tw == null || !tw.IsAlive) continue;
+                    Vector3 toUnit = transform.position - tw.transform.position;
+                    toUnit.y = 0f;
+                    if (toUnit.sqrMagnitude < 0.01f) continue;
+                    float edgeDist = FlatDistance(transform.position, tw.GetClosestPoint(transform.position));
+                    occluded = edgeDist < 1.15f && Vector3.Dot(toUnit.normalized, camFwd) > 0.45f;
+                }
+
+                for (int i = 0; i < ActiveUnits.Count && !occluded; i++)
+                {
+                    UnitController other = ActiveUnits[i];
+                    if (other == null || other == this || !other.IsAlive) continue;
+                    if (other.Stats == null || other.Stats.category != CardCategory.Building) continue;
+                    Vector3 toUnit = transform.position - other.transform.position;
+                    toUnit.y = 0f;
+                    if (toUnit.sqrMagnitude < 0.01f) continue;
+                    float edgeDist = FlatDistance(transform.position, other.transform.position) - GetFootprintRadius(other.Stats);
+                    occluded = edgeDist < 0.7f && Vector3.Dot(toUnit.normalized, camFwd) > 0.45f;
+                }
+            }
+
+            _occlusionMarker.SetActive(occluded);
+            if (occluded)
+            {
+                float s = Mathf.Clamp(stats.visualScale, 0.7f, 1.8f);
+                float bob = Mathf.Sin(Time.time * 4f) * 0.08f;
+                _occlusionMarker.transform.localPosition = new Vector3(0f, s * 2.0f + 0.45f + bob, 0f);
+                _occlusionMarker.transform.localScale = new Vector3(0.30f, 0.46f, 0.30f) * s;
+                _occlusionMarker.transform.localRotation = Quaternion.Euler(0f, Time.time * 120f, 0f);
             }
         }
 

@@ -50,10 +50,12 @@ namespace ClashRoyale.Combat
             // and place its origin at the cube bottom so parts can be authored in world/tile units.
             Vector3 rootScale = root.localScale;
             visuals.transform.localPosition = new Vector3(0f, -0.5f, 0f);
+            // Towers read a touch smaller than their full tile footprint (0.85x authored size).
+            const float TowerVisualScale = 0.85f;
             visuals.transform.localScale = new Vector3(
-                InverseScale(rootScale.x),
-                InverseScale(rootScale.y),
-                InverseScale(rootScale.z));
+                InverseScale(rootScale.x) * TowerVisualScale,
+                InverseScale(rootScale.y) * TowerVisualScale,
+                InverseScale(rootScale.z) * TowerVisualScale);
 
             Transform model = visuals.transform;
             Color teamColor = team == TeamSide.Player

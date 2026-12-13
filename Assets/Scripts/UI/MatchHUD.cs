@@ -42,6 +42,8 @@ namespace ClashRoyale.UI
         [Header("Navigation")]
         [SerializeField] private Button leaveButton;
 
+        private Text _elixirDropText;
+
         private static readonly Color RegulationTimerColor = new Color(0.05f, 0.08f, 0.14f, 0.88f);
         private static readonly Color OvertimeTimerColor = new Color(0.76f, 0.10f, 0.12f, 0.95f);
         private static readonly Color PlayerWinBannerColor = new Color(0.10f, 0.36f, 0.86f, 0.94f);
@@ -52,6 +54,12 @@ namespace ClashRoyale.UI
             if (matchManager == null) matchManager = FindAnyObjectByType<MatchManager>();
             if (possessionController == null) possessionController = FindAnyObjectByType<PossessionController>();
             if (deckManager == null) deckManager = FindAnyObjectByType<CardDeckManager>();
+
+            // No background panels behind timer/score, and both sit next to the Leave button
+            // on the top-right instead of floating over the arena.
+            LayoutTopBarNextToLeave();
+            CreateElixirMultiplierDrop();
+            if (doubleElixirBadge != null) doubleElixirBadge.SetActive(false);
 
             if (restartButton != null)
             {
@@ -65,6 +73,120 @@ namespace ClashRoyale.UI
             {
                 leaveButton.onClick.AddListener(LeaveToLevels);
             }
+        }
+
+        /// <summary>
+        /// Removes the dark background images behind timer/score and parks both panels in a
+        /// row to the left of the Leave button (top-right corner), off the arena entirely.
+        /// </summary>
+        private void LayoutTopBarNextToLeave()
+        {
+            Transform timerPanel = timerBackground != null ? timerBackground.transform : null;
+            Transform scorePanel = null;
+            if (leaveButton != null && leaveButton.transform.parent != null)
+            {
+                Transform found = leaveButton.transform.parent.Find("ScorePanel");
+                if (found != null) scorePanel = found;
+            }
+            if (scorePanel == null && scoreText != null) scorePanel = scoreText.transform.parent;
+
+            if (timerBackground != null) timerBackground.enabled = false;
+            if (scorePanel != null)
+            {
+                Image scoreBg = scorePanel.GetComponent<Image>();
+                if (scoreBg != null) scoreBg.enabled = false;
+            }
+
+            RectTransform leaveRt = leaveButton != null ? leaveButton.GetComponent<RectTransform>() : null;
+            float leaveCentreX = leaveRt != null ? leaveRt.anchoredPosition.x : -72f;
+            float leaveHalfW = leaveRt != null ? leaveRt.sizeDelta.x * 0.5f : 58f;
+            float cursorRight = leaveCentreX - leaveHalfW;
+
+            const float gap = 8f;
+            PlacePanelRightOf(scorePanel, cursorRight - gap, 96f);
+            if (scorePanel != null)
+            {
+                RectTransform sRt = scorePanel as RectTransform;
+                if (sRt != null) cursorRight = sRt.anchoredPosition.x - sRt.sizeDelta.x * 0.5f;
+            }
+            PlacePanelRightOf(timerPanel, cursorRight - gap, 170f);
+        }
+
+        private static void PlacePanelRightOf(Transform panel, float rightEdgeX, float width)
+        {
+            if (!(panel is RectTransform rt)) return;
+            rt.anchorMin = new Vector2(1f, 1f);
+            rt.anchorMax = new Vector2(1f, 1f);
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.sizeDelta = new Vector2(width, 40f);
+            rt.anchoredPosition = new Vector2(rightEdgeX - width * 0.5f, -28f);
+        }
+
+        /// <summary>
+        /// Pink elixir droplet under the timer/score row showing the current elixir
+        /// multiplier (1x normal, 2x in the last minute/overtime, 3x tiebreaker). Replaces
+        /// the old centre-screen 2x banner.
+        /// </summary>
+        private void CreateElixirMultiplierDrop()
+        {
+            Transform parent = scoreText != null ? scoreText.transform.parent.parent : null;
+            if (parent == null) return;
+
+            Font font = scoreText != null ? scoreText.font : null;
+
+            GameObject drop = new GameObject("ElixirMultiplierDrop", typeof(RectTransform));
+            drop.transform.SetParent(parent, false);
+            var dropRt = drop.GetComponent<RectTransform>();
+            dropRt.anchorMin = new Vector2(1f, 1f);
+            dropRt.anchorMax = new Vector2(1f, 1f);
+            dropRt.pivot = new Vector2(0.5f, 0.5f);
+            dropRt.sizeDelta = new Vector2(56f, 44f);
+            // Centred under the score panel (anchored -186 after LayoutTopBarNextToLeave).
+            dropRt.anchoredPosition = new Vector2(-186f, -72f);
+
+            // Pink droplet: rotated square (diamond) with a little tip on top.
+            GameObject diamond = new GameObject("DropBody", typeof(RectTransform), typeof(Image));
+            diamond.transform.SetParent(drop.transform, false);
+            var dRt = diamond.GetComponent<RectTransform>();
+            dRt.anchorMin = new Vector2(0.5f, 0.5f);
+            dRt.anchorMax = new Vector2(0.5f, 0.5f);
+            dRt.pivot = new Vector2(0.5f, 0.5f);
+            dRt.sizeDelta = new Vector2(26f, 26f);
+            dRt.anchoredPosition = new Vector2(0f, -4f);
+            dRt.localRotation = Quaternion.Euler(0f, 0f, 45f);
+            var dImg = diamond.GetComponent<Image>();
+            dImg.color = new Color(0.95f, 0.30f, 0.75f, 0.95f);
+            dImg.raycastTarget = false;
+
+            GameObject tip = new GameObject("DropTip", typeof(RectTransform), typeof(Image));
+            tip.transform.SetParent(drop.transform, false);
+            var tRt = tip.GetComponent<RectTransform>();
+            tRt.anchorMin = new Vector2(0.5f, 0.5f);
+            tRt.anchorMax = new Vector2(0.5f, 0.5f);
+            tRt.pivot = new Vector2(0.5f, 0.5f);
+            tRt.sizeDelta = new Vector2(11f, 11f);
+            tRt.anchoredPosition = new Vector2(0f, 10f);
+            tRt.localRotation = Quaternion.Euler(0f, 0f, 45f);
+            var tImg = tip.GetComponent<Image>();
+            tImg.color = new Color(0.95f, 0.30f, 0.75f, 0.95f);
+            tImg.raycastTarget = false;
+
+            GameObject label = new GameObject("DropLabel", typeof(RectTransform), typeof(Text));
+            label.transform.SetParent(drop.transform, false);
+            var lRt = label.GetComponent<RectTransform>();
+            lRt.anchorMin = new Vector2(0.5f, 0.5f);
+            lRt.anchorMax = new Vector2(0.5f, 0.5f);
+            lRt.pivot = new Vector2(0.5f, 0.5f);
+            lRt.sizeDelta = new Vector2(56f, 28f);
+            lRt.anchoredPosition = new Vector2(0f, -4f);
+            _elixirDropText = label.GetComponent<Text>();
+            _elixirDropText.font = font;
+            _elixirDropText.fontSize = 20;
+            _elixirDropText.fontStyle = FontStyle.Bold;
+            _elixirDropText.alignment = TextAnchor.MiddleCenter;
+            _elixirDropText.color = Color.white;
+            _elixirDropText.raycastTarget = false;
+            _elixirDropText.text = "1x";
         }
 
         private void OnEnable()
@@ -148,26 +270,11 @@ namespace ClashRoyale.UI
 
         private void UpdateBadge(MatchPhase phase, bool isDoubleElixir)
         {
-            if (doubleElixirBadge == null) return;
-
-            if (phase == MatchPhase.Tiebreaker)
+            // The old centre banner is gone; the pink droplet under the timer/score row
+            // shows the current elixir multiplier instead (1x / 2x / 3x tiebreaker).
+            if (_elixirDropText != null)
             {
-                doubleElixirBadge.SetActive(true);
-                if (doubleElixirBadgeText != null) doubleElixirBadgeText.text = "TIEBREAKER!";
-            }
-            else if (phase == MatchPhase.Overtime)
-            {
-                doubleElixirBadge.SetActive(true);
-                if (doubleElixirBadgeText != null) doubleElixirBadgeText.text = "OVERTIME - SUDDEN DEATH!";
-            }
-            else if (isDoubleElixir)
-            {
-                doubleElixirBadge.SetActive(true);
-                if (doubleElixirBadgeText != null) doubleElixirBadgeText.text = "2x ELIXIR!";
-            }
-            else
-            {
-                doubleElixirBadge.SetActive(false);
+                _elixirDropText.text = phase == MatchPhase.Tiebreaker ? "3x" : isDoubleElixir ? "2x" : "1x";
             }
         }
 

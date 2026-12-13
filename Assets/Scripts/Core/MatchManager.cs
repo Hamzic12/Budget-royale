@@ -137,6 +137,13 @@ namespace ClashRoyale.Core
 
         private void UpdateTiebreakerDrain()
         {
+            // Tiebreaker elixir regenerates at triple rate (the 3x on the HUD drop).
+            if (CurrentElixirFloat < maxElixir)
+            {
+                CurrentElixirFloat = Mathf.Min(maxElixir, CurrentElixirFloat + Time.deltaTime / (normalRegenInterval / 3f));
+                OnElixirChanged?.Invoke(CurrentElixirFloat, maxElixir, true);
+            }
+
             float drain = tiebreakerDrainPerSecond * Time.deltaTime;
             if (drain <= 0f) return;
 

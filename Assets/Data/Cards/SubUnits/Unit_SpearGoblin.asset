@@ -50,5 +50,5 @@ MonoBehaviour:
   isRageSpell: 0
   rageDuration: 6
   rageSpeedMultiplier: 1.35
-  visualScale: 0.75
+  visualScale: 1.2
   cardTint: {r: 0.32, g: 0.75, b: 0.36, a: 1}
