@@ -34,7 +34,7 @@ MonoBehaviour:
   mass: 2
   collisionRadius: 0.35
   isSuicideAttack: 1
-  freezeDuration: 1.2
+  freezeDuration: 1.1
   deathDamage: 0
   deathSlowDuration: 0
   deathSlowAmount: 0.35

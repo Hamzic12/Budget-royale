@@ -79,6 +79,10 @@ namespace ClashRoyale.Units
         private bool _jumpDealsImpactDamage;
         private float _jumpCooldownTimer;
         private float _riverJumpCooldown;
+        private float _stuckTimer;
+        private float _unstuckCooldown;
+        private Vector3 _stuckSamplePos;
+        private bool _wantsToMove;
 
         public UnitStats Stats => stats;
         public TeamSide Team => team;
@@ -198,8 +202,9 @@ namespace ClashRoyale.Units
             if (stats != null)
             {
                 _health.Initialize(team, stats.maxHealth);
-                _health.SetLabel(stats.unitName);
                 _periodicSpawnTimer = stats.periodicSpawnInterval;
+                _stuckSamplePos = transform.position;
+                _stuckTimer = 0f;
             }
 
             ConfigureAgentOrBuilding();
@@ -366,6 +371,12 @@ namespace ClashRoyale.Units
                 {
                     _health.SetBarHeight(1.8f * stats.visualScale + baseY);
                 }
+                if (_possessPromptRoot != null)
+                {
+                    // Balloon flies high above its transform origin, so its E prompt must sit above the balloon.
+                    float promptY = stats.isFlying ? 4.2f : 2.65f;
+                    _possessPromptRoot.transform.localPosition = new Vector3(0f, promptY, 0f);
+                }
             }
 
             Color teamColor = team == TeamSide.Player
@@ -490,6 +501,36 @@ namespace ClashRoyale.Units
             return true;
         }
 
+        /// <summary>
+        /// Last-resort unstuck push with a wider NavMesh snap radius (e.g. unit wedged behind its own King Tower).
+        /// </summary>
+        public bool ApplyForcedPushOffset(Vector3 offset)
+        {
+            if (!IsAlive || stats == null || IsFrozen || _isJumping) return false;
+            if (stats.category == CardCategory.Building || stats.isFlying) return false;
+
+            offset.y = 0f;
+            Vector3 target = transform.position + offset;
+            target.y = transform.position.y;
+
+            if (!NavMesh.SamplePosition(target, out NavMeshHit hit, 2f, NavMesh.AllAreas)) return false;
+            if (FlatDistance(transform.position, hit.position) > 2.5f) return false;
+
+            if (IsPossessed && _rb != null)
+            {
+                _rb.position = hit.position;
+                return true;
+            }
+
+            if (_agent != null && _agent.enabled && _agent.isOnNavMesh)
+            {
+                return _agent.Warp(hit.position);
+            }
+
+            transform.position = hit.position;
+            return true;
+        }
+
         private void Update()
         {
             if (!IsAlive || stats == null) return;
@@ -529,6 +570,7 @@ namespace ClashRoyale.Units
             }
             if (_jumpCooldownTimer > 0f) _jumpCooldownTimer -= Time.deltaTime;
             if (_riverJumpCooldown > 0f) _riverJumpCooldown -= Time.deltaTime;
+            if (_unstuckCooldown > 0f) _unstuckCooldown -= Time.deltaTime;
 
             UpdateAttackAnimation();
 
@@ -550,6 +592,7 @@ namespace ClashRoyale.Units
             if (!IsPossessed)
             {
                 UpdateAI();
+                CheckStuck();
             }
         }
 
@@ -573,12 +616,20 @@ namespace ClashRoyale.Units
                 return;
             }
 
+            if (_isJumping)
+            {
+                _rb.linearVelocity = Vector3.zero;
+                return;
+            }
+
             if (_manualMoveInput.sqrMagnitude > 0.001f)
             {
                 Vector3 dir = _manualMoveInput.normalized;
                 float spd = GetCurrentMoveSpeed();
                 Vector3 velocity = dir * spd;
                 Vector3 nextPos = _rb.position + velocity * Time.fixedDeltaTime;
+
+                if (stats.canJumpRiver && TryBeginManualRiverJump(dir)) return;
 
                 if (stats.isFlying || stats.canJumpRiver)
                 {
@@ -602,6 +653,29 @@ namespace ClashRoyale.Units
             {
                 _rb.linearVelocity = Vector3.zero;
             }
+        }
+
+        private bool TryBeginManualRiverJump(Vector3 dir)
+        {
+            if (_isJumping || _riverJumpCooldown > 0f) return false;
+
+            float forwardSign = team == TeamSide.Player ? 1f : -1f;
+            if (dir.z * forwardSign < 0.25f) return false;
+
+            float z = _rb.position.z;
+            bool nearBank = forwardSign > 0f
+                ? (z > -2.3f && z < -0.55f)
+                : (z < 2.3f && z > 0.55f);
+            if (!nearBank) return false;
+
+            float landZ = forwardSign > 0f ? 1.55f : -1.55f;
+            Vector3 landPos = new Vector3(_rb.position.x, _rb.position.y, landZ);
+            if (!NavMesh.SamplePosition(landPos, out NavMeshHit landHit, 1.5f, NavMesh.AllAreas)) return false;
+
+            _rb.linearVelocity = Vector3.zero;
+            BeginJump(landHit.position, 0.42f, false);
+            _riverJumpCooldown = 2f;
+            return true;
         }
 
         public void SetYaw(float yawDegrees)
@@ -769,6 +843,8 @@ namespace ClashRoyale.Units
 
         private void UpdateAI()
         {
+            _wantsToMove = false;
+
             // Building (Cannon) does not move
             if (stats.category == CardCategory.Building)
             {
@@ -884,8 +960,63 @@ namespace ClashRoyale.Units
             }
         }
 
+        private void CheckStuck()
+        {
+            if (stats == null || stats.isFlying || IsFrozen || _isJumping || IsPossessed)
+            {
+                _stuckTimer = 0f;
+                _stuckSamplePos = transform.position;
+                return;
+            }
+
+            _stuckTimer += Time.deltaTime;
+            if (_stuckTimer < 1f) return;
+
+            float moved = FlatDistance(transform.position, _stuckSamplePos);
+            bool stuck = _wantsToMove && _unstuckCooldown <= 0f && moved < 0.35f;
+            _stuckSamplePos = transform.position;
+            _stuckTimer = 0f;
+
+            if (stuck) ForceUnstuckPush();
+        }
+
+        private void ForceUnstuckPush()
+        {
+            TowerController tower = FindNearestEnemyTower(out float _);
+            if (tower == null) return;
+
+            // Push one tile toward the nearest enemy tower (Princess or King, whichever is closer).
+            Vector3 target = tower.GetClosestPoint(transform.position);
+            Vector3 dir = target - transform.position;
+            dir.y = 0f;
+            if (dir.sqrMagnitude < 0.0001f) return;
+            dir.Normalize();
+
+            float[] angles = { 0f, 45f, -45f, 90f, -90f };
+            for (int i = 0; i < angles.Length; i++)
+            {
+                Vector3 candidateDir = Quaternion.Euler(0f, angles[i], 0f) * dir;
+                if (ApplyPushOffset(candidateDir * 1f))
+                {
+                    _unstuckCooldown = 2f;
+                    return;
+                }
+            }
+
+            // Wedged behind a tower: force-push with a wider NavMesh snap around the corner.
+            if (ApplyForcedPushOffset(dir * 1f))
+            {
+                _unstuckCooldown = 2f;
+                return;
+            }
+
+            _unstuckCooldown = 1f;
+        }
+
         private void MoveToward(Vector3 worldDestination)
         {
+            _wantsToMove = true;
+
             if (stats.isFlying)
             {
                 Vector3 dir = worldDestination - transform.position;
@@ -974,10 +1105,18 @@ namespace ClashRoyale.Units
                     SpellEffect.SpawnFlashRing(land, r, stats.cardTint, 0.25f);
                 }
 
-                ConfigureAgentOrBuilding();
-                if (_agent != null && _agent.enabled)
+                if (IsPossessed)
                 {
-                    _agent.Warp(transform.position);
+                    _rb.position = transform.position;
+                    _rb.linearVelocity = Vector3.zero;
+                }
+                else
+                {
+                    ConfigureAgentOrBuilding();
+                    if (_agent != null && _agent.enabled)
+                    {
+                        _agent.Warp(transform.position);
+                    }
                 }
             }
         }
@@ -1241,11 +1380,38 @@ namespace ClashRoyale.Units
             transform.rotation = Quaternion.Slerp(transform.rotation, targetRot, Time.deltaTime * 16f);
         }
 
+        /// <summary>
+        /// Deletes the generated troop/building model objects. Called at match end to free memory;
+        /// shared materials are cleared separately by MatchManager.
+        /// </summary>
+        public void DestroyVisualModels()
+        {
+            if (_troopModelRoot != null)
+            {
+                Destroy(_troopModelRoot);
+                _troopModelRoot = null;
+                _troopVisualStats = null;
+            }
+
+            if (_buildingModelRoot != null)
+            {
+                Destroy(_buildingModelRoot);
+                _buildingModelRoot = null;
+                _buildingVisualStats = null;
+                _aimPivot = null;
+            }
+        }
+
         private void HandleDied(HealthComponent _)
         {
             if (stats != null)
             {
-                if (stats.deathDamage > 0f)
+                if (stats.unitName == "Balloon")
+                {
+                    // Balloon drops a delayed ground bomb instead of dealing instant death damage.
+                    BalloonDeathBomb.Spawn(team, transform.position);
+                }
+                else if (stats.deathDamage > 0f)
                 {
                     SimpleProjectile.ApplySplashDamage(transform.position, 2.0f, stats.deathDamage, team, TargetType.AirAndGround);
                     SpellEffect.SpawnFlashRing(transform.position, 2.0f, stats.cardTint, 0.25f);

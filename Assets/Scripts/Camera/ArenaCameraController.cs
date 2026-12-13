@@ -19,6 +19,7 @@ namespace ClashRoyale.CameraSystem
 
         private Transform _firstPersonTarget;
         private float _fpPitch;
+        private float _fpEyeHeightBonus;
         private Vector3 _velocity;
         private Camera _camera;
 
@@ -29,10 +30,11 @@ namespace ClashRoyale.CameraSystem
             _camera = GetComponent<Camera>();
         }
 
-        public void EnterFirstPerson(Transform target, float initialPitch = 8f)
+        public void EnterFirstPerson(Transform target, float initialPitch = 8f, float eyeHeightBonus = 0f)
         {
             _firstPersonTarget = target;
             _fpPitch = initialPitch;
+            _fpEyeHeightBonus = eyeHeightBonus;
             if (_camera != null) _camera.fieldOfView = firstPersonFov;
         }
 
@@ -44,6 +46,7 @@ namespace ClashRoyale.CameraSystem
         public void ExitFirstPerson()
         {
             _firstPersonTarget = null;
+            _fpEyeHeightBonus = 0f;
             if (_camera != null) _camera.fieldOfView = overviewFov;
         }
 
@@ -51,7 +54,8 @@ namespace ClashRoyale.CameraSystem
         {
             if (_firstPersonTarget != null)
             {
-                Vector3 eyePos = _firstPersonTarget.TransformPoint(firstPersonEyeOffset);
+                Vector3 eyeOffset = firstPersonEyeOffset + Vector3.up * _fpEyeHeightBonus;
+                Vector3 eyePos = _firstPersonTarget.TransformPoint(eyeOffset);
                 float yaw = _firstPersonTarget.eulerAngles.y;
                 transform.position = eyePos;
                 transform.rotation = Quaternion.Euler(_fpPitch, yaw, 0f);

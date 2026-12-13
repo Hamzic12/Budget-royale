@@ -39,6 +39,10 @@ namespace ClashRoyale.Grid
         private bool _overlayLeftPocketUnlocked;
         private bool _overlayRightPocketUnlocked;
         private bool _overlayBuilt;
+        private GameObject _ghostRoot;
+        private UnitStats _ghostCard;
+        private readonly List<Material> _ghostMaterials = new List<Material>();
+        private readonly List<Color> _ghostColors = new List<Color>();
         private Vector2Int? _hoveredCoords;
 
         public Vector2Int? HoveredCoords => _hoveredCoords;
@@ -107,6 +111,7 @@ namespace ClashRoyale.Grid
                     }
 
                     UpdateSpellPreview(coords, valid);
+                    UpdatePlacementGhost(hoveredCard, worldCenter, valid);
                     return;
                 }
             }
@@ -114,6 +119,7 @@ namespace ClashRoyale.Grid
             _hoveredCoords = null;
             _cursorRenderer.enabled = false;
             HideSpellPreview();
+            HidePlacementGhost();
         }
 
         private void UpdateSpellPreview(Vector2Int coords, bool valid)
@@ -272,6 +278,105 @@ namespace ClashRoyale.Grid
             triangles.Add(start + 2);
         }
 
+        private void UpdatePlacementGhost(UnitStats card, Vector3 worldCenter, bool valid)
+        {
+            if (card == null || card.category == CardCategory.Spell)
+            {
+                HidePlacementGhost();
+                return;
+            }
+
+            if (_ghostCard != card) RebuildPlacementGhost(card);
+            if (_ghostRoot == null) return;
+
+            _ghostRoot.SetActive(true);
+
+            Vector3 pos = worldCenter;
+            pos.y = 0.04f + (card.isFlying ? 1.35f : 0f);
+            _ghostRoot.transform.position = pos;
+            _ghostRoot.transform.rotation = Quaternion.Euler(0f, activeTeam == TeamSide.Enemy ? 180f : 0f, 0f);
+
+            float alpha = valid ? 0.85f : 0.30f;
+            Color invalidTint = new Color(0.95f, 0.20f, 0.20f, 1f);
+            for (int i = 0; i < _ghostMaterials.Count; i++)
+            {
+                Color c = _ghostColors[i];
+                if (!valid) c = Color.Lerp(c, invalidTint, 0.5f);
+                c.a = alpha;
+                _ghostMaterials[i].color = c;
+            }
+        }
+
+        private void RebuildPlacementGhost(UnitStats card)
+        {
+            _ghostCard = card;
+            ClearGhostMaterials();
+
+            if (_ghostRoot != null) Destroy(_ghostRoot);
+
+            _ghostRoot = new GameObject("PlacementGhost");
+            _ghostRoot.transform.SetParent(transform, false);
+            _ghostRoot.transform.localScale = Vector3.one * card.visualScale;
+
+            if (card.category == CardCategory.Building)
+            {
+                float footprintWorld = Mathf.Max(1, card.footprintTiles) * arenaGrid.TileSize;
+                BuildingVisuals.BuildCannon(_ghostRoot.transform, footprintWorld, out _, out _);
+            }
+            else
+            {
+                TroopVisuals.Build(card, activeTeam, _ghostRoot.transform);
+            }
+
+            _ghostRoot.SetActive(false);
+
+            Renderer[] renderers = _ghostRoot.GetComponentsInChildren<Renderer>(true);
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                Renderer renderer = renderers[i];
+                if (renderer == null || renderer.sharedMaterial == null) continue;
+
+                Material mat = new Material(renderer.sharedMaterial);
+                SetupTransparentMaterial(mat);
+                mat.renderQueue = 3200;
+                Color c = mat.color;
+                c.a = 0.35f;
+                mat.color = c;
+
+                renderer.sharedMaterial = mat;
+                renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+
+                _ghostMaterials.Add(mat);
+                _ghostColors.Add(new Color(c.r, c.g, c.b, 1f));
+            }
+        }
+
+        private void HidePlacementGhost()
+        {
+            if (_ghostRoot != null) _ghostRoot.SetActive(false);
+        }
+
+        private void ClearGhostMaterials()
+        {
+            for (int i = 0; i < _ghostMaterials.Count; i++)
+            {
+                if (_ghostMaterials[i] != null) Destroy(_ghostMaterials[i]);
+            }
+            _ghostMaterials.Clear();
+            _ghostColors.Clear();
+        }
+
+        private static void SetupTransparentMaterial(Material material)
+        {
+            if (material.HasProperty("_Mode")) material.SetFloat("_Mode", 3f);
+            if (material.HasProperty("_SrcBlend")) material.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
+            if (material.HasProperty("_DstBlend")) material.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+            if (material.HasProperty("_ZWrite")) material.SetInt("_ZWrite", 0);
+            material.EnableKeyword("_ALPHABLEND_ON");
+            material.DisableKeyword("_ALPHATEST_ON");
+            material.DisableKeyword("_ALPHAPREMULTIPLY_ON");
+        }
+
         private void HideSpellPreview()
         {
             if (_spellRadiusRenderer != null)
@@ -362,6 +467,8 @@ namespace ClashRoyale.Grid
             {
                 Destroy(_forbiddenMesh);
             }
+
+            ClearGhostMaterials();
         }
     }
 }

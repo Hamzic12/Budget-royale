@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using ClashRoyale.Combat;
 using ClashRoyale.Grid;
+using ClashRoyale.Units;
 using UnityEngine;
 
 namespace ClashRoyale.Core
@@ -207,8 +209,23 @@ namespace ClashRoyale.Core
             if (Phase == MatchPhase.Ended) return;
             Phase = MatchPhase.Ended;
             Winner = winner;
+            CleanupEndedMatchModels();
             OnPhaseChanged?.Invoke(Phase);
             OnMatchEnded?.Invoke(winner, PlayerScore, EnemyScore);
+        }
+
+        private void CleanupEndedMatchModels()
+        {
+            // Match is over: delete generated unit/building models and free their shared materials.
+            List<UnitController> units = UnitController.ActiveUnits;
+            for (int i = 0; i < units.Count; i++)
+            {
+                UnitController unit = units[i];
+                if (unit != null) unit.DestroyVisualModels();
+            }
+
+            TroopVisuals.ClearMaterialCaches();
+            BuildingVisuals.ClearMaterialCache();
         }
 
         public bool CanAfford(int cost)

@@ -71,6 +71,20 @@ namespace ClashRoyale.Units
             }
         }
 
+        public static void ClearMaterialCaches()
+        {
+            foreach (Material mat in LitCache.Values)
+            {
+                if (mat != null) Object.Destroy(mat);
+            }
+            foreach (Material mat in UnlitCache.Values)
+            {
+                if (mat != null) Object.Destroy(mat);
+            }
+            LitCache.Clear();
+            UnlitCache.Clear();
+        }
+
         // ---------------------------------------------------------------- Knights & royals
 
         private static void BuildKnight(Transform root, Color team)

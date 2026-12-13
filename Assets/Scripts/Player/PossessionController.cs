@@ -203,7 +203,9 @@ namespace ClashRoyale.Player
 
             if (cameraController != null)
             {
-                cameraController.EnterFirstPerson(PossessedUnit.transform, _pitch);
+                // Flying units (Balloon) get an eye height at their flying level, not ground-troop height.
+                float eyeBonus = PossessedUnit.Stats != null && PossessedUnit.Stats.isFlying ? 1.35f : 0f;
+                cameraController.EnterFirstPerson(PossessedUnit.transform, _pitch, eyeBonus);
             }
 
             Cursor.lockState = CursorLockMode.Locked;

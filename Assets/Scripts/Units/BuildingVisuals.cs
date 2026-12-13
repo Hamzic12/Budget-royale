@@ -13,9 +13,11 @@ namespace ClashRoyale.Units
 
         private static readonly Color StoneColor = new Color(0.19f, 0.20f, 0.22f);
         private static readonly Color WoodColor = new Color(0.34f, 0.22f, 0.13f);
+        private static readonly Color WoodDarkColor = new Color(0.24f, 0.15f, 0.08f);
         private static readonly Color CarriageColor = new Color(0.52f, 0.55f, 0.60f);
         private static readonly Color IronColor = new Color(0.27f, 0.28f, 0.31f);
         private static readonly Color MuzzleColor = new Color(0.13f, 0.13f, 0.15f);
+        private static readonly Color BrassColor = new Color(0.85f, 0.65f, 0.25f);
 
         /// <summary>
         /// Builds a Cannon model sized to <paramref name="footprintWorldSize"/> world units.
@@ -42,18 +44,53 @@ namespace ClashRoyale.Units
                 IronColor,
                 Quaternion.Euler(0f, 0f, 90f));
 
-            // Two wheels.
+            // Wooden frame beams the carriage sits on.
+            CreatePrimitive(PrimitiveType.Cube, "CannonBeamL", visualRoot,
+                new Vector3(-0.30f * u, 0.30f * u, 0f),
+                new Vector3(0.16f * u, 0.16f * u, 1.15f * u),
+                WoodDarkColor);
+            CreatePrimitive(PrimitiveType.Cube, "CannonBeamR", visualRoot,
+                new Vector3(0.30f * u, 0.30f * u, 0f),
+                new Vector3(0.16f * u, 0.16f * u, 1.15f * u),
+                WoodDarkColor);
+
+            // Two large spoked wheels with hubs.
             CreatePrimitive(PrimitiveType.Cylinder, "CannonWheelL", visualRoot,
                 new Vector3(-0.56f * u, 0.44f * u, 0f),
                 new Vector3(0.90f * u, 0.18f * u, 0.90f * u),
                 WoodColor,
                 Quaternion.Euler(0f, 0f, 90f));
-
             CreatePrimitive(PrimitiveType.Cylinder, "CannonWheelR", visualRoot,
                 new Vector3(0.56f * u, 0.44f * u, 0f),
                 new Vector3(0.90f * u, 0.18f * u, 0.90f * u),
                 WoodColor,
                 Quaternion.Euler(0f, 0f, 90f));
+
+            CreatePrimitive(PrimitiveType.Cylinder, "CannonHubL", visualRoot,
+                new Vector3(-0.58f * u, 0.44f * u, 0f),
+                new Vector3(0.24f * u, 0.26f * u, 0.24f * u),
+                IronColor,
+                Quaternion.Euler(0f, 0f, 90f));
+            CreatePrimitive(PrimitiveType.Cylinder, "CannonHubR", visualRoot,
+                new Vector3(0.58f * u, 0.44f * u, 0f),
+                new Vector3(0.24f * u, 0.26f * u, 0.24f * u),
+                IronColor,
+                Quaternion.Euler(0f, 0f, 90f));
+
+            float[] spokeAngles = { 0f, 45f, 90f, 135f };
+            for (int i = 0; i < spokeAngles.Length; i++)
+            {
+                CreatePrimitive(PrimitiveType.Cube, "CannonSpokeL", visualRoot,
+                    new Vector3(-0.58f * u, 0.44f * u, 0f),
+                    new Vector3(0.07f * u, 0.82f * u, 0.10f * u),
+                    WoodDarkColor,
+                    Quaternion.Euler(spokeAngles[i], 0f, 0f));
+                CreatePrimitive(PrimitiveType.Cube, "CannonSpokeR", visualRoot,
+                    new Vector3(0.58f * u, 0.44f * u, 0f),
+                    new Vector3(0.07f * u, 0.82f * u, 0.10f * u),
+                    WoodDarkColor,
+                    Quaternion.Euler(spokeAngles[i], 0f, 0f));
+            }
 
             GameObject turretGo = new GameObject("CannonTurret");
             turretGo.transform.SetParent(visualRoot, false);
@@ -67,18 +104,65 @@ namespace ClashRoyale.Units
                 CarriageColor);
             carriageRenderer = carriage.GetComponent<Renderer>();
 
-            // Barrel points along local +Z.
+            // Carriage cheeks holding the barrel, plus a rear trail resting on the plinth.
+            CreatePrimitive(PrimitiveType.Cube, "CannonCheekL", turret,
+                new Vector3(-0.34f * u, 0.42f * u, 0.05f * u),
+                new Vector3(0.14f * u, 0.34f * u, 0.80f * u),
+                WoodDarkColor,
+                Quaternion.Euler(-8f, 0f, 0f));
+            CreatePrimitive(PrimitiveType.Cube, "CannonCheekR", turret,
+                new Vector3(0.34f * u, 0.42f * u, 0.05f * u),
+                new Vector3(0.14f * u, 0.34f * u, 0.80f * u),
+                WoodDarkColor,
+                Quaternion.Euler(-8f, 0f, 0f));
+            CreatePrimitive(PrimitiveType.Cube, "CannonTrail", turret,
+                new Vector3(0f, 0.02f * u, -0.58f * u),
+                new Vector3(0.42f * u, 0.14f * u, 0.72f * u),
+                WoodColor,
+                Quaternion.Euler(12f, 0f, 0f));
+
+            // Short, thick barrel with brass bands, a flared muzzle and a cascabel knob.
             CreatePrimitive(PrimitiveType.Cylinder, "CannonBarrel", turret,
-                new Vector3(0f, 0.32f * u, 0.48f * u),
-                new Vector3(0.20f * u, 0.66f * u, 0.20f * u),
+                new Vector3(0f, 0.32f * u, 0.40f * u),
+                new Vector3(0.30f * u, 0.45f * u, 0.30f * u),
                 IronColor,
                 Quaternion.Euler(90f, 0f, 0f));
 
+            CreatePrimitive(PrimitiveType.Cylinder, "CannonBandRear", turret,
+                new Vector3(0f, 0.32f * u, 0.18f * u),
+                new Vector3(0.34f * u, 0.07f * u, 0.34f * u),
+                BrassColor,
+                Quaternion.Euler(90f, 0f, 0f));
+            CreatePrimitive(PrimitiveType.Cylinder, "CannonBandFront", turret,
+                new Vector3(0f, 0.32f * u, 0.68f * u),
+                new Vector3(0.34f * u, 0.07f * u, 0.34f * u),
+                BrassColor,
+                Quaternion.Euler(90f, 0f, 0f));
+
+            CreatePrimitive(PrimitiveType.Sphere, "CannonCascabel", turret,
+                new Vector3(0f, 0.32f * u, -0.10f * u),
+                new Vector3(0.22f * u, 0.22f * u, 0.22f * u),
+                IronColor);
+
             CreatePrimitive(PrimitiveType.Cylinder, "CannonMuzzle", turret,
-                new Vector3(0f, 0.32f * u, 1.10f * u),
-                new Vector3(0.25f * u, 0.08f * u, 0.25f * u),
+                new Vector3(0f, 0.32f * u, 0.88f * u),
+                new Vector3(0.36f * u, 0.10f * u, 0.36f * u),
                 MuzzleColor,
                 Quaternion.Euler(90f, 0f, 0f));
+
+            // A small stack of cannonballs waiting on the plinth.
+            CreatePrimitive(PrimitiveType.Sphere, "CannonBall1", visualRoot,
+                new Vector3(0.55f * u, 0.34f * u, -0.52f * u),
+                new Vector3(0.26f * u, 0.26f * u, 0.26f * u),
+                MuzzleColor);
+            CreatePrimitive(PrimitiveType.Sphere, "CannonBall2", visualRoot,
+                new Vector3(0.55f * u, 0.34f * u, -0.28f * u),
+                new Vector3(0.26f * u, 0.26f * u, 0.26f * u),
+                MuzzleColor);
+            CreatePrimitive(PrimitiveType.Sphere, "CannonBall3", visualRoot,
+                new Vector3(0.55f * u, 0.56f * u, -0.40f * u),
+                new Vector3(0.26f * u, 0.26f * u, 0.26f * u),
+                MuzzleColor);
         }
 
         private static GameObject CreatePrimitive(
@@ -111,6 +195,15 @@ namespace ClashRoyale.Units
             }
 
             return go;
+        }
+
+        public static void ClearMaterialCache()
+        {
+            foreach (Material mat in MaterialCache.Values)
+            {
+                if (mat != null) Object.Destroy(mat);
+            }
+            MaterialCache.Clear();
         }
 
         private static Material GetMaterial(Color color)
