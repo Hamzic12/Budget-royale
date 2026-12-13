@@ -230,8 +230,12 @@ namespace ClashRoyale.Player
 
             if (cameraController != null)
             {
-                // Flying units (Balloon) get an eye height at their flying level, not ground-troop height.
-                float eyeBonus = PossessedUnit.Stats != null && PossessedUnit.Stats.isFlying ? 1.35f : 0f;
+                // Eye point sits where this character's eyes actually are (Skeletons are far
+                // lower than the Mega Knight), not at one shared height for everybody.
+                // Flying units (Balloon) keep their flying-level eye height.
+                float eyeBonus = PossessedUnit.Stats != null && PossessedUnit.Stats.isFlying
+                    ? 1.35f
+                    : ComputeEyeHeightBonus(PossessedUnit);
                 cameraController.EnterFirstPerson(PossessedUnit.transform, _pitch, eyeBonus);
             }
 
@@ -239,6 +243,38 @@ namespace ClashRoyale.Player
 
             Cursor.lockState = CursorLockMode.Locked;
             Cursor.visible = false;
+        }
+
+        /// <summary>
+        /// Bonus over the camera's base eye offset (1.38) so the FP viewpoint sits exactly at
+        /// this unit's eyes: finds the EyeL anchor (or head/skull) in the built model and
+        /// converts its world height into a bonus. Short troops (Skeletons, goblins) end up
+        /// well below tall ones (Mega Knight, P.E.K.K.A).
+        /// </summary>
+        private static float ComputeEyeHeightBonus(UnitController unit)
+        {
+            if (unit == null) return 0f;
+
+            Transform anchor = null;
+            foreach (Transform t in unit.GetComponentsInChildren<Transform>(true))
+            {
+                if (t.name.Contains("EyeL")) { anchor = t; break; }
+            }
+            if (anchor == null)
+            {
+                foreach (Transform t in unit.GetComponentsInChildren<Transform>(true))
+                {
+                    if (t.name == "Head" || t.name == "Skull" || t.name == "RiderHead" || t.name == "PilotHead")
+                    {
+                        anchor = t;
+                        break;
+                    }
+                }
+            }
+            if (anchor == null) return 0f;
+
+            float eyeHeight = anchor.position.y - unit.transform.position.y;
+            return Mathf.Clamp(eyeHeight - 1.38f, -1.05f, 1.2f);
         }
 
         public void ReleasePossession()
@@ -274,7 +310,7 @@ namespace ClashRoyale.Player
             if (unit == null || mainCamera == null) return;
 
             string unitName = unit.Stats != null ? unit.Stats.unitName : null;
-            bool isRangedViewModel = unitName == "Princess" || unitName == "Wizard" || unitName == "Witch";
+            bool isRangedViewModel = unitName == "Princess" || unitName == "Wizard" || unitName == "Witch" || unitName == "Musketeer";
             if (!unit.IsMeleeUnit && !isRangedViewModel) return;
 
             _viewModelUnitName = unitName;
@@ -295,9 +331,11 @@ namespace ClashRoyale.Player
                     ? new Vector3(0.38f, -0.40f, 0.92f)
                     : unitName == "Wizard"
                         ? new Vector3(0.48f, -0.46f, 0.88f)
-                        : new Vector3(0.42f, -0.38f, 0.85f);
-                _viewModelBasePitch = unitName == "Princess" ? -6f : -12f;
-                _viewModelBaseYaw = unitName == "Princess" ? -4f : 6f;
+                        : unitName == "Musketeer"
+                            ? new Vector3(0.28f, -0.40f, 0.85f)
+                            : new Vector3(0.42f, -0.38f, 0.85f);
+                _viewModelBasePitch = unitName == "Princess" ? -6f : unitName == "Musketeer" ? -14f : -12f;
+                _viewModelBaseYaw = unitName == "Princess" ? -4f : unitName == "Musketeer" ? 0f : 6f;
             }
             else
             {
@@ -408,7 +446,7 @@ namespace ClashRoyale.Player
                     if (cameraController != null)
                     {
                         bool isMega = PossessedUnit.Stats != null && PossessedUnit.Stats.unitName == "Mega Knight";
-                        bool isRangedShot = _viewModelUnitName == "Princess" || _viewModelUnitName == "Wizard" || _viewModelUnitName == "Witch";
+                        bool isRangedShot = _viewModelUnitName == "Princess" || _viewModelUnitName == "Wizard" || _viewModelUnitName == "Witch" || _viewModelUnitName == "Musketeer";
                         if (isMega)
                         {
                             cameraController.PunchFirstPerson(3.4f, -2.0f, 2.4f);
@@ -455,13 +493,16 @@ namespace ClashRoyale.Player
                 if (_vmArmL != null) _vmArmL.localPosition = new Vector3(-0.30f - spread, 0.05f * wind - 0.03f * strike, 0f);
                 if (_vmArmR != null) _vmArmR.localPosition = new Vector3(0.30f + spread, 0.05f * wind - 0.03f * strike, 0f);
             }
-            else if (_viewModelUnitName == "Princess" || _viewModelUnitName == "Wizard" || _viewModelUnitName == "Witch")
+            else if (_viewModelUnitName == "Princess" || _viewModelUnitName == "Wizard" || _viewModelUnitName == "Witch" || _viewModelUnitName == "Musketeer")
             {
                 // Ranged shot, not a melee chop: a small draw-back / charge on the windup,
-                // then a short forward thrust / release on the strike.
+                // then a short forward thrust / release on the strike (musket recoils back).
                 bool isPrincess = _viewModelUnitName == "Princess";
-                float backZ = isPrincess ? 0.06f : 0.10f;
-                float thrustZ = isPrincess ? 0.04f : 0.22f;
+                bool isMusketeer = _viewModelUnitName == "Musketeer";
+                float backZ = isPrincess ? 0.06f : isMusketeer ? 0.05f : 0.10f;
+                float thrustZ = isPrincess ? 0.04f : isMusketeer ? -0.14f : 0.22f;
+                float pitchWind = isPrincess || isMusketeer ? 6f : 14f;
+                float pitchStrike = isPrincess ? 4f : isMusketeer ? -10f : 16f;
 
                 _viewModelRoot.transform.localPosition = new Vector3(
                     _viewModelBasePos.x + figure8X + _viewModelSway.x,
@@ -469,7 +510,7 @@ namespace ClashRoyale.Player
                     _viewModelBasePos.z - backZ * wind + thrustZ * strike);
 
                 _viewModelRoot.transform.localRotation = Quaternion.Euler(
-                    _viewModelBasePitch - (isPrincess ? 6f : 14f) * wind + (isPrincess ? 4f : 16f) * strike,
+                    _viewModelBasePitch - pitchWind * wind + pitchStrike * strike,
                     _viewModelBaseYaw - 4f * wind + 5f * strike,
                     figure8Roll - _strafeTilt + 3f * wind - 4f * strike);
 
@@ -572,6 +613,17 @@ namespace ClashRoyale.Player
                     VmPart(PrimitiveType.Cylinder, "VmHornL", root, new Vector3(-0.06f, 0.54f, 0.20f), new Vector3(0.05f, 0.18f, 0.05f), gold, Quaternion.Euler(0f, 0f, 55f));
                     VmPart(PrimitiveType.Cylinder, "VmHornR", root, new Vector3(0.22f, 0.54f, 0.20f), new Vector3(0.05f, 0.18f, 0.05f), gold, Quaternion.Euler(0f, 0f, -55f));
                     VmPart(PrimitiveType.Sphere, "VmOrb", root, new Vector3(0.08f, 0.30f, 0.42f), Vector3.one * 0.15f, accent);
+                    break;
+                case "Musketeer":
+                    // Same blunderbuss as the third-person model: thick barrel tilted slightly
+                    // up, short chunky stock hanging below the breech, wide gold muzzle band.
+                    // Right hand on the stock grip, left hand under the barrel.
+                    VmPart(PrimitiveType.Cylinder, "VmBarrel", root, new Vector3(0f, 0.03f, 0.28f), new Vector3(0.09f, 0.48f, 0.09f), iron, Quaternion.Euler(75f, 0f, 0f));
+                    VmPart(PrimitiveType.Cylinder, "VmMuzzleBand", root, new Vector3(0f, 0.11f, 0.59f), new Vector3(0.12f, 0.06f, 0.12f), gold, Quaternion.Euler(75f, 0f, 0f));
+                    VmPart(PrimitiveType.Cube, "VmStock", root, new Vector3(0f, -0.14f, -0.10f), new Vector3(0.13f, 0.30f, 0.18f), wood, Quaternion.Euler(-22f, 0f, 0f));
+                    VmPart(PrimitiveType.Cube, "VmGrip", root, new Vector3(0f, -0.24f, -0.16f), new Vector3(0.07f, 0.16f, 0.09f), wood, Quaternion.Euler(25f, 0f, 0f));
+                    VmPart(PrimitiveType.Sphere, "VmHandR", root, new Vector3(0.01f, -0.22f, -0.14f), Vector3.one * 0.15f, skin);
+                    VmPart(PrimitiveType.Sphere, "VmHandL", root, new Vector3(0f, -0.07f, 0.34f), Vector3.one * 0.16f, skin);
                     break;
                 case "Goblin":
                 case "Goblin Gang":

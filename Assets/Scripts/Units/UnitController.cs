@@ -273,6 +273,11 @@ namespace ClashRoyale.Units
                 float radius = stats.splashRadius > 0f ? stats.splashRadius : 1.5f;
                 SimpleProjectile.ApplySplashDamage(transform.position, radius, stats.spawnOrJumpDamage, team, stats.targetType);
                 SpellEffect.SpawnFlashRing(transform.position, radius, stats.cardTint, 0.25f);
+                if (IsMegaKnight)
+                {
+                    // Preview the smash radius on the ground as he drops in.
+                    SplashIndicator.Spawn(transform.position, radius, new Color(1f, 0.5f, 0.12f));
+                }
             }
         }
 
@@ -553,6 +558,10 @@ namespace ClashRoyale.Units
             float bodyPitch = 0f;
             float bodyYaw = 0f;
             float bodyLunge = 0f;
+            // Arm-driven swing (weapon branch below), consumed by the walk-arm section.
+            float attackArmX = 0f;
+            bool attackBothArms = false;
+            bool attackUsesArm = _attackAnimTimer > 0f && IsMeleeUnit && _weaponGroup != null;
             float bodyRise = 0f;
             float bodyDip = -0.025f * strike * (0.4f + weight);
 
@@ -590,8 +599,6 @@ namespace ClashRoyale.Units
                     // arm axis drives down-forward into the ground in front of the body.
                     armX = -160f * wind - 38f * strike;
                     armZ = 10f * wind;
-                    bodyPitch += -14f * wind + 23f * strike;
-                    bodyLunge += 0.13f * strike;
                     bodyRise = 0.07f * wind;
                     bodyDip -= 0.09f * strike;
                 }
@@ -605,11 +612,12 @@ namespace ClashRoyale.Units
                 float armX = -135f * wind - 32f * strike;
                 _armL.localRotation = _armLBaseRot * Quaternion.Euler(armX, 0f, 12f * wind);
                 _armR.localRotation = _armRBaseRot * Quaternion.Euler(armX, 0f, -12f * wind);
-                bodyPitch += -16f * wind + 22f * strike - 4f * recovery;
-                bodyLunge += 0.06f * strike;
             }
             else if (_weaponGroup != null)
             {
+                // The swing comes from the arm + weapon moving up and down, never from the
+                // body tilting. attackArmX drives the right arm (both arms for P.E.K.K.A's
+                // two-handed sword) in the walk-arm section below; the weapon adds wrist snap.
                 Vector3 weaponPos = _weaponBasePos;
                 Vector3 weaponEuler = Vector3.zero;
                 string name = stats.unitName;
@@ -617,39 +625,33 @@ namespace ClashRoyale.Units
                 if (name == "Skeletons" || name == "Goblin" || name == "Goblin Gang")
                 {
                     // Dagger pulled to the hip, then a sharp thrust.
+                    attackArmX = -25f * wind - 10f * strike;
                     weaponPos += new Vector3(0f, -0.04f * wind, -0.14f * wind + 0.34f * strike);
                     weaponEuler = new Vector3(8f * wind - 22f * strike, -8f * wind + 7f * strike, 0f);
-                    bodyYaw += -6f * wind + 8f * strike;
-                    bodyPitch += 4f * strike;
                 }
                 else if (name == "Knight")
                 {
-                    // Compact ~90-degree horizontal slash: tip the blade forward, sweep across, roll the wrist.
+                    // Arm sweeps back on the windup, then chops forward and down; blade follows.
+                    attackArmX = 35f * wind - 55f * strike;
                     weaponEuler = new Vector3(15f * wind + 72f * strike, -52f * wind + 42f * strike, 22f * wind - 34f * strike);
-                    bodyYaw += -8f * wind + 12f * strike;
-                    bodyLunge += 0.06f * strike;
                 }
                 else if (name == "P.E.K.K.A")
                 {
-                    // Sword dragged behind the back, then a massive horizontal sweep across 140+ degrees.
+                    // Two-handed overhead sweep: both arms haul the sword back, then across and down.
+                    attackArmX = 30f * wind - 50f * strike;
+                    attackBothArms = true;
                     weaponEuler = new Vector3(25f * wind + 80f * strike, -95f * wind + 48f * strike, -12f * wind + 10f * strike);
-                    bodyYaw += -22f * wind + 26f * strike;
-                    bodyPitch += -8f * wind + 12f * strike - 5f * recovery;
-                    bodyLunge += 0.08f * strike;
                 }
                 else if (name == "Hog Rider" || name == "Elite Barbarians")
                 {
-                    // Hammer raised overhead, then a vertical smash with a body lunge.
+                    // Hammer raised overhead by the arm, then smashed straight down.
+                    attackArmX = -115f * wind - 25f * strike;
                     weaponEuler = new Vector3(-72f * wind + 108f * strike, 0f, 0f);
-                    bodyPitch += -12f * wind + 18f * strike;
-                    bodyYaw += -6f * wind + 6f * strike;
-                    bodyLunge += 0.12f * strike;
                 }
                 else
                 {
+                    attackArmX = -100f * wind - 30f * strike;
                     weaponEuler = new Vector3(-100f * wind + 75f * strike, 0f, 0f);
-                    bodyPitch += -8f * wind + 12f * strike;
-                    bodyLunge += 0.08f * strike;
                 }
 
                 _weaponGroup.localPosition = weaponPos;
@@ -657,8 +659,7 @@ namespace ClashRoyale.Units
             }
             else
             {
-                bodyPitch += -6f * wind + 10f * strike;
-                bodyLunge += 0.06f * strike;
+                // No weapon to swing: the body stays upright (no tilt fake-swing).
             }
 
             model.localPosition = new Vector3(0f, bob - crouch * 0.12f + bodyDip + bodyRise, bodyLunge);
@@ -669,14 +670,34 @@ namespace ClashRoyale.Units
             if (_legL != null) _legL.localRotation = _legLBaseRot * Quaternion.Euler(legSwing, 0f, 0f);
             if (_legR != null) _legR.localRotation = _legRBaseRot * Quaternion.Euler(-legSwing, 0f, 0f);
 
-            // Arms: counter-swing with a slight inward cross, lagging on heavies.
+            // Arms: counter-swing with a slight inward cross, lagging on heavies. While a melee
+            // attack is playing, the sword arm instead follows the attack swing (up/down),
+            // so the weapon stays gripped in the hand the whole swing.
             if (_megaArmL == null && stats.unitName != "Ice Golem")
             {
-                float armSwingBase = heavy ? lagSwing : swing;
-                float armSwing = armSwingBase * (fast ? 26f : 22f) * _moveBlend;
-                float inward = (fast ? 5f : heavy ? 9f : 6f) * _moveBlend;
-                if (_armL != null) _armL.localRotation = _armLBaseRot * Quaternion.Euler(-armSwing, 0f, inward);
-                if (_armR != null) _armR.localRotation = _armRBaseRot * Quaternion.Euler(armSwing, 0f, -inward);
+                if (stats.unitName == "Musketeer" && _armL != null && _armR != null)
+                {
+                    // Both hands raised to the musket at the chest: right hand on the stock
+                    // grip low by the body, left hand forward under the barrel.
+                    _armL.localRotation = _armLBaseRot * Quaternion.Euler(-58f, 0f, 38f);
+                    _armR.localRotation = _armRBaseRot * Quaternion.Euler(-20f, 0f, -38f);
+                }
+                else
+                {
+                    float armSwingBase = heavy ? lagSwing : swing;
+                    float armSwing = armSwingBase * (fast ? 26f : 22f) * _moveBlend;
+                    float inward = (fast ? 5f : heavy ? 9f : 6f) * _moveBlend;
+                    if (_armL != null)
+                    {
+                        float leftX = attackBothArms && attackUsesArm ? attackArmX : -armSwing;
+                        _armL.localRotation = _armLBaseRot * Quaternion.Euler(leftX, 0f, inward);
+                    }
+                    if (_armR != null)
+                    {
+                        float rightX = attackUsesArm ? attackArmX : armSwing;
+                        _armR.localRotation = _armRBaseRot * Quaternion.Euler(rightX, 0f, -inward);
+                    }
+                }
             }
 
             // Head trails the torso and nods with the step.
@@ -993,16 +1014,15 @@ namespace ClashRoyale.Units
         {
             if (_isJumping || _riverJumpCooldown > 0f) return false;
 
-            float forwardSign = team == TeamSide.Player ? 1f : -1f;
-            if (dir.z * forwardSign < 0.25f) return false;
+            // The river is jump-only: whichever bank the Hog is on, crossing to the other
+            // side (attacking forward or retreating back in FP) always jumps, never walks.
+            if (Mathf.Abs(dir.z) < 0.1f) return false;
 
             float z = _rb.position.z;
-            bool nearBank = forwardSign > 0f
-                ? (z > -2.3f && z < -0.55f)
-                : (z < 2.3f && z > 0.55f);
-            if (!nearBank) return false;
-
-            float landZ = forwardSign > 0f ? 1.55f : -1.55f;
+            float landZ;
+            if (dir.z > 0f && z > -2.3f && z < -0.55f) landZ = 1.55f;
+            else if (dir.z < 0f && z < 2.3f && z > 0.55f) landZ = -1.55f;
+            else return false;
             Vector3 landPos = new Vector3(_rb.position.x, _rb.position.y, landZ);
             if (!NavMesh.SamplePosition(landPos, out NavMeshHit landHit, 1.5f, NavMesh.AllAreas)) return false;
 
@@ -1945,18 +1965,9 @@ namespace ClashRoyale.Units
             if (_attackAnimTimer > 0f)
             {
                 _attackAnimTimer = Mathf.Max(0f, _attackAnimTimer - Time.deltaTime);
-                ProceduralAnim.SwingPose pose = ProceduralAnim.EvaluateSwing(
-                    _attackAnimDuration - _attackAnimTimer, _attackAnimDuration);
 
-                float wind = pose.Windup * (1f - pose.Strike);
-                float strike = pose.Strike;
-
-                // Light troops throw their whole body forward; heavies plant their feet.
-                float lungeScale = Mathf.Lerp(1f, 0.45f, AttackWeight);
-                float lunge = (-0.06f * wind + 0.24f * strike) * lungeScale;
-                float dip = -0.015f * strike * (0.5f + AttackWeight);
-
-                visualRoot.localPosition = new Vector3(0f, baseY + dip, lunge);
+                // No body lunge/dip on attacks: the swing is in the arm and weapon only.
+                visualRoot.localPosition = new Vector3(0f, baseY, 0f);
             }
             else if (Mathf.Abs(visualRoot.localPosition.z) > 0.001f)
             {

@@ -63,6 +63,15 @@ namespace ClashRoyale.Combat
             if (travel.sqrMagnitude > 0.001f)
             {
                 go.transform.rotation = Quaternion.LookRotation(travel.normalized);
+
+                // Flash right at the weapon/hand/staff/bow the shot leaves from.
+                float flashScale = kind == Kind.Wizard ? 1.3f : kind == Kind.Witch ? 1.0f : 0.8f;
+                Color flashColor = kind == Kind.Wizard
+                    ? new Color(1f, 0.55f, 0.15f)
+                    : kind == Kind.Witch
+                        ? new Color(0.70f, 0.35f, 1f)
+                        : new Color(1f, 0.85f, 0.55f);
+                MuzzleFlash.Spawn(origin, travel.normalized, flashScale, flashColor);
             }
 
             SplashProjectile proj = go.AddComponent<SplashProjectile>();

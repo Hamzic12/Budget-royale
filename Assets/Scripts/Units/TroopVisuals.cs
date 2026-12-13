@@ -111,8 +111,10 @@ namespace ClashRoyale.Units
             Box("MustacheL", root, new Vector3(-0.07f, 1.33f, 0.17f), new Vector3(0.11f, 0.04f, 0.04f), HairBlond, Quaternion.Euler(0f, 0f, -18f));
             Box("MustacheR", root, new Vector3(0.07f, 1.33f, 0.17f), new Vector3(0.11f, 0.04f, 0.04f), HairBlond, Quaternion.Euler(0f, 0f, 18f));
 
-            // Saber in the right hand (grouped so it can swing).
-            Transform knightSword = Empty("WeaponGroup", root, new Vector3(0.38f, 0.92f, 0.12f));
+            // Saber gripped in the right hand, tilted forward like a held sword (not flat
+            // parallel to the body): blade angles up-forward from the fist.
+            Transform knightSword = WeaponInRightHand(root, 0.22f, Vector3.zero);
+            knightSword.localRotation = Quaternion.Euler(38f, 0f, -8f);
             Tube("SwordGrip", knightSword, Vector3.zero, 0.06f, 0.18f, Wood);
             Box("SwordGuard", knightSword, new Vector3(0f, 0.10f, 0f), new Vector3(0.22f, 0.05f, 0.07f), Gold);
             Box("SwordBlade", knightSword, new Vector3(0f, 0.42f, 0f), new Vector3(0.07f, 0.58f, 0.035f), Steel, Quaternion.Euler(-8f, 0f, 0f));
@@ -138,10 +140,12 @@ namespace ClashRoyale.Units
             Box("HelmetBrim", root, new Vector3(0f, 1.49f, 0.12f), new Vector3(0.4f, 0.05f, 0.18f), SteelDark);
             Box("Feather", root, new Vector3(0f, 1.78f, -0.02f), new Vector3(0.05f, 0.26f, 0.1f), team, Quaternion.Euler(18f, 0f, 0f));
 
-            // Blunderbuss held across the body.
-            Tube("MusketBarrel", root, new Vector3(0.06f, 1.0f, 0.3f), 0.09f, 0.95f, SteelDark, Quaternion.Euler(68f, 0f, 0f));
-            Box("MusketStock", root, new Vector3(0.06f, 0.71f, 0.02f), new Vector3(0.12f, 0.3f, 0.14f), Wood, Quaternion.Euler(-22f, 0f, 0f));
-            Tube("MusketBand", root, new Vector3(0.06f, 1.12f, 0.5f), 0.12f, 0.06f, Gold, Quaternion.Euler(68f, 0f, 0f));
+            // Blunderbuss held horizontally straight across the chest (muzzle forward);
+            // both arms are posed forward in UnitController so the hands grip it.
+            Transform musket = Empty("MusketGroup", root, Vector3.zero);
+            Tube("MusketBarrel", musket, new Vector3(0.06f, 1.0f, 0.3f), 0.09f, 0.95f, SteelDark, Quaternion.Euler(68f, 0f, 0f));
+            Box("MusketStock", musket, new Vector3(0.06f, 0.71f, 0.02f), new Vector3(0.12f, 0.3f, 0.14f), Wood, Quaternion.Euler(-22f, 0f, 0f));
+            Tube("MusketBand", musket, new Vector3(0.06f, 1.12f, 0.5f), 0.12f, 0.06f, Gold, Quaternion.Euler(68f, 0f, 0f));
         }
 
         private static void BuildPrincess(Transform root, Color team)
@@ -253,8 +257,9 @@ namespace ClashRoyale.Units
             Box("Beard", root, new Vector3(0f, 1.58f, 0.13f), new Vector3(0.2f, 0.12f, 0.08f), Black);
             Ball("Earring", root, new Vector3(-0.16f, 1.64f, 0f), Vector3.one * 0.05f, Gold, null, false);
 
-            // War hammer raised in the right hand (grouped so it can strike overhead).
-            Transform hammer = Empty("WeaponGroup", root, new Vector3(0.34f, 1.18f, 0.12f));
+            // War hammer gripped in the rider's right hand, tilted forward like a held weapon.
+            Transform hammer = WeaponInRightHand(root, 0.2f, Vector3.zero);
+            hammer.localRotation = Quaternion.Euler(30f, 0f, -8f);
             Tube("HammerHandle", hammer, new Vector3(0.04f, 0.27f, 0f), 0.055f, 0.6f, Wood, Quaternion.Euler(0f, 0f, -12f));
             Box("HammerHead", hammer, new Vector3(0.11f, 0.60f, -0.02f), new Vector3(0.3f, 0.24f, 0.24f), SteelDark, Quaternion.Euler(0f, 0f, -12f));
             Box("HammerBandL", hammer, new Vector3(-0.01f, 0.60f, -0.02f), new Vector3(0.05f, 0.26f, 0.26f), Gold, Quaternion.Euler(0f, 0f, -12f));
@@ -278,9 +283,10 @@ namespace ClashRoyale.Units
             Tube("HornL", root, new Vector3(-0.24f, 1.84f, 0f), 0.07f, 0.32f, team, Quaternion.Euler(0f, 0f, 32f));
             Tube("HornR", root, new Vector3(0.24f, 1.84f, 0f), 0.07f, 0.32f, team, Quaternion.Euler(0f, 0f, -32f));
 
-            // Huge two-handed sword with a glowing purple-pink blade (grouped so it can chop overhead).
-            Transform pekkaSword = Empty("WeaponGroup", root, new Vector3(0.16f, 1.00f, 0.28f));
-            pekkaSword.localRotation = Quaternion.Euler(0f, 0f, -18f);
+            // Huge two-handed sword with a glowing purple-pink blade. Parented to the right arm
+            // (offset to the centre-front grip spot) so both arms can swing it as one piece.
+            Transform pekkaSword = WeaponInRightHand(root, 0.24f, new Vector3(-0.20f, 0.24f, 0.26f));
+            pekkaSword.localRotation = Quaternion.Euler(32f, 0f, -18f);
             Tube("SwordGrip", pekkaSword, Vector3.zero, 0.08f, 0.30f, WoodDark);
             Box("SwordGuard", pekkaSword, new Vector3(0f, 0.18f, 0f), new Vector3(0.42f, 0.08f, 0.10f), Gold);
             Box("SwordBlade", pekkaSword, new Vector3(0f, 0.70f, 0f), new Vector3(0.14f, 0.95f, 0.05f), new Color(0.85f, 0.35f, 0.95f), null, true, true);
@@ -428,8 +434,9 @@ namespace ClashRoyale.Units
             Box("BrowL", root, new Vector3(-0.09f, 1.07f, 0.15f), new Vector3(0.09f, 0.03f, 0.03f), GoblinDark, Quaternion.Euler(0f, 0f, -12f));
             Box("BrowR", root, new Vector3(0.09f, 1.07f, 0.15f), new Vector3(0.09f, 0.03f, 0.03f), GoblinDark, Quaternion.Euler(0f, 0f, 12f));
 
-            // Dagger (grouped so it can stab).
-            Transform dagger = Empty("WeaponGroup", root, new Vector3(0.25f, 0.58f, 0.10f));
+            // Dagger gripped in the right hand, tilted forward like a held blade.
+            Transform dagger = WeaponInRightHand(root, 0.12f, Vector3.zero);
+            dagger.localRotation = Quaternion.Euler(40f, 0f, -8f);
             Tube("DaggerGrip", dagger, Vector3.zero, 0.045f, 0.14f, WoodDark);
             Box("DaggerBlade", dagger, new Vector3(0f, 0.20f, 0f), new Vector3(0.04f, 0.24f, 0.025f), new Color(0.60f, 0.80f, 0.65f));
         }
@@ -451,10 +458,11 @@ namespace ClashRoyale.Units
             Box("SideHairL", root, new Vector3(-0.14f, 1.28f, -0.06f), new Vector3(0.06f, 0.18f, 0.1f), GoblinDark);
             Box("SideHairR", root, new Vector3(0.14f, 1.28f, -0.06f), new Vector3(0.06f, 0.18f, 0.1f), GoblinDark);
 
-            // Spear.
-            Tube("SpearShaft", root, new Vector3(0.33f, 0.8f, 0.08f), 0.04f, 1.25f, Wood, Quaternion.Euler(0f, 0f, -10f));
-            Box("SpearTip", root, new Vector3(0.44f, 1.43f, 0.08f), new Vector3(0.06f, 0.16f, 0.03f), Steel, Quaternion.Euler(0f, 0f, -10f));
-            Tube("SpearRope", root, new Vector3(0.4f, 1.3f, 0.08f), 0.06f, 0.06f, team, Quaternion.Euler(0f, 0f, -10f));
+            // Spear gripped in the right hand.
+            Transform spear = WeaponInRightHand(root, 0.1f, Vector3.zero);
+            Tube("SpearShaft", spear, new Vector3(0.12f, 0.12f, 0.06f), 0.04f, 1.25f, Wood, Quaternion.Euler(0f, 0f, -10f));
+            Box("SpearTip", spear, new Vector3(0.23f, 0.75f, 0.06f), new Vector3(0.06f, 0.16f, 0.03f), Steel, Quaternion.Euler(0f, 0f, -10f));
+            Tube("SpearRope", spear, new Vector3(0.19f, 0.62f, 0.06f), 0.06f, 0.06f, team, Quaternion.Euler(0f, 0f, -10f));
 
             // Spear case on the back.
             Tube("SpearCase", root, new Vector3(-0.14f, 0.9f, -0.16f), 0.09f, 0.5f, Leather, Quaternion.Euler(0f, 0f, 24f));
@@ -470,7 +478,11 @@ namespace ClashRoyale.Units
             Box("Rib3", root, new Vector3(0f, 0.56f, 0f), new Vector3(0.23f, 0.035f, 0.12f), Bone);
             Box("Pelvis", root, new Vector3(0f, 0.45f, 0f), new Vector3(0.22f, 0.09f, 0.14f), Bone);
             Bones(root, 0.16f, 0.37f, 0.1f);
-            Bones(root, 0.2f, 0.62f, 0.09f);
+            // Bone arms on shoulder pivots so the sword hand can swing with the arm.
+            Transform skelArmL = Empty("ArmL", root, new Vector3(-0.2f, 0.66f, 0f));
+            Box("BoneArmLMesh", skelArmL, new Vector3(0f, -0.045f, 0f), new Vector3(0.05f, 0.12f, 0.05f), Bone, Quaternion.Euler(0f, 0f, 12f));
+            Transform skelArmR = Empty("ArmR", root, new Vector3(0.2f, 0.66f, 0f));
+            Box("BoneArmRMesh", skelArmR, new Vector3(0f, -0.045f, 0f), new Vector3(0.05f, 0.12f, 0.05f), Bone, Quaternion.Euler(0f, 0f, -12f));
 
             Ball("Skull", root, new Vector3(0f, 0.9f, 0f), new Vector3(0.31f, 0.29f, 0.29f), Bone);
             Box("Jaw", root, new Vector3(0f, 0.77f, 0.05f), new Vector3(0.2f, 0.07f, 0.18f), Bone);
@@ -478,8 +490,9 @@ namespace ClashRoyale.Units
             Ball("EyeR", root, new Vector3(0.07f, 0.92f, 0.13f), Vector3.one * 0.065f, Black, null, false);
             Box("Scar", root, new Vector3(-0.07f, 1.01f, 0.13f), new Vector3(0.09f, 0.02f, 0.02f), WoodDark, Quaternion.Euler(0f, 0f, -20f));
 
-            // Short sword (grouped so it can stab).
-            Transform skelSword = Empty("WeaponGroup", root, new Vector3(0.2f, 0.55f, 0.06f));
+            // Short sword gripped in the right bone hand, tilted forward like a held blade.
+            Transform skelSword = Empty("WeaponGroup", skelArmR, new Vector3(0f, -0.11f, 0.06f));
+            skelSword.localRotation = Quaternion.Euler(35f, 0f, -8f);
             Tube("SwordGrip", skelSword, Vector3.zero, 0.04f, 0.12f, WoodDark);
             Box("SwordBlade", skelSword, new Vector3(0f, 0.17f, 0f), new Vector3(0.045f, 0.24f, 0.025f), Steel);
         }
@@ -511,8 +524,9 @@ namespace ClashRoyale.Units
                 Box("Hair", root, new Vector3(0f, 1.55f, -0.12f), new Vector3(0.3f, 0.2f, 0.16f), HairBrown);
             }
 
-            // Big sword (grouped so it can chop).
-            Transform barbSword = Empty("WeaponGroup", root, new Vector3(0.38f, 0.92f, 0.12f));
+            // Big sword gripped in the right hand, tilted forward like a held blade.
+            Transform barbSword = WeaponInRightHand(root, 0.22f, Vector3.zero);
+            barbSword.localRotation = Quaternion.Euler(38f, 0f, -8f);
             Tube("SwordGrip", barbSword, Vector3.zero, 0.06f, 0.2f, WoodDark);
             Box("SwordGuard", barbSword, new Vector3(0f, 0.11f, 0f), new Vector3(0.3f, 0.06f, 0.08f), Gold);
             Box("SwordBlade", barbSword, new Vector3(0f, 0.53f, 0f), new Vector3(0.11f, 0.72f, 0.045f), Steel, Quaternion.Euler(-6f, 0f, 0f));
@@ -551,6 +565,23 @@ namespace ClashRoyale.Units
             Pill("ArmRMesh", armR, new Vector3(0f, -length * 0.9f, 0f), 0.13f, length * 2f, sleeveColor, Quaternion.Euler(0f, 0f, -8f));
             Ball("HandL", armL, new Vector3(-0.02f, -length * 1.9f, 0.02f), Vector3.one * 0.15f, handColor);
             Ball("HandR", armR, new Vector3(0.02f, -length * 1.9f, 0.02f), Vector3.one * 0.15f, handColor);
+        }
+
+        /// <summary>
+        /// Creates the WeaponGroup as a child of the right arm, exactly at the hand ball
+        /// (plus an optional offset), so the weapon is gripped in the hand and follows the
+        /// arm through walk swings and attacks instead of floating next to it.
+        /// </summary>
+        private static Transform WeaponInRightHand(Transform root, float armLength, Vector3 extraOffset)
+        {
+            Transform armR = null;
+            foreach (Transform child in root)
+            {
+                if (child.name == "ArmR") { armR = child; break; }
+            }
+
+            Vector3 handLocal = new Vector3(0.02f, -1.9f * armLength, 0.02f) + extraOffset;
+            return Empty("WeaponGroup", armR != null ? armR : root, handLocal);
         }
 
         private static void Bones(Transform root, float x, float y, float length)

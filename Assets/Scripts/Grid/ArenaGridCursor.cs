@@ -347,6 +347,28 @@ namespace ClashRoyale.Grid
                 TroopVisuals.Build(card, activeTeam, _ghostRoot.transform);
             }
 
+            // Mega Knight: preview his spawn/jump smash radius under the ghost so the player
+            // sees exactly what the landing will hit. Ghost root is scaled by visualScale, so
+            // the disc is counter-scaled to keep the world radius exact.
+            if (card.unitName == "Mega Knight" && card.spawnOrJumpDamage > 0f)
+            {
+                float radius = card.splashRadius > 0f ? card.splashRadius : 1.5f;
+                GameObject disc = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                disc.name = "MegaSmashRangePreview";
+                disc.transform.SetParent(_ghostRoot.transform, false);
+                disc.transform.localPosition = new Vector3(0f, 0.02f, 0f);
+                float diameter = radius * 2f / Mathf.Max(0.01f, card.visualScale);
+                disc.transform.localScale = new Vector3(diameter, 0.02f, diameter);
+                Collider discCollider = disc.GetComponent<Collider>();
+                if (discCollider != null) Destroy(discCollider);
+                Renderer discRenderer = disc.GetComponent<Renderer>();
+                if (discRenderer != null)
+                {
+                    discRenderer.sharedMaterial = CreateTransparentMaterial(new Color(1f, 0.5f, 0.12f, 0.35f), 3100);
+                    discRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                }
+            }
+
             _ghostRoot.SetActive(false);
 
             Renderer[] renderers = _ghostRoot.GetComponentsInChildren<Renderer>(true);

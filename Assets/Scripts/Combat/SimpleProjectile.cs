@@ -56,6 +56,16 @@ namespace ClashRoyale.Combat
             proj._splashRadius = splashRadius;
             proj._ownerTeam = team;
             proj._targetType = targetType;
+
+            Vector3 travelDir = proj._targetPoint - origin;
+            if (travelDir.sqrMagnitude > 0.001f)
+            {
+                float flashScale = visualType == ProjectileVisualType.Cannonball ? 1.5f : 0.9f;
+                Color flashColor = visualType == ProjectileVisualType.MagicBolt
+                    ? new Color(0.55f, 0.75f, 1f)
+                    : new Color(1f, 0.62f, 0.22f);
+                MuzzleFlash.Spawn(origin, travelDir.normalized, flashScale, flashColor);
+            }
             return proj;
         }
 
@@ -79,6 +89,16 @@ namespace ClashRoyale.Combat
             proj._splashRadius = splashRadius;
             proj._ownerTeam = team;
             proj._targetType = targetType;
+
+            Vector3 travelDir = destination - origin;
+            if (travelDir.sqrMagnitude > 0.001f)
+            {
+                float flashScale = visualType == ProjectileVisualType.Cannonball ? 1.5f : 0.9f;
+                Color flashColor = visualType == ProjectileVisualType.MagicBolt
+                    ? new Color(0.55f, 0.75f, 1f)
+                    : new Color(1f, 0.62f, 0.22f);
+                MuzzleFlash.Spawn(origin, travelDir.normalized, flashScale, flashColor);
+            }
             return proj;
         }
 

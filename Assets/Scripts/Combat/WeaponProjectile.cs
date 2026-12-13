@@ -260,25 +260,29 @@ namespace ClashRoyale.Combat
         }
     }
 
-    /// <summary>Short-lived muzzle flash blob shown for a few frames when the Musketeer fires.</summary>
+    /// <summary>
+    /// Short-lived flash blob at the weapon's mouth (musket muzzle, casting hand, staff
+    /// skull, cannon...). Spawned exactly at the shooter's weapon position so it clearly
+    /// comes out of the weapon/hand, never from the middle of the character.
+    /// </summary>
     public class MuzzleFlash : MonoBehaviour
     {
         private float _timer;
 
-        public static MuzzleFlash Spawn(Vector3 origin, Vector3 dir)
+        public static MuzzleFlash Spawn(Vector3 origin, Vector3 dir, float scale = 1f, Color? flashColor = null)
         {
             GameObject go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
             go.name = "MuzzleFlash";
             Destroy(go.GetComponent<Collider>());
-            go.transform.position = origin + dir * 0.55f + Vector3.down * 0.05f;
+            go.transform.position = origin + dir * 0.15f;
             go.transform.rotation = Quaternion.LookRotation(dir);
-            go.transform.localScale = new Vector3(0.30f, 0.30f, 0.55f);
+            go.transform.localScale = new Vector3(0.36f, 0.36f, 0.62f) * scale;
 
             Renderer renderer = go.GetComponent<Renderer>();
             if (renderer != null)
             {
                 renderer.sharedMaterial = new Material(Shader.Find("Unlit/Color") ?? Shader.Find("Standard"));
-                renderer.sharedMaterial.color = new Color(1f, 0.80f, 0.30f);
+                renderer.sharedMaterial.color = flashColor ?? new Color(1f, 0.80f, 0.30f);
                 renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             }
 
