@@ -77,24 +77,57 @@ namespace ClashRoyale.Combat
         {
             bool isRocket = stats.elixirCost >= 6;
             Vector3 startPos = GetSpellLaunchPoint(team, targetPos);
+            Vector3 endPos = targetPos + Vector3.up * 0.2f;
 
-            GameObject go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            go.name = $"Spell_{stats.unitName}";
-            DestroyImmediate(go.GetComponent<Collider>());
+            GameObject go = new GameObject($"Spell_{stats.unitName}");
             go.transform.position = startPos;
-            go.transform.localScale = Vector3.one * (isRocket ? 0.7f : 0.55f);
+            Vector3 travel = endPos - startPos;
+            if (travel.sqrMagnitude > 0.001f)
+            {
+                go.transform.rotation = Quaternion.LookRotation(travel.normalized);
+            }
 
-            ApplyColor(go.GetComponent<Renderer>(), stats.cardTint);
+            if (isRocket) BuildRocketModel(go.transform);
+            else BuildFireballModel(go.transform);
 
             SpellEffect fx = go.AddComponent<SpellEffect>();
             fx._mode = Mode.Impact;
             fx._stats = stats;
             fx._team = team;
             fx._startPos = startPos;
-            fx._targetPos = targetPos + Vector3.up * 0.2f;
+            fx._targetPos = endPos;
             float distance = Vector3.Distance(startPos, fx._targetPos);
             fx._duration = Mathf.Clamp(distance / 25f, 0.35f, 1.1f);
             fx._timer = 0f;
+        }
+
+        private static void BuildFireballModel(Transform root)
+        {
+            SpellPart(PrimitiveType.Sphere, "FlameOuter", root, Vector3.zero, new Vector3(0.95f, 0.95f, 1.35f), new Color(1f, 0.45f, 0.12f));
+            SpellPart(PrimitiveType.Sphere, "FlameCore", root, new Vector3(0f, 0f, 0.28f), Vector3.one * 0.60f, new Color(1f, 0.82f, 0.25f));
+            SpellPart(PrimitiveType.Sphere, "FlameTail", root, new Vector3(0f, 0f, -0.75f), new Vector3(0.62f, 0.62f, 1.50f), new Color(0.92f, 0.30f, 0.08f));
+            SpellPart(PrimitiveType.Sphere, "FlameTip", root, new Vector3(0f, 0f, 0.62f), Vector3.one * 0.30f, new Color(1f, 0.95f, 0.65f));
+        }
+
+        private static void BuildRocketModel(Transform root)
+        {
+            Color silver = new Color(0.82f, 0.84f, 0.88f);
+            Color red = new Color(0.85f, 0.20f, 0.18f);
+
+            SpellPart(PrimitiveType.Cylinder, "RocketBody", root, Vector3.zero, new Vector3(0.42f, 0.75f, 0.42f), silver, Quaternion.Euler(90f, 0f, 0f));
+            SpellPart(PrimitiveType.Sphere, "RocketNose", root, new Vector3(0f, 0f, 0.95f), new Vector3(0.42f, 0.42f, 0.70f), red);
+            SpellPart(PrimitiveType.Cylinder, "RocketBand", root, new Vector3(0f, 0f, 0.55f), new Vector3(0.48f, 0.10f, 0.48f), red, Quaternion.Euler(90f, 0f, 0f));
+
+            float[] finAngles = { 0f, 120f, 240f };
+            for (int i = 0; i < finAngles.Length; i++)
+            {
+                float rad = finAngles[i] * Mathf.Deg2Rad;
+                Vector3 finPos = new Vector3(Mathf.Cos(rad) * 0.28f, Mathf.Sin(rad) * 0.28f, -0.78f);
+                SpellPart(PrimitiveType.Cube, "RocketFin", root, finPos, new Vector3(0.08f, 0.50f, 0.45f), red, Quaternion.Euler(0f, 0f, finAngles[i]));
+            }
+
+            SpellPart(PrimitiveType.Sphere, "RocketFlame", root, new Vector3(0f, 0f, -1.15f), new Vector3(0.30f, 0.30f, 0.90f), new Color(1f, 0.50f, 0.12f));
+            SpellPart(PrimitiveType.Sphere, "RocketFlameCore", root, new Vector3(0f, 0f, -1.45f), new Vector3(0.18f, 0.18f, 0.60f), new Color(1f, 0.85f, 0.30f));
         }
 
         private static Vector3 GetSpellLaunchPoint(TeamSide team, Vector3 targetPos)
@@ -113,14 +146,10 @@ namespace ClashRoyale.Combat
         {
             Vector3 startPos = GetSpellLaunchPoint(team, targetPos);
 
-            GameObject go = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-            go.name = $"Spell_{stats.unitName}";
-            DestroyImmediate(go.GetComponent<Collider>());
+            GameObject go = new GameObject($"Spell_{stats.unitName}");
             go.transform.position = startPos;
             go.transform.rotation = Quaternion.Euler(0f, 0f, 90f);
-            go.transform.localScale = new Vector3(0.42f, 0.32f, 0.42f);
-
-            ApplyColor(go.GetComponent<Renderer>(), new Color(0.55f, 0.33f, 0.15f));
+            BuildBarrelModel(go.transform);
 
             SpellEffect fx = go.AddComponent<SpellEffect>();
             fx._mode = Mode.BarrelFlight;
@@ -138,15 +167,12 @@ namespace ClashRoyale.Combat
 
         private static void SpawnRageFlight(UnitStats stats, Vector3 targetPos, TeamSide team)
         {
-            Vector3 startPos = GetSpellLaunchPoint(team, targetPos);
+            // The Rage flask drops straight down onto the target from above (not from the King Tower).
+            Vector3 startPos = new Vector3(targetPos.x, targetPos.y + 6f, targetPos.z);
 
-            GameObject go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            go.name = $"Spell_{stats.unitName}";
-            DestroyImmediate(go.GetComponent<Collider>());
+            GameObject go = new GameObject($"Spell_{stats.unitName}");
             go.transform.position = startPos;
-            go.transform.localScale = Vector3.one * 0.5f;
-
-            ApplyColor(go.GetComponent<Renderer>(), new Color(0.82f, 0.20f, 0.95f));
+            BuildRageFlaskModel(go.transform);
 
             SpellEffect fx = go.AddComponent<SpellEffect>();
             fx._mode = Mode.RageFlight;
@@ -155,8 +181,35 @@ namespace ClashRoyale.Combat
             fx._startPos = startPos;
             fx._targetPos = targetPos + Vector3.up * 0.2f;
             float distance = Vector3.Distance(startPos, fx._targetPos);
-            fx._duration = Mathf.Clamp(distance / 20f, 0.4f, 1.1f);
+            fx._duration = Mathf.Clamp(distance / 14f, 0.45f, 0.7f);
             fx._timer = 0f;
+        }
+
+        private static void BuildBarrelModel(Transform root)
+        {
+            Color wood = new Color(0.55f, 0.33f, 0.15f);
+            Color band = new Color(0.20f, 0.15f, 0.10f);
+
+            SpellPart(PrimitiveType.Cylinder, "BarrelBody", root, Vector3.zero, new Vector3(0.85f, 0.55f, 0.85f), wood);
+            SpellPart(PrimitiveType.Cylinder, "BarrelBandTop", root, new Vector3(0f, 0.32f, 0f), new Vector3(0.90f, 0.10f, 0.90f), band);
+            SpellPart(PrimitiveType.Cylinder, "BarrelBandMid", root, Vector3.zero, new Vector3(0.88f, 0.08f, 0.88f), band);
+            SpellPart(PrimitiveType.Cylinder, "BarrelBandBottom", root, new Vector3(0f, -0.32f, 0f), new Vector3(0.90f, 0.10f, 0.90f), band);
+        }
+
+        private static void BuildRageFlaskModel(Transform root)
+        {
+            Color liquid = new Color(0.95f, 0.30f, 0.75f);
+            Color liquidLight = new Color(1f, 0.55f, 0.85f);
+            Color glass = new Color(0.75f, 0.95f, 1f);
+
+            SpellPart(PrimitiveType.Sphere, "FlaskLiquid", root, new Vector3(0f, -0.08f, 0f), new Vector3(0.62f, 0.55f, 0.62f), liquid);
+            SpellPart(PrimitiveType.Sphere, "FlaskLiquidTop", root, new Vector3(0f, 0.16f, 0f), new Vector3(0.50f, 0.30f, 0.50f), liquidLight);
+            SpellPart(PrimitiveType.Sphere, "FlaskHighlight", root, new Vector3(0.18f, 0.15f, 0.22f), Vector3.one * 0.18f, new Color(1f, 1f, 1f));
+            SpellPart(PrimitiveType.Sphere, "FlaskBubble1", root, new Vector3(-0.15f, -0.18f, 0.24f), Vector3.one * 0.09f, new Color(1f, 0.85f, 0.98f));
+            SpellPart(PrimitiveType.Sphere, "FlaskBubble2", root, new Vector3(0.10f, -0.30f, 0.22f), Vector3.one * 0.07f, new Color(1f, 0.85f, 0.98f));
+            SpellPart(PrimitiveType.Cylinder, "FlaskNeck", root, new Vector3(0f, 0.42f, 0f), new Vector3(0.22f, 0.22f, 0.22f), glass);
+            SpellPart(PrimitiveType.Cylinder, "FlaskLip", root, new Vector3(0f, 0.62f, 0f), new Vector3(0.30f, 0.08f, 0.30f), glass);
+            SpellPart(PrimitiveType.Cylinder, "FlaskCork", root, new Vector3(0f, 0.75f, 0f), new Vector3(0.18f, 0.16f, 0.18f), new Color(0.80f, 0.60f, 0.35f));
         }
 
         private static void SpawnLog(UnitStats stats, Vector3 startPos, TeamSide team)
@@ -267,8 +320,9 @@ namespace ClashRoyale.Combat
                 _timer += Time.deltaTime;
                 float t = Mathf.Clamp01(_timer / _duration);
                 Vector3 pos = Vector3.Lerp(_startPos, _targetPos, t);
-                pos.y += Mathf.Sin(t * Mathf.PI) * 1.6f;
+                pos.y = Mathf.Lerp(_startPos.y, _targetPos.y, t * t);
                 transform.position = pos;
+                transform.Rotate(Vector3.right, 160f * Time.deltaTime, Space.Self);
 
                 if (t >= 1f)
                 {
@@ -352,12 +406,52 @@ namespace ClashRoyale.Combat
             Destroy(ring, duration);
         }
 
+        private static readonly Dictionary<Color, Material> SpellMaterialCache = new Dictionary<Color, Material>();
+
+        private static Material GetSpellMaterial(Color color)
+        {
+            if (SpellMaterialCache.TryGetValue(color, out Material cached) && cached != null) return cached;
+
+            Material material = new Material(Shader.Find("Unlit/Color") ?? Shader.Find("Standard"));
+            material.color = color;
+            SpellMaterialCache[color] = material;
+            return material;
+        }
+
+        private static GameObject SpellPart(
+            PrimitiveType type,
+            string partName,
+            Transform parent,
+            Vector3 pos,
+            Vector3 scale,
+            Color color,
+            Quaternion? rot = null)
+        {
+            GameObject go = GameObject.CreatePrimitive(type);
+            go.name = partName;
+
+            Collider collider = go.GetComponent<Collider>();
+            if (collider != null) Destroy(collider);
+
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = pos;
+            go.transform.localRotation = rot ?? Quaternion.identity;
+            go.transform.localScale = scale;
+
+            Renderer renderer = go.GetComponent<Renderer>();
+            if (renderer != null)
+            {
+                renderer.sharedMaterial = GetSpellMaterial(color);
+                renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
+
+            return go;
+        }
+
         private static void ApplyColor(Renderer r, Color c)
         {
             if (r == null) return;
-            Material m = new Material(Shader.Find("Unlit/Color") ?? Shader.Find("Standard"));
-            m.color = c;
-            r.sharedMaterial = m;
+            r.sharedMaterial = GetSpellMaterial(c);
             r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         }
     }

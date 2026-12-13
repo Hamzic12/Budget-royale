@@ -173,31 +173,33 @@ namespace ClashRoyale.Combat
             Box("PrincessBattlement", model, new Vector3(-0.92f, 2.30f, 0f), new Vector3(0.24f, 0.30f, 0.26f), StoneMid);
             Box("PrincessBattlement", model, new Vector3(0.92f, 2.30f, 0f), new Vector3(0.24f, 0.30f, 0.26f), StoneMid);
 
-            // Rotating archer on the platform.
+            // Rotating archer on the platform. The figure itself is grouped so TowerController
+            // can animate idle bob/sway and a small recoil when she shoots.
             Transform turret = Empty("PrincessTurret", model, new Vector3(0f, 2.18f, 0f), forward < 0f ? 180f : 0f);
             turretHead = turret;
+            Transform figure = Empty("PrincessFigure", turret, Vector3.zero, 0f);
 
-            Tube("PrincessDress", turret, new Vector3(0f, 0.25f, 0f), 0.54f, 0.50f, teamColor);
-            Box("PrincessTorso", turret, new Vector3(0f, 0.62f, 0f), new Vector3(0.36f, 0.36f, 0.25f), StoneLight);
-            Box("PrincessSash", turret, new Vector3(0f, 0.62f, 0.14f), new Vector3(0.10f, 0.42f, 0.03f), teamColor, Quaternion.Euler(0f, 0f, 35f));
-            Pill("PrincessArmL", turret, new Vector3(-0.25f, 0.62f, 0.04f), 0.12f, 0.44f, teamColor, Quaternion.Euler(0f, 0f, 12f));
-            Pill("PrincessArmR", turret, new Vector3(0.25f, 0.62f, 0.04f), 0.12f, 0.44f, teamColor, Quaternion.Euler(0f, 0f, -12f));
-            Ball("PrincessHandL", turret, new Vector3(-0.31f, 0.43f, 0.08f), Vector3.one * 0.12f, Skin);
-            Ball("PrincessHandR", turret, new Vector3(0.31f, 0.43f, 0.08f), Vector3.one * 0.12f, Skin);
+            Tube("PrincessDress", figure, new Vector3(0f, 0.25f, 0f), 0.54f, 0.50f, teamColor);
+            Box("PrincessTorso", figure, new Vector3(0f, 0.62f, 0f), new Vector3(0.36f, 0.36f, 0.25f), StoneLight);
+            Box("PrincessSash", figure, new Vector3(0f, 0.62f, 0.14f), new Vector3(0.10f, 0.42f, 0.03f), teamColor, Quaternion.Euler(0f, 0f, 35f));
+            Pill("PrincessArmL", figure, new Vector3(-0.25f, 0.62f, 0.04f), 0.12f, 0.44f, teamColor, Quaternion.Euler(0f, 0f, 12f));
+            Pill("PrincessArmR", figure, new Vector3(0.25f, 0.62f, 0.04f), 0.12f, 0.44f, teamColor, Quaternion.Euler(0f, 0f, -12f));
+            Ball("PrincessHandL", figure, new Vector3(-0.31f, 0.43f, 0.08f), Vector3.one * 0.12f, Skin);
+            Ball("PrincessHandR", figure, new Vector3(0.31f, 0.43f, 0.08f), Vector3.one * 0.12f, Skin);
 
-            Ball("PrincessHead", turret, new Vector3(0f, 0.96f, 0f), Vector3.one * 0.30f, Skin);
-            Ball("PrincessHair", turret, new Vector3(0f, 1.00f, -0.07f), new Vector3(0.33f, 0.29f, 0.27f), HairBlack);
-            Ball("PrincessHairL", turret, new Vector3(-0.16f, 0.94f, -0.02f), Vector3.one * 0.15f, HairBlack);
-            Ball("PrincessHairR", turret, new Vector3(0.16f, 0.94f, -0.02f), Vector3.one * 0.15f, HairBlack);
-            Ball("PrincessEyeL", turret, new Vector3(-0.07f, 0.98f, 0.14f), Vector3.one * 0.045f, Black, null, false, true);
-            Ball("PrincessEyeR", turret, new Vector3(0.07f, 0.98f, 0.14f), Vector3.one * 0.045f, Black, null, false, true);
-            Tube("PrincessCrown", turret, new Vector3(0f, 1.17f, 0f), 0.27f, 0.10f, Gold);
-            Box("PrincessCrownPointL", turret, new Vector3(-0.10f, 1.27f, 0f), new Vector3(0.05f, 0.12f, 0.05f), Gold);
-            Box("PrincessCrownPointM", turret, new Vector3(0f, 1.30f, 0f), new Vector3(0.05f, 0.15f, 0.05f), Gold);
-            Box("PrincessCrownPointR", turret, new Vector3(0.10f, 1.27f, 0f), new Vector3(0.05f, 0.12f, 0.05f), Gold);
+            Ball("PrincessHead", figure, new Vector3(0f, 0.96f, 0f), Vector3.one * 0.30f, Skin);
+            Ball("PrincessHair", figure, new Vector3(0f, 1.00f, -0.07f), new Vector3(0.33f, 0.29f, 0.27f), HairBlack);
+            Ball("PrincessHairL", figure, new Vector3(-0.16f, 0.94f, -0.02f), Vector3.one * 0.15f, HairBlack);
+            Ball("PrincessHairR", figure, new Vector3(0.16f, 0.94f, -0.02f), Vector3.one * 0.15f, HairBlack);
+            Ball("PrincessEyeL", figure, new Vector3(-0.07f, 0.98f, 0.14f), Vector3.one * 0.045f, Black, null, false, true);
+            Ball("PrincessEyeR", figure, new Vector3(0.07f, 0.98f, 0.14f), Vector3.one * 0.045f, Black, null, false, true);
+            Tube("PrincessCrown", figure, new Vector3(0f, 1.17f, 0f), 0.27f, 0.10f, Gold);
+            Box("PrincessCrownPointL", figure, new Vector3(-0.10f, 1.27f, 0f), new Vector3(0.05f, 0.12f, 0.05f), Gold);
+            Box("PrincessCrownPointM", figure, new Vector3(0f, 1.30f, 0f), new Vector3(0.05f, 0.15f, 0.05f), Gold);
+            Box("PrincessCrownPointR", figure, new Vector3(0.10f, 1.27f, 0f), new Vector3(0.05f, 0.12f, 0.05f), Gold);
 
             // Bow held toward the front-left of the rotating turret.
-            Transform bow = Empty("PrincessBow", turret, new Vector3(-0.38f, 0.62f, 0.20f), 0f);
+            Transform bow = Empty("PrincessBow", figure, new Vector3(-0.38f, 0.62f, 0.20f), 0f);
             Box("BowTop", bow, new Vector3(-0.04f, 0.18f, 0f), new Vector3(0.045f, 0.34f, 0.05f), Wood, Quaternion.Euler(0f, 0f, 28f));
             Box("BowGrip", bow, new Vector3(-0.09f, 0f, 0f), new Vector3(0.05f, 0.22f, 0.05f), Wood);
             Box("BowBottom", bow, new Vector3(-0.04f, -0.18f, 0f), new Vector3(0.045f, 0.34f, 0.05f), Wood, Quaternion.Euler(0f, 0f, -28f));
@@ -205,7 +207,7 @@ namespace ClashRoyale.Combat
             Tube("PrincessArrow", bow, new Vector3(0.02f, 0f, 0.24f), 0.035f, 0.50f, Wood, Quaternion.Euler(90f, 0f, 0f));
             Box("PrincessArrowTip", bow, new Vector3(0.02f, 0f, 0.52f), new Vector3(0.05f, 0.05f, 0.16f), StoneDark);
 
-            Tube("PrincessQuiver", turret, new Vector3(0.17f, 0.66f, -0.20f), 0.10f, 0.42f, WoodDark, Quaternion.Euler(0f, 0f, -22f));
+            Tube("PrincessQuiver", figure, new Vector3(0.17f, 0.66f, -0.20f), 0.10f, 0.42f, WoodDark, Quaternion.Euler(0f, 0f, -22f));
 
             firePoint = Empty("FirePoint", turret, new Vector3(-0.36f, 0.62f, 0.62f), 0f);
         }

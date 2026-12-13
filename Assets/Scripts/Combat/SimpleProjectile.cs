@@ -82,11 +82,75 @@ namespace ClashRoyale.Combat
             return proj;
         }
 
+        private static readonly Dictionary<Color, Material> ProjMatCache = new Dictionary<Color, Material>();
+
+        private static Material GetProjMaterial(Color color)
+        {
+            if (ProjMatCache.TryGetValue(color, out Material cached) && cached != null) return cached;
+
+            Material material = new Material(Shader.Find("Standard"));
+            material.color = color;
+            material.SetFloat("_Glossiness", 0.1f);
+            ProjMatCache[color] = material;
+            return material;
+        }
+
+        private static GameObject BuildArrowVisual(Vector3 origin, TeamSide team)
+        {
+            GameObject go = new GameObject("Projectile_Arrow");
+            go.transform.position = origin;
+
+            Color teamColor = team == TeamSide.Player
+                ? new Color(0.18f, 0.48f, 0.96f)
+                : new Color(0.90f, 0.22f, 0.22f);
+
+            ArrowPart(PrimitiveType.Cylinder, "ArrowShaft", go.transform, Vector3.zero,
+                new Vector3(0.055f, 0.50f, 0.055f), new Color(0.45f, 0.30f, 0.15f), Quaternion.Euler(90f, 0f, 0f));
+            ArrowPart(PrimitiveType.Sphere, "ArrowTip", go.transform, new Vector3(0f, 0f, 0.62f),
+                new Vector3(0.14f, 0.14f, 0.32f), new Color(0.85f, 0.87f, 0.90f));
+            ArrowPart(PrimitiveType.Cube, "ArrowFletchH", go.transform, new Vector3(0f, 0f, -0.48f),
+                new Vector3(0.02f, 0.24f, 0.30f), teamColor);
+            ArrowPart(PrimitiveType.Cube, "ArrowFletchV", go.transform, new Vector3(0f, 0f, -0.48f),
+                new Vector3(0.24f, 0.02f, 0.30f), teamColor);
+
+            return go;
+        }
+
+        private static GameObject ArrowPart(
+            PrimitiveType type,
+            string partName,
+            Transform parent,
+            Vector3 pos,
+            Vector3 scale,
+            Color color,
+            Quaternion? rot = null)
+        {
+            GameObject go = GameObject.CreatePrimitive(type);
+            go.name = partName;
+
+            Collider collider = go.GetComponent<Collider>();
+            if (collider != null) Destroy(collider);
+
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = pos;
+            go.transform.localRotation = rot ?? Quaternion.identity;
+            go.transform.localScale = scale;
+
+            Renderer renderer = go.GetComponent<Renderer>();
+            if (renderer != null)
+            {
+                renderer.sharedMaterial = GetProjMaterial(color);
+                renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
+
+            return go;
+        }
+
         private static GameObject CreateVisual(Vector3 origin, ProjectileVisualType visualType, TeamSide team)
         {
-            GameObject go = GameObject.CreatePrimitive(
-                visualType == ProjectileVisualType.Arrow ? PrimitiveType.Cube : PrimitiveType.Sphere
-            );
+            if (visualType == ProjectileVisualType.Arrow) return BuildArrowVisual(origin, team);
+
+            GameObject go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
             go.name = $"Projectile_{visualType}";
             DestroyImmediate(go.GetComponent<Collider>());
 

@@ -31,6 +31,8 @@ namespace ClashRoyale.Grid
         private Material _runtimeMaterial;
         private Renderer _spellRadiusRenderer;
         private Material _spellRadiusMaterial;
+        private Renderer _logPreviewRenderer;
+        private Material _logPreviewMaterial;
         private Renderer _forbiddenRenderer;
         private Material _forbiddenMaterial;
         private Mesh _forbiddenMesh;
@@ -55,6 +57,7 @@ namespace ClashRoyale.Grid
 
             CreateCursorQuad();
             CreateSpellRadiusDisc();
+            CreateLogPreview();
             CreateForbiddenDeploymentOverlay();
         }
 
@@ -154,7 +157,23 @@ namespace ClashRoyale.Grid
             {
                 float dirZ = activeTeam == TeamSide.Player ? 1f : -1f;
                 center += Vector3.forward * (dirZ * depth * 0.5f);
+
+                // The Log sweeps a rectangle, so its preview is a flat box, not the round spell disc.
+                _spellRadiusRenderer.enabled = false;
+                if (_logPreviewRenderer != null)
+                {
+                    _logPreviewRenderer.enabled = true;
+                    _logPreviewRenderer.transform.position = center;
+                    _logPreviewRenderer.transform.localScale = new Vector3(width, 0.02f, depth);
+                    if (_logPreviewMaterial != null)
+                    {
+                        _logPreviewMaterial.color = valid ? spellRadiusValidColor : spellRadiusInvalidColor;
+                    }
+                }
+                return;
             }
+
+            if (_logPreviewRenderer != null) _logPreviewRenderer.enabled = false;
 
             _spellRadiusRenderer.enabled = true;
             _spellRadiusRenderer.transform.position = center;
@@ -383,6 +402,11 @@ namespace ClashRoyale.Grid
             {
                 _spellRadiusRenderer.enabled = false;
             }
+
+            if (_logPreviewRenderer != null)
+            {
+                _logPreviewRenderer.enabled = false;
+            }
         }
 
         private void CreateCursorQuad()
@@ -411,6 +435,20 @@ namespace ClashRoyale.Grid
             _spellRadiusRenderer.sharedMaterial = _spellRadiusMaterial;
             _spellRadiusRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             _spellRadiusRenderer.enabled = false;
+        }
+
+        private void CreateLogPreview()
+        {
+            GameObject visual = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            visual.name = "LogPreviewRectangle";
+            visual.transform.SetParent(transform, false);
+            Destroy(visual.GetComponent<Collider>());
+
+            _logPreviewRenderer = visual.GetComponent<Renderer>();
+            _logPreviewMaterial = CreateTransparentMaterial(spellRadiusValidColor, 3100);
+            _logPreviewRenderer.sharedMaterial = _logPreviewMaterial;
+            _logPreviewRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            _logPreviewRenderer.enabled = false;
         }
 
         private void CreateForbiddenDeploymentOverlay()
@@ -456,6 +494,11 @@ namespace ClashRoyale.Grid
             if (_spellRadiusMaterial != null)
             {
                 Destroy(_spellRadiusMaterial);
+            }
+
+            if (_logPreviewMaterial != null)
+            {
+                Destroy(_logPreviewMaterial);
             }
 
             if (_forbiddenMaterial != null)

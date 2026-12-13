@@ -42,6 +42,15 @@ namespace ClashRoyale.Combat
         private ArenaGrid _arenaGrid;
         private float _attackTimer;
         private float _freezeTimer;
+        private float _archerRecoilTimer;
+        private float _archerDraw;
+        private bool _archerHasTarget;
+        private Transform _princessFigure;
+        private Transform _princessBow;
+        private Transform _princessArrow;
+        private Vector3 _bowBasePos;
+        private Vector3 _arrowBasePos;
+        private float _princessBaseY;
         private bool _isWeaponActive;
         private bool _visualsBuilt;
         private bool _editorPreviewQueued;
@@ -93,6 +102,22 @@ namespace ClashRoyale.Combat
             _visualsBuilt = true;
 
             TowerVisuals.Build(team, isKingTower, transform, out turretHead, out kingCannonVisual, out firePoint);
+
+            if (!isKingTower && turretHead != null)
+            {
+                _princessFigure = turretHead.Find("PrincessFigure");
+                _princessBaseY = _princessFigure != null ? _princessFigure.localPosition.y : 0f;
+                if (_princessFigure != null)
+                {
+                    _princessBow = _princessFigure.Find("PrincessBow");
+                    if (_princessBow != null)
+                    {
+                        _bowBasePos = _princessBow.localPosition;
+                        _princessArrow = _princessBow.Find("PrincessArrow");
+                        if (_princessArrow != null) _arrowBasePos = _princessArrow.localPosition;
+                    }
+                }
+            }
 
             if (_health != null)
             {
@@ -174,6 +199,7 @@ namespace ClashRoyale.Combat
         {
             if (!Application.isPlaying) return;
             if (_freezeTimer > 0f) _freezeTimer -= Time.deltaTime;
+            AnimateArcherTower();
             if (!IsAlive || !_isWeaponActive || IsFrozen) return;
             if (_matchManager != null && !_matchManager.IsMatchActive) return;
 
@@ -183,6 +209,7 @@ namespace ClashRoyale.Combat
             }
 
             UnitController target = FindClosestEnemyInRange();
+            _archerHasTarget = target != null;
             if (target == null) return;
 
             AimAt(target.transform.position);
@@ -290,6 +317,40 @@ namespace ClashRoyale.Combat
             }
         }
 
+        private void AnimateArcherTower()
+        {
+            if (isKingTower || _princessFigure == null || !IsAlive || IsFrozen) return;
+
+            float bob = Mathf.Sin(Time.time * 2.4f) * 0.035f;
+            float recoil = 0f;
+            if (_archerRecoilTimer > 0f)
+            {
+                _archerRecoilTimer -= Time.deltaTime;
+                recoil = Mathf.Clamp01(_archerRecoilTimer / 0.18f) * 0.06f;
+            }
+
+            // Wind-up: while a target is in range she draws the bow over the shot cooldown,
+            // arrow pulled back and a slight forward lean; releasing snaps back to zero.
+            float targetDraw = _archerHasTarget && !IsFrozen
+                ? 1f - Mathf.Clamp01(_attackTimer / Mathf.Max(0.1f, hitSpeed))
+                : 0f;
+            float drawSpeed = targetDraw > _archerDraw ? 7f : 14f;
+            _archerDraw = Mathf.Lerp(_archerDraw, targetDraw, Mathf.Clamp01(Time.deltaTime * drawSpeed));
+            float d = _archerDraw * _archerDraw * (3f - 2f * _archerDraw);
+
+            if (_princessBow != null)
+            {
+                _princessBow.localPosition = _bowBasePos + new Vector3(0f, 0f, d * 0.10f);
+            }
+            if (_princessArrow != null)
+            {
+                _princessArrow.localPosition = _arrowBasePos + new Vector3(0f, 0f, -d * 0.20f);
+            }
+
+            _princessFigure.localPosition = new Vector3(0f, _princessBaseY + bob, -recoil);
+            _princessFigure.localRotation = Quaternion.Euler(d * 6f, Mathf.Sin(Time.time * 0.9f) * 4f, 0f);
+        }
+
         private void FireAt(HealthComponent targetHealth)
         {
             Vector3 origin = firePoint != null
@@ -299,6 +360,8 @@ namespace ClashRoyale.Combat
             ProjectileVisualType projType = isKingTower
                 ? ProjectileVisualType.Cannonball
                 : ProjectileVisualType.Arrow;
+
+            if (!isKingTower) _archerRecoilTimer = 0.18f;
 
             SimpleProjectile.Spawn(origin, targetHealth, attackDamage, projectileSpeed, projType, team, 0f, targetType);
         }
