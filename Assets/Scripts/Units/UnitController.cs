@@ -61,6 +61,7 @@ namespace ClashRoyale.Units
 
         private UnitController _lockedUnit;
         private TowerController _lockedTower;
+        private UnitController _spawnParent;
         private bool _isCommittedToTower;
 
         private GameObject _possessPromptRoot;
@@ -84,6 +85,8 @@ namespace ClashRoyale.Units
         private float _riverJumpCooldown;
         private float _stuckTimer;
         private float _unstuckCooldown;
+        private float _unstuckTimer;
+        private Vector3 _unstuckDestination;
         private Vector3 _stuckSamplePos;
         private bool _wantsToMove;
 
@@ -98,6 +101,12 @@ namespace ClashRoyale.Units
         public bool IsFrozen => _freezeTimer > 0f;
         public UnitController LockedUnit => _lockedUnit;
         public TowerController LockedTower => _lockedTower;
+        public UnitController SpawnParent => _spawnParent;
+
+        public void SetSpawnParent(UnitController parent)
+        {
+            _spawnParent = parent;
+        }
         public bool IsCommittedToTower => _isCommittedToTower;
         public bool IsFlyingUnit => stats != null && stats.isFlying;
         public bool IsBuildingUnit => stats != null && stats.category == CardCategory.Building;
@@ -299,7 +308,7 @@ namespace ClashRoyale.Units
                 _agent.speed = GetCurrentMoveSpeed();
                 _agent.angularSpeed = 720f;
                 _agent.acceleration = 24f;
-                _agent.radius = Mathf.Clamp(stats.EffectiveCollisionRadius, 0.2f, 0.5f);
+                _agent.radius = Mathf.Clamp(stats.EffectiveCollisionRadius, 0.2f, 0.35f);
                 _agent.height = 1.5f;
                 _agent.stoppingDistance = Mathf.Max(0.25f, stats.attackRange * 0.8f);
             }
@@ -525,36 +534,6 @@ namespace ClashRoyale.Units
             }
 
             transform.position = target;
-            return true;
-        }
-
-        /// <summary>
-        /// Last-resort unstuck push with a wider NavMesh snap radius (e.g. unit wedged behind its own King Tower).
-        /// </summary>
-        public bool ApplyForcedPushOffset(Vector3 offset)
-        {
-            if (!IsAlive || stats == null || IsFrozen || _isJumping) return false;
-            if (stats.category == CardCategory.Building || stats.isFlying) return false;
-
-            offset.y = 0f;
-            Vector3 target = transform.position + offset;
-            target.y = transform.position.y;
-
-            if (!NavMesh.SamplePosition(target, out NavMeshHit hit, 2f, NavMesh.AllAreas)) return false;
-            if (FlatDistance(transform.position, hit.position) > 2.5f) return false;
-
-            if (IsPossessed && _rb != null)
-            {
-                _rb.position = hit.position;
-                return true;
-            }
-
-            if (_agent != null && _agent.enabled && _agent.isOnNavMesh)
-            {
-                return _agent.Warp(hit.position);
-            }
-
-            transform.position = hit.position;
             return true;
         }
 
@@ -895,6 +874,14 @@ namespace ClashRoyale.Units
                 _isCommittedToTower = false;
             }
 
+            // Stuck recovery: walk sideways to the lane waypoint, then resume normal targeting.
+            if (_unstuckTimer > 0f)
+            {
+                _unstuckTimer -= Time.deltaTime;
+                MoveToward(_unstuckDestination);
+                return;
+            }
+
             // 1. Committed in attack range of a tower -> stay stuck on that tower until it dies
             if (_isCommittedToTower && _lockedTower != null)
             {
@@ -1008,40 +995,21 @@ namespace ClashRoyale.Units
             _stuckSamplePos = transform.position;
             _stuckTimer = 0f;
 
-            if (stuck) ForceUnstuckPush();
+            if (stuck) BeginUnstuckSteer();
         }
 
-        private void ForceUnstuckPush()
+        private void BeginUnstuckSteer()
         {
+            // Steer sideways to the nearest lane first, then let normal NavMesh pathing take over.
+            // No teleport-style pushes: the unit walks around the obstacle on its own.
             TowerController tower = FindNearestEnemyTower(out float _);
-            if (tower == null) return;
+            float destX = tower != null ? tower.transform.position.x : transform.position.x;
+            float laneX = destX >= transform.position.x ? 5.5f : -5.5f;
+            _unstuckDestination = new Vector3(laneX, transform.position.y, transform.position.z);
+            _unstuckTimer = 2f;
+            _unstuckCooldown = 3f;
 
-            // Push one tile toward the nearest enemy tower (Princess or King, whichever is closer).
-            Vector3 target = tower.GetClosestPoint(transform.position);
-            Vector3 dir = target - transform.position;
-            dir.y = 0f;
-            if (dir.sqrMagnitude < 0.0001f) return;
-            dir.Normalize();
-
-            float[] angles = { 0f, 45f, -45f, 90f, -90f };
-            for (int i = 0; i < angles.Length; i++)
-            {
-                Vector3 candidateDir = Quaternion.Euler(0f, angles[i], 0f) * dir;
-                if (ApplyPushOffset(candidateDir * 1f))
-                {
-                    _unstuckCooldown = 2f;
-                    return;
-                }
-            }
-
-            // Wedged behind a tower: force-push with a wider NavMesh snap around the corner.
-            if (ApplyForcedPushOffset(dir * 1f))
-            {
-                _unstuckCooldown = 2f;
-                return;
-            }
-
-            _unstuckCooldown = 1f;
+            if (_agent != null && _agent.enabled) _agent.ResetPath();
         }
 
         private void MoveToward(Vector3 worldDestination)
@@ -1240,6 +1208,7 @@ namespace ClashRoyale.Units
 
                 UnitController minion = Instantiate(prefab, pos, transform.rotation);
                 minion.name = $"{team}_{stats.secondarySpawnUnit.unitName}";
+                minion.SetSpawnParent(this);
                 minion.Initialize(team, stats.secondarySpawnUnit, false);
             }
         }

@@ -102,17 +102,25 @@ namespace ClashRoyale.Player
 
             if (!matchManager.TrySpendElixir(card.elixirCost)) return;
 
-            SpawnGroup(card, card.spawnCount, centerWorld, TeamSide.Player, 0f);
+            var primary = SpawnGroup(card, card.spawnCount, centerWorld, TeamSide.Player, 0f);
             if (card.secondarySpawnUnit != null && card.secondarySpawnCount > 0)
             {
-                SpawnGroup(card.secondarySpawnUnit, card.secondarySpawnCount, centerWorld - Vector3.forward * 0.85f, TeamSide.Player, 0.25f);
+                var secondary = SpawnGroup(card.secondarySpawnUnit, card.secondarySpawnCount, centerWorld - Vector3.forward * 0.85f, TeamSide.Player, 0.25f);
+                if (primary.Count > 0)
+                {
+                    for (int i = 0; i < secondary.Count; i++)
+                    {
+                        secondary[i].SetSpawnParent(primary[0]);
+                    }
+                }
             }
 
             deckManager.ConsumeSelectedCard();
         }
 
-        private void SpawnGroup(UnitStats stats, int count, Vector3 center, TeamSide team, float ringOffset)
+        private System.Collections.Generic.List<UnitController> SpawnGroup(UnitStats stats, int count, Vector3 center, TeamSide team, float ringOffset)
         {
+            var spawnedList = new System.Collections.Generic.List<UnitController>();
             for (int i = 0; i < count; i++)
             {
                 Vector3 offset = Vector3.zero;
@@ -132,7 +140,9 @@ namespace ClashRoyale.Player
                 UnitController spawned = Instantiate(unitPrefab, pos, Quaternion.identity);
                 spawned.name = $"{team}_{stats.unitName}";
                 spawned.Initialize(team, stats, i == 0);
+                spawnedList.Add(spawned);
             }
+            return spawnedList;
         }
     }
 }

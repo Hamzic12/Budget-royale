@@ -123,6 +123,8 @@ namespace ClashRoyale.Units
                     UnitController b = units[j];
                     if (!IsPushablePairCandidate(b)) continue;
                     if (a.IsFlyingUnit != b.IsFlyingUnit) continue; // separate air/ground layers
+                    // A summoner (e.g. Witch) and her own spawned minions do not body-block each other.
+                    if (a.SpawnParent == b || b.SpawnParent == a) continue;
 
                     Vector3 delta = b.transform.position - a.transform.position;
                     delta.y = 0f;
@@ -290,29 +292,8 @@ namespace ClashRoyale.Units
                     AddOffset(unit, dir * (minDist - dist));
                 }
 
-                // Immovable towers: push the troop out of the expanded footprint rectangle.
-                List<TowerController> towers = TowerController.ActiveTowers;
-                for (int j = 0; j < towers.Count; j++)
-                {
-                    TowerController tower = towers[j];
-                    if (tower == null || !tower.IsAlive) continue;
-
-                    Vector3 half = new Vector3(
-                        Mathf.Abs(tower.transform.lossyScale.x) * 0.5f + unit.CollisionRadius,
-                        0f,
-                        Mathf.Abs(tower.transform.lossyScale.z) * 0.5f + unit.CollisionRadius);
-
-                    float dx = unit.transform.position.x - tower.transform.position.x;
-                    float dz = unit.transform.position.z - tower.transform.position.z;
-                    if (Mathf.Abs(dx) >= half.x || Mathf.Abs(dz) >= half.z) continue;
-
-                    float penX = half.x - Mathf.Abs(dx);
-                    float penZ = half.z - Mathf.Abs(dz);
-                    Vector3 push = penX < penZ
-                        ? new Vector3(dx >= 0f ? penX : -penX, 0f, 0f)
-                        : new Vector3(0f, 0f, dz >= 0f ? penZ : -penZ);
-                    AddOffset(unit, push);
-                }
+                // Towers are deliberately not pushed here: they are baked NavMesh obstacles, and an
+                // extra expanded-rectangle push fights the agent in the tight strip behind a King Tower.
             }
         }
 
