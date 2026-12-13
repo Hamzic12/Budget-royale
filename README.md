@@ -38,9 +38,9 @@ The game is level-based and comes with three premade decks to pick from: Hog 2.6
 
 The game is playable on PC. Builds are available for **Windows and Linux** — unzip the archive and launch the game:
 
-- **Windows** — run `BudgetRoyale.exe`
+- **Windows** — run `BudgetRoyale.exe` (current version **0.2**; older builds are kept in the `builds/` folder)
 - **Linux** — run `BudgetRoyale.x86_64` (in case the file loses its executable flag, run `chmod +x BudgetRoyale.x86_64` first)
 
-[**Download Budget Royale for Windows**](https://github.com/Hamzic12/Budget-royale/blob/main/build/BudgetRoyale-Windows.zip)
+[**Download Budget Royale for Windows**](https://github.com/Hamzic12/Budget-royale/blob/main/builds/BR%200.2/BudgetRoyale-Windows-0.2.zip)
 
-[**Download Budget Royale for Linux**](https://github.com/Hamzic12/Budget-royale/blob/main/build/linux/BudgetRoyale-Linux.zip)
+[**Download Budget Royale for Linux**](https://github.com/Hamzic12/Budget-royale/blob/main/builds/linux/BudgetRoyale-Linux-0.1.zip)
