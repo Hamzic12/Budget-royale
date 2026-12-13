@@ -38,4 +38,4 @@ The game is level-based and comes with three premade decks to pick from: Hog 2.6
 
 The game is playable on PC — **Windows only for now**. Unzip the archive and run `BudgetRoyale.exe`.
 
-[**Download Budget Royale for Windows**](https://github.com/Hamzic12/Budget-royale/blob/feature/procedural-animations/build/BudgetRoyale-Windows.zip)
+[**Download Budget Royale for Windows**](https://github.com/Hamzic12/Budget-royale/blob/main/build/BudgetRoyale-Windows.zip)
