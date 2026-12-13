@@ -89,6 +89,18 @@ namespace ClashRoyale.Units
         private Vector3 _unstuckDestination;
         private Vector3 _stuckSamplePos;
         private bool _wantsToMove;
+        private float _animPhase;
+        private float _spawnAnimTimer;
+        private Transform _legL;
+        private Transform _legR;
+        private Transform _armL;
+        private Transform _armR;
+        private Transform _headPart;
+        private Quaternion _legLBaseRot;
+        private Quaternion _legRBaseRot;
+        private Quaternion _armLBaseRot;
+        private Quaternion _armRBaseRot;
+        private float _headBaseY;
 
         public UnitStats Stats => stats;
         public TeamSide Team => team;
@@ -365,10 +377,101 @@ namespace ClashRoyale.Units
             _troopModelRoot = model;
 
             TroopVisuals.Build(stats, team, model.transform);
+            CacheAnimParts(model.transform);
+            _spawnAnimTimer = 0.28f;
 
             // The model carries its own palette, so skip the flat team/card tint pass.
             bodyRenderer = null;
             visorRenderer = null;
+        }
+
+        private void CacheAnimParts(Transform modelRoot)
+        {
+            ClearAnimParts();
+            _legL = FindDeep(modelRoot, "LegL");
+            _legR = FindDeep(modelRoot, "LegR");
+            _armL = FindDeep(modelRoot, "ArmL");
+            _armR = FindDeep(modelRoot, "ArmR");
+            _headPart = FindDeep(modelRoot, "Head") ?? FindDeep(modelRoot, "Skull") ?? FindDeep(modelRoot, "RiderHead");
+
+            if (_legL != null) _legLBaseRot = _legL.localRotation;
+            if (_legR != null) _legRBaseRot = _legR.localRotation;
+            if (_armL != null) _armLBaseRot = _armL.localRotation;
+            if (_armR != null) _armRBaseRot = _armR.localRotation;
+            if (_headPart != null) _headBaseY = _headPart.localPosition.y;
+        }
+
+        private void ClearAnimParts()
+        {
+            _legL = null;
+            _legR = null;
+            _armL = null;
+            _armR = null;
+            _headPart = null;
+        }
+
+        private static Transform FindDeep(Transform root, string targetName)
+        {
+            if (root == null) return null;
+            if (root.name == targetName) return root;
+            foreach (Transform child in root)
+            {
+                Transform found = FindDeep(child, targetName);
+                if (found != null) return found;
+            }
+            return null;
+        }
+
+        private void UpdateUnitModelAnimation()
+        {
+            if (_troopModelRoot == null || stats == null) return;
+
+            Transform model = _troopModelRoot.transform;
+            float dt = Time.deltaTime;
+
+            // Spawn pop-in (ease-out-back scale).
+            if (_spawnAnimTimer > 0f)
+            {
+                _spawnAnimTimer -= dt;
+                float t = 1f - Mathf.Clamp01(_spawnAnimTimer / 0.28f);
+                model.localScale = Vector3.one * Mathf.Max(0.01f, EaseOutBack(t));
+            }
+            else
+            {
+                model.localScale = Vector3.one;
+            }
+
+            float speed = PlanarVelocity.magnitude;
+            float speedNorm = Mathf.Clamp01(speed / 2f);
+            _animPhase += dt * (2.2f + speed * 3.5f);
+            float swing = Mathf.Sin(_animPhase);
+
+            // Walk bob + forward lean + lateral rock on the whole model.
+            float bob = Mathf.Abs(swing) * Mathf.Lerp(0.015f, 0.055f, speedNorm);
+            model.localPosition = new Vector3(0f, bob, 0f);
+            model.localRotation = Quaternion.Euler(speedNorm * 6f, Mathf.Sin(_animPhase * 0.5f) * 2f, swing * 3.5f * speedNorm);
+
+            // Limb swing (legs opposite, arms counter-swing). Idle keeps a gentle breathing sway.
+            float legSwing = swing * 28f * speedNorm;
+            if (_legL != null) _legL.localRotation = _legLBaseRot * Quaternion.Euler(legSwing, 0f, 0f);
+            if (_legR != null) _legR.localRotation = _legRBaseRot * Quaternion.Euler(-legSwing, 0f, 0f);
+            if (_armL != null) _armL.localRotation = _armLBaseRot * Quaternion.Euler(-legSwing * 0.6f, 0f, 0f);
+            if (_armR != null) _armR.localRotation = _armRBaseRot * Quaternion.Euler(legSwing * 0.6f, 0f, 0f);
+
+            if (_headPart != null)
+            {
+                Vector3 p = _headPart.localPosition;
+                p.y = _headBaseY + Mathf.Abs(swing) * 0.02f * speedNorm + Mathf.Sin(Time.time * 2f) * 0.008f;
+                _headPart.localPosition = p;
+            }
+        }
+
+        private static float EaseOutBack(float t)
+        {
+            float c1 = 1.70158f;
+            float c3 = c1 + 1f;
+            float u = t - 1f;
+            return 1f + c3 * u * u * u + c1 * u * u;
         }
 
         private void ClearTroopVisual()
@@ -376,6 +479,7 @@ namespace ClashRoyale.Units
             DestroyVisualModel(_troopModelRoot);
             _troopModelRoot = null;
             _troopVisualStats = null;
+            ClearAnimParts();
         }
 
         private void ClearBuildingVisual()
@@ -852,6 +956,8 @@ namespace ClashRoyale.Units
 
         private void LateUpdate()
         {
+            UpdateUnitModelAnimation();
+
             if (_possessPromptRoot != null && _possessPromptRoot.activeSelf)
             {
                 if (_mainCamera == null) _mainCamera = Camera.main;
@@ -1465,7 +1571,40 @@ namespace ClashRoyale.Units
             }
 
             ActiveUnits.Remove(this);
+            DetachDeathCorpse();
             Destroy(gameObject);
+        }
+
+        private void DetachDeathCorpse()
+        {
+            GameObject corpse = _troopModelRoot;
+            bool isBuilding = false;
+            if (corpse == null)
+            {
+                corpse = _buildingModelRoot;
+                isBuilding = corpse != null;
+            }
+            if (corpse == null) return;
+
+            bool isFlying = stats != null && stats.isFlying;
+            Vector3 worldPos = corpse.transform.position;
+            Quaternion worldRot = corpse.transform.rotation;
+            Vector3 worldScale = corpse.transform.lossyScale;
+
+            corpse.transform.SetParent(null, false);
+            corpse.transform.position = worldPos;
+            corpse.transform.rotation = worldRot;
+            corpse.transform.localScale = worldScale;
+            corpse.SetActive(true);
+
+            _troopModelRoot = null;
+            _buildingModelRoot = null;
+            _troopVisualStats = null;
+            _buildingVisualStats = null;
+            ClearAnimParts();
+
+            float dropHeight = isFlying ? Mathf.Max(0f, worldPos.y - 0.2f) : 0f;
+            DeathFallAnimation.Begin(corpse, !isBuilding, dropHeight);
         }
 
         private void CreatePossessPrompt()
