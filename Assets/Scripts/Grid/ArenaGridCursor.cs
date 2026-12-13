@@ -357,7 +357,28 @@ namespace ClashRoyale.Grid
             }
             else
             {
-                if (card.spawnCount > 1)
+                if (card.unitName == "Goblin Gang" && card.secondarySpawnUnit != null && card.secondarySpawnCount > 0)
+                {
+                    // Whole gang in hover: 3 stab goblins front row, 3 spear goblins behind.
+                    float invGang = 1f / Mathf.Max(0.01f, card.visualScale);
+                    for (int i = 0; i < card.spawnCount; i++)
+                    {
+                        GameObject sub = new GameObject($"GhostTroopFront{i}");
+                        sub.transform.SetParent(_ghostRoot.transform, false);
+                        sub.transform.localPosition = UnitSpawner.GetGoblinGangOffset(i, true, activeTeam) * invGang;
+                        TroopVisuals.Build(card, activeTeam, sub.transform);
+                    }
+                    float invSpear = 1f / Mathf.Max(0.01f, card.visualScale);
+                    for (int i = 0; i < card.secondarySpawnCount; i++)
+                    {
+                        GameObject sub = new GameObject($"GhostTroopBack{i}");
+                        sub.transform.SetParent(_ghostRoot.transform, false);
+                        sub.transform.localScale = Vector3.one * (card.secondarySpawnUnit.visualScale / Mathf.Max(0.01f, card.visualScale));
+                        sub.transform.localPosition = UnitSpawner.GetGoblinGangOffset(i, false, activeTeam) * invSpear;
+                        TroopVisuals.Build(card.secondarySpawnUnit, activeTeam, sub.transform);
+                    }
+                }
+                else if (card.spawnCount > 1)
                 {
                     // Hover shows the whole gang in the same triangle formation used on spawn
                     // (0.55 tile spacing; ghost root is scaled by visualScale, so counter-scale).
@@ -366,7 +387,7 @@ namespace ClashRoyale.Grid
                     {
                         GameObject sub = new GameObject($"GhostTroop{i}");
                         sub.transform.SetParent(_ghostRoot.transform, false);
-                        sub.transform.localPosition = UnitSpawner.GetFormationOffset(i, card.spawnCount, activeTeam) * inv;
+                        sub.transform.localPosition = UnitSpawner.GetFormationOffset(card, i, card.spawnCount, activeTeam) * inv;
                         TroopVisuals.Build(card, activeTeam, sub.transform);
                     }
                 }

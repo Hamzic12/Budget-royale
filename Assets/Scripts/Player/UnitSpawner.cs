@@ -110,7 +110,16 @@ namespace ClashRoyale.Player
 
             if (!matchManager.TrySpendElixir(card.elixirCost)) return;
 
-            var primary = SpawnGroup(card, card.spawnCount, centerWorld, TeamSide.Player, 0f);
+            System.Collections.Generic.List<UnitController> primary;
+            if (card.unitName == "Goblin Gang" && card.secondarySpawnUnit != null && card.secondarySpawnCount > 0)
+            {
+                // Goblin Gang deploys as two rows: 3 stab goblins in front, 3 spear goblins behind.
+                primary = SpawnGang(card, centerWorld, TeamSide.Player);
+                deckManager.ConsumeSelectedCard();
+                return;
+            }
+
+            primary = SpawnGroup(card, card.spawnCount, centerWorld, TeamSide.Player, 0f);
             if (card.secondarySpawnUnit != null && card.secondarySpawnCount > 0)
             {
                 var secondary = SpawnGroup(card.secondarySpawnUnit, card.secondarySpawnCount, centerWorld - Vector3.forward * 0.85f, TeamSide.Player, 0.25f);
@@ -128,12 +137,15 @@ namespace ClashRoyale.Player
 
         /// <summary>
         /// Formation offset for multi-troop spawns (hover ghost uses the same layout):
-        /// pairs stand side by side, trios form a triangle pointing at the enemy - all with
-        /// 0.55 tile spacing between neighbours. Index 0 is the front/left slot.
+        /// Skeletons form an equilateral triangle at ~1.15 tile spacing, pairs stand side
+        /// by side (Elite Barbarians at 1.5 tile spacing, others 0.55).
+        /// Index 0 is the front/left slot.
         /// </summary>
-        public static Vector3 GetFormationOffset(int index, int count, TeamSide team)
+        public static Vector3 GetFormationOffset(UnitStats stats, int index, int count, TeamSide team)
         {
-            const float spacing = 0.55f;
+            float spacing = 0.55f;
+            if (stats != null && stats.unitName == "Elite Barbarians") spacing = 1.5f;
+            else if (stats != null && stats.unitName == "Skeletons") spacing = 1.15f;
             float fwd = team == TeamSide.Player ? 1f : -1f;
             if (count == 2)
             {
@@ -155,12 +167,58 @@ namespace ClashRoyale.Player
             return Vector3.zero;
         }
 
+        /// <summary>
+        /// Goblin Gang rows: 3 stab goblins in front, 3 spear goblins behind.
+        /// Horizontal neighbour spacing 1.0 tile, rows 1.2 tiles apart.
+        /// </summary>
+        public static Vector3 GetGoblinGangOffset(int index, bool frontRow, TeamSide team)
+        {
+            float fwd = team == TeamSide.Player ? 1f : -1f;
+            return new Vector3((index - 1) * 1.0f, 0f, (frontRow ? 0.6f : -0.6f) * fwd);
+        }
+
+        private System.Collections.Generic.List<UnitController> SpawnGang(UnitStats card, Vector3 center, TeamSide team)
+        {
+            var frontOffsets = new System.Collections.Generic.List<Vector3>();
+            var backOffsets = new System.Collections.Generic.List<Vector3>();
+            for (int i = 0; i < card.spawnCount; i++) frontOffsets.Add(GetGoblinGangOffset(i, true, team));
+            for (int i = 0; i < card.secondarySpawnCount; i++) backOffsets.Add(GetGoblinGangOffset(i, false, team));
+
+            var primary = SpawnGroupWithOffsets(card, frontOffsets, center, team, true);
+            var secondary = SpawnGroupWithOffsets(card.secondarySpawnUnit, backOffsets, center, team, false);
+            if (primary.Count > 0)
+            {
+                for (int i = 0; i < secondary.Count; i++) secondary[i].SetSpawnParent(primary[0]);
+            }
+            return primary;
+        }
+
+        private System.Collections.Generic.List<UnitController> SpawnGroupWithOffsets(UnitStats stats, System.Collections.Generic.IReadOnlyList<Vector3> offsets, Vector3 center, TeamSide team, bool triggerSpawnEffectsOnFirst)
+        {
+            var spawnedList = new System.Collections.Generic.List<UnitController>();
+            for (int i = 0; i < offsets.Count; i++)
+            {
+                Vector3 pos = center + offsets[i];
+                if (!stats.isFlying && stats.category != CardCategory.Building &&
+                    NavMesh.SamplePosition(pos, out NavMeshHit hit, 1.5f, NavMesh.AllAreas))
+                {
+                    pos = hit.position;
+                }
+
+                UnitController spawned = Instantiate(unitPrefab, pos, Quaternion.identity);
+                spawned.name = $"{team}_{stats.unitName}";
+                spawned.Initialize(team, stats, triggerSpawnEffectsOnFirst && i == 0);
+                spawnedList.Add(spawned);
+            }
+            return spawnedList;
+        }
+
         private System.Collections.Generic.List<UnitController> SpawnGroup(UnitStats stats, int count, Vector3 center, TeamSide team, float ringOffset)
         {
             var spawnedList = new System.Collections.Generic.List<UnitController>();
             for (int i = 0; i < count; i++)
             {
-                Vector3 offset = GetFormationOffset(i, count, team);
+                Vector3 offset = GetFormationOffset(stats, i, count, team);
 
                 Vector3 pos = center + offset;
                 if (!stats.isFlying && stats.category != CardCategory.Building &&

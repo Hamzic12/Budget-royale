@@ -274,6 +274,12 @@ namespace ClashRoyale.Units
                 _periodicSpawnTimer = stats.periodicSpawnInterval;
                 _stuckSamplePos = transform.position;
                 _stuckTimer = 0f;
+
+                // Deploy stun: troops cannot move, attack or spawn minions for a beat after landing.
+                if (stats.category == CardCategory.Troop)
+                {
+                    _freezeTimer = Mathf.Max(_freezeTimer, 0.7f);
+                }
             }
 
             ConfigureAgentOrBuilding();
@@ -940,12 +946,23 @@ namespace ClashRoyale.Units
             if (!IsAlive || stats == null || stats.category == CardCategory.Building) return;
 
             Vector3 targetPos = transform.position + offset;
-            if (!stats.isFlying && NavMesh.SamplePosition(targetPos, out NavMeshHit hit, 1.5f, NavMesh.AllAreas))
+            if (!stats.isFlying)
             {
+                // Never knock a ground unit off the NavMesh: Warping to a spot with no
+                // NavMesh under it leaves the agent off-mesh and UpdateAI skips the unit
+                // forever (it stands until something else moves it). Cancel instead.
+                if (!NavMesh.SamplePosition(targetPos, out NavMeshHit hit, 1.5f, NavMesh.AllAreas)) return;
                 targetPos = hit.position;
             }
 
-            if (_agent != null && _agent.enabled && _agent.isOnNavMesh)
+            if (IsPossessed && _rb != null)
+            {
+                // FP movement is rigidbody-driven: teleport the body, not the transform,
+                // or the next physics step snaps the unit back.
+                _rb.position = targetPos;
+                _rb.linearVelocity = Vector3.zero;
+            }
+            else if (_agent != null && _agent.enabled && _agent.isOnNavMesh)
             {
                 _agent.Warp(targetPos);
             }
@@ -953,6 +970,16 @@ namespace ClashRoyale.Units
             {
                 transform.position = targetPos;
             }
+
+            // Warp clears the agent's path; invalidate the destination cache so the next
+            // MoveToward re-issues it immediately instead of standing until unstuck logic fires.
+            _hasNavDestination = false;
+            // A knockback must not leave the unit in a sideways unstuck steer or with a
+            // stale stuck sample from its pre-knockback position - both made spell-hit
+            // units wander/stand for seconds after the stagger itself had already ended.
+            _unstuckTimer = 0f;
+            _stuckTimer = 0f;
+            _stuckSamplePos = transform.position;
         }
 
         /// <summary>
@@ -1143,13 +1170,29 @@ namespace ClashRoyale.Units
             }
         }
 
+        /// <summary>True when x is over either bridge span - Hog jumps the river, never the bridge (he walks over).</summary>
+        private bool IsOverBridge(float x)
+        {
+            if (_arenaGrid == null) _arenaGrid = FindAnyObjectByType<ArenaGrid>();
+            if (_arenaGrid == null) return false;
+            float ts = _arenaGrid.TileSize;
+            float half = _arenaGrid.Width * 0.5f;
+            float lMin = (_arenaGrid.LeftBridgeStartCol - half) * ts;
+            float lMax = lMin + _arenaGrid.BridgeWidth * ts;
+            float rMin = (_arenaGrid.RightBridgeStartCol - half) * ts;
+            float rMax = rMin + _arenaGrid.BridgeWidth * ts;
+            return (x >= lMin && x <= lMax) || (x >= rMin && x <= rMax);
+        }
+
         private bool TryBeginManualRiverJump(Vector3 dir)
         {
             if (_isJumping || _riverJumpCooldown > 0f) return false;
 
-            // The river is jump-only: whichever bank the Hog is on, crossing to the other
-            // side (attacking forward or retreating back in FP) always jumps, never walks.
+            // The river is jump-only off-bridge: whichever bank the Hog is on, crossing to
+            // the other side (attacking forward or retreating back in FP) jumps over the
+            // river - but over a bridge he walks across on foot instead.
             if (Mathf.Abs(dir.z) < 0.1f) return false;
+            if (IsOverBridge(_rb.position.x)) return false;
 
             float z = _rb.position.z;
             float landZ;
@@ -1719,7 +1762,7 @@ namespace ClashRoyale.Units
                 float destZ = worldDestination.z;
                 bool crossingRiver = (myZ < -0.9f && destZ > 0.9f && myZ > -2.3f) ||
                                      (myZ > 0.9f && destZ < -0.9f && myZ < 2.3f);
-                if (crossingRiver)
+                if (crossingRiver && !IsOverBridge(transform.position.x))
                 {
                     float targetZ = myZ < 0f ? 1.55f : -1.55f;
                     Vector3 landPos = new Vector3(transform.position.x, transform.position.y, targetZ);
@@ -1743,7 +1786,7 @@ namespace ClashRoyale.Units
                 if (!_hasNavDestination ||
                     Vector3.Distance(dest, _lastNavDestination) > 0.4f ||
                     !_agent.hasPath ||
-                    _agent.pathStatus == NavMeshPathStatus.PathInvalid)
+                    _agent.pathStatus != NavMeshPathStatus.PathComplete)
                 {
                     _agent.SetDestination(dest);
                     _lastNavDestination = dest;

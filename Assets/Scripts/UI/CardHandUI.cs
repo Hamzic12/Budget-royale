@@ -137,9 +137,19 @@ namespace ClashRoyale.UI
 
                 if (view.statsText != null)
                 {
-                    view.statsText.text = hasCard
-                        ? $"HP {(int)card.maxHealth}\nDMG {(int)card.damage}"
-                        : "";
+                    // Spells have no health pool (maxHealth is a dummy 1) - never show "HP 1" for them.
+                    if (!hasCard)
+                    {
+                        view.statsText.text = "";
+                    }
+                    else if (card.category == CardCategory.Spell)
+                    {
+                        view.statsText.text = card.damage > 0f ? $"DMG {(int)card.damage}" : "";
+                    }
+                    else
+                    {
+                        view.statsText.text = $"HP {(int)card.maxHealth}\nDMG {(int)card.damage}";
+                    }
                 }
 
                 if (view.selectedHighlight != null)

@@ -388,6 +388,7 @@ namespace ClashRoyale.Combat
                     _hitOnce.Add(u.Health);
                     u.Health.TakeDamage(_stats.damage);
                     u.ApplyKnockback(new Vector3(0f, 0f, dirZ * 1.1f));
+                    u.ApplyStagger(0.2f);
                 }
             }
 

@@ -63,17 +63,29 @@ namespace ClashRoyale.UI
 
             if (restartButton != null)
             {
+                restartButton.onClick.AddListener(RestartMatch);
+                Text restartText = restartButton.GetComponentInChildren<Text>(true);
+                if (restartText != null) restartText.text = "Play Again";
+
                 if (menuButton == null)
                 {
-                    // The win/lose banner has a single button: send the player back to level
-                    // select instead of restarting in place.
-                    restartButton.onClick.AddListener(LeaveToLevels);
-                    Text btnText = restartButton.GetComponentInChildren<Text>(true);
-                    if (btnText != null) btnText.text = "Back to Levels";
-                }
-                else
-                {
-                    restartButton.onClick.AddListener(RestartMatch);
+                    // The banner only authors one button - clone it underneath as "Back to Menu".
+                    GameObject clone = Instantiate(restartButton.gameObject, restartButton.transform.parent);
+                    clone.name = "BackToMenuButton";
+                    var cloneRt = clone.GetComponent<RectTransform>();
+                    var restartRt = restartButton.GetComponent<RectTransform>();
+                    if (cloneRt != null && restartRt != null)
+                    {
+                        cloneRt.anchoredPosition = restartRt.anchoredPosition + new Vector2(0f, -64f);
+                    }
+                    Text cloneText = clone.GetComponentInChildren<Text>(true);
+                    if (cloneText != null) cloneText.text = "Back to Menu";
+                    Button backButton = clone.GetComponent<Button>();
+                    if (backButton != null)
+                    {
+                        backButton.onClick.RemoveAllListeners();
+                        backButton.onClick.AddListener(ReturnToMenu);
+                    }
                 }
             }
             if (menuButton != null)

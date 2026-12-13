@@ -41,6 +41,9 @@ namespace ClashRoyale.Grid
         public float TileSize => tileSize;
         public int RiverStartRow => riverStartRow;
         public int RiverEndRow => riverStartRow + riverRowCount - 1;
+        public int LeftBridgeStartCol => leftBridgeStartCol;
+        public int RightBridgeStartCol => rightBridgeStartCol;
+        public int BridgeWidth => bridgeWidth;
 
         public event Action OnGridRebuilt;
 

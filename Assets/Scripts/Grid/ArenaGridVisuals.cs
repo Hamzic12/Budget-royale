@@ -30,6 +30,9 @@ namespace ClashRoyale.Grid
 
         private ArenaGrid _grid;
         private bool _rebuildQueued;
+        // Craters the user deleted by hand in the editor stay deleted across rebuilds.
+        [SerializeField] private List<int> _deletedCraterIndices = new List<int>();
+        [SerializeField] private List<int> _knownCraterIndices = new List<int>();
 
         private const string TilesMeshName = "ArenaTiles_Visual";
         private const string GroutName = "ArenaGrout_Base";
@@ -343,11 +346,12 @@ namespace ClashRoyale.Grid
                 baseMat
             );
 
-            // Clear old patches/craters/scorch spots so layout changes don't leave strays.
+            // Clear old patches/scorch spots so layout changes don't leave strays.
+            // (Crater objects are NOT swept: deletions are remembered below.)
             for (int c = grass.childCount - 1; c >= 0; c--)
             {
                 Transform child = grass.GetChild(c);
-                if (child.name.StartsWith("Patch_") || child.name.StartsWith("Crater") || child.name.StartsWith("Scorch"))
+                if (child.name.StartsWith("Patch_") || child.name.StartsWith("Scorch"))
                 {
                     if (Application.isPlaying) Destroy(child.gameObject);
                     else DestroyImmediate(child.gameObject);
@@ -376,8 +380,7 @@ namespace ClashRoyale.Grid
 
             // Battle-scarred grass: scattered craters (dirt rim, scorched disc, charred
             // centre) clustered around the blue (player) King Tower side of the arena,
-            // deterministic layout. Craters may sit close, but the one overlapping pair
-            // from the original layout is removed (separation only for that pair).
+            // deterministic layout. Overlapping craters merge into one bigger crater.
             var rng = new System.Random(20240);
             var craterPts = new List<Vector3>();
             var craterRads = new List<float>();
@@ -392,24 +395,83 @@ namespace ClashRoyale.Grid
                 craterRads.Add(rad);
             }
 
-            int removeIdx = -1;
-            for (int a = 0; a < craterPts.Count && removeIdx < 0; a++)
+            // Merge every cluster of overlapping craters into a single bigger crater at
+            // the cluster centre (the merged-away indices are skipped below).
+            var skipIdx = new HashSet<int>();
+            var mergedCenter = new Dictionary<int, Vector3>();
+            var mergedRad = new Dictionary<int, float>();
+            var visited = new bool[craterPts.Count];
+            for (int start = 0; start < craterPts.Count; start++)
             {
-                for (int b = a + 1; b < craterPts.Count; b++)
+                if (visited[start]) continue;
+                var cluster = new List<int> { start };
+                visited[start] = true;
+                for (int q = 0; q < cluster.Count; q++)
                 {
-                    float dx = craterPts[a].x - craterPts[b].x;
-                    float dz = craterPts[a].z - craterPts[b].z;
-                    float minDist = (craterRads[a] + craterRads[b]) * 1.3f;
-                    if (dx * dx + dz * dz < minDist * minDist) { removeIdx = b; break; }
+                    int a = cluster[q];
+                    for (int b = 0; b < craterPts.Count; b++)
+                    {
+                        if (visited[b]) continue;
+                        float dx = craterPts[a].x - craterPts[b].x;
+                        float dz = craterPts[a].z - craterPts[b].z;
+                        float minDist = (craterRads[a] + craterRads[b]) * 1.3f;
+                        if (dx * dx + dz * dz < minDist * minDist)
+                        {
+                            visited[b] = true;
+                            cluster.Add(b);
+                        }
+                    }
+                }
+                if (cluster.Count > 1)
+                {
+                    int rep = cluster[0];
+                    Vector3 sum = Vector3.zero;
+                    float maxRad = 0f;
+                    foreach (int m in cluster)
+                    {
+                        sum += craterPts[m];
+                        maxRad = Mathf.Max(maxRad, craterRads[m]);
+                        if (m != rep) skipIdx.Add(m);
+                    }
+                    mergedCenter[rep] = sum / cluster.Count;
+                    mergedRad[rep] = maxRad * 1.3f;
                 }
             }
 
             for (int idx = 0; idx < craterPts.Count; idx++)
             {
-                if (idx == removeIdx) continue;
-                float cx = craterPts[idx].x;
-                float cz = craterPts[idx].z;
-                float rad = craterRads[idx];
+                if (skipIdx.Contains(idx))
+                {
+                    // Merged into a neighbour crater: remove any stale parts from the scene.
+                    DestroyCraterPart(grass, $"CraterRim{idx}");
+                    DestroyCraterPart(grass, $"Crater{idx}");
+                    DestroyCraterPart(grass, $"CraterChar{idx}");
+                    continue;
+                }
+
+                Transform rim = grass.Find($"CraterRim{idx}");
+                Transform disc = grass.Find($"Crater{idx}");
+                Transform chr = grass.Find($"CraterChar{idx}");
+                bool known = _knownCraterIndices.Contains(idx);
+                bool anyMissing = rim == null || disc == null || chr == null;
+                if (anyMissing && known && !_deletedCraterIndices.Contains(idx))
+                {
+                    // The user deleted this crater in the editor: remember it and never
+                    // recreate it (clean up any leftover parts of it too).
+                    _deletedCraterIndices.Add(idx);
+                    DestroyCraterPart(grass, $"CraterRim{idx}");
+                    DestroyCraterPart(grass, $"Crater{idx}");
+                    DestroyCraterPart(grass, $"CraterChar{idx}");
+                }
+                if (_deletedCraterIndices.Contains(idx)) continue;
+                // Existing parts get repositioned to the current (possibly merged) layout
+                // by the CreateDisc calls below; only deletions are respected across rebuilds.
+                if (!known) _knownCraterIndices.Add(idx);
+
+                Vector3 centre = mergedCenter.TryGetValue(idx, out Vector3 mc) ? mc : craterPts[idx];
+                float cx = centre.x;
+                float cz = centre.z;
+                float rad = mergedRad.TryGetValue(idx, out float mr) ? mr : craterRads[idx];
                 CreateDisc(grass, $"CraterRim{idx}", PrimitiveType.Sphere,
                     new Vector3(cx, -0.06f, cz), new Vector3(rad * 2.6f, 0.30f, rad * 2.6f), DirtMaterial());
                 CreateDisc(grass, $"Crater{idx}", PrimitiveType.Cylinder,
@@ -527,6 +589,14 @@ namespace ClashRoyale.Grid
                         new Vector3(sx, sx * 0.32f, sx * 0.62f), CloudMaterial());
                 }
             }
+        }
+
+        private static void DestroyCraterPart(Transform parent, string childName)
+        {
+            Transform part = parent.Find(childName);
+            if (part == null) return;
+            if (Application.isPlaying) Destroy(part.gameObject);
+            else DestroyImmediate(part.gameObject);
         }
 
         private static Transform CreateDisc(Transform parent, string name, PrimitiveType type, Vector3 localPos, Vector3 localScale, Material mat)
