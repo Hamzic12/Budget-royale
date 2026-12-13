@@ -19,6 +19,8 @@ namespace ClashRoyale.Combat
         private Transform _barFill;
         private Renderer _fillRenderer;
         private Text _nameLabel;
+        private Text _hpLabel;
+        private bool _showHpNumber;
         private Camera _mainCamera;
         private static Material _sharedUnlitMaterial;
 
@@ -77,6 +79,39 @@ namespace ClashRoyale.Combat
                 _nameLabel.text = label;
                 _nameLabel.gameObject.SetActive(!string.IsNullOrEmpty(label));
             }
+        }
+
+        /// <summary>Opt-in numeric HP readout above the bar (towers only; troops keep plain bars).</summary>
+        public void SetShowHpNumber(bool show)
+        {
+            _showHpNumber = show;
+            if (show) EnsureHpLabel();
+            RefreshHealthBar();
+        }
+
+        private void EnsureHpLabel()
+        {
+            if (_hpLabel != null) return;
+            if (_barRoot == null) CreateHealthBar();
+            if (_barRoot == null) return;
+
+            GameObject lblGo = new GameObject("HpLabel");
+            lblGo.transform.SetParent(_barRoot, false);
+            lblGo.transform.localPosition = new Vector3(0f, 0.21f, 0f);
+            lblGo.transform.localScale = Vector3.one * 0.015f;
+
+            Canvas c = lblGo.AddComponent<Canvas>();
+            c.renderMode = RenderMode.WorldSpace;
+            c.sortingOrder = 6;
+            RectTransform rt = lblGo.GetComponent<RectTransform>();
+            rt.sizeDelta = new Vector2(180f, 30f);
+
+            _hpLabel = lblGo.AddComponent<Text>();
+            _hpLabel.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            _hpLabel.fontSize = 18;
+            _hpLabel.fontStyle = FontStyle.Bold;
+            _hpLabel.alignment = TextAnchor.MiddleCenter;
+            _hpLabel.color = Color.white;
         }
 
         public void SetHealthBarVisible(bool visible)
@@ -171,6 +206,20 @@ namespace ClashRoyale.Combat
             float ratio = maxHealth > 0f ? Mathf.Clamp01(CurrentHealth / maxHealth) : 0f;
             _barFill.localScale = new Vector3(barWidth * ratio, 0.12f, 1f);
             _barFill.localPosition = new Vector3(-(1f - ratio) * barWidth * 0.5f, 0f, -0.01f);
+
+            if (_showHpNumber)
+            {
+                EnsureHpLabel();
+                if (_hpLabel != null)
+                {
+                    _hpLabel.gameObject.SetActive(true);
+                    _hpLabel.text = Mathf.Max(0, Mathf.RoundToInt(CurrentHealth)).ToString();
+                }
+            }
+            else if (_hpLabel != null)
+            {
+                _hpLabel.gameObject.SetActive(false);
+            }
         }
 
         private static void SetUnlitColor(Renderer rend, Color color)

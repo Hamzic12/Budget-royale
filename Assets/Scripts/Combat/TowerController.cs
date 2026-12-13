@@ -84,13 +84,16 @@ namespace ClashRoyale.Combat
             _arenaGrid = FindAnyObjectByType<ArenaGrid>();
 
             _health.Initialize(team, maxHealth);
+            _health.SetShowHpNumber(true);
             _health.OnHealthChanged += HandleHealthChanged;
             _health.OnDied += HandleTowerDestroyed;
 
             BuildTowerVisuals();
 
-            // Princess towers start active; King tower sleeps until damaged or allied Princess falls
+            // Princess towers start active; King tower sleeps until damaged or allied Princess falls.
+            // The King's HP bar (and number) stays hidden while he sleeps.
             _isWeaponActive = !isKingTower;
+            _health.SetHealthBarVisible(_isWeaponActive);
             if (kingCannonVisual != null)
             {
                 kingCannonVisual.SetActive(!isKingTower);
@@ -272,6 +275,7 @@ namespace ClashRoyale.Combat
             if (_isWeaponActive) return;
             _isWeaponActive = true;
             _attackTimer = 0.15f;
+            if (_health != null) _health.SetHealthBarVisible(true);
 
             if (kingCannonVisual != null)
             {
