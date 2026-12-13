@@ -277,6 +277,7 @@ namespace ClashRoyale.Combat
                 {
                     SimpleProjectile.ApplySplashDamage(_targetPos, _stats.spellRadius, _stats.damage, _team, _stats.targetType, SimpleProjectile.SpellTowerDamageMultiplier);
                     SpawnFlashRing(_targetPos, _stats.spellRadius, _stats.cardTint, 0.35f);
+                    ApplyImpactPushback(_targetPos);
                     Destroy(gameObject);
                 }
             }
@@ -338,6 +339,34 @@ namespace ClashRoyale.Combat
                 {
                     Destroy(gameObject);
                 }
+            }
+        }
+
+        /// <summary>
+        /// Fireball shoves victims 1 tile with a 0.2 s stagger; Rocket (smaller knockback
+        /// than its damage suggests) pushes 0.5 tiles with a 0.1 s stagger.
+        /// </summary>
+        private void ApplyImpactPushback(Vector3 center)
+        {
+            bool isRocket = _stats.unitName == "Rocket";
+            float pushTiles = isRocket ? 0.5f : 1.0f;
+            float staggerSeconds = isRocket ? 0.1f : 0.2f;
+            Vector3 fallbackDir = _team == TeamSide.Player ? Vector3.forward : Vector3.back;
+
+            for (int i = 0; i < UnitController.ActiveUnits.Count; i++)
+            {
+                UnitController u = UnitController.ActiveUnits[i];
+                if (u == null || !u.IsAlive || u.Team == _team) continue;
+                if (u.Stats != null && u.Stats.category == CardCategory.Building) continue;
+
+                Vector3 toUnit = u.transform.position - center;
+                toUnit.y = 0f;
+                float dist = toUnit.magnitude;
+                if (dist > _stats.spellRadius + u.CollisionRadius) continue;
+
+                Vector3 dir = dist > 0.05f ? toUnit / dist : fallbackDir;
+                u.ApplyKnockback(dir * pushTiles);
+                u.ApplyStagger(staggerSeconds);
             }
         }
 

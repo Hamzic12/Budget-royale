@@ -35,6 +35,8 @@ namespace ClashRoyale.Grid
         private const string GroutName = "ArenaGrout_Base";
         private const string BordersName = "ArenaBorders";
         private const string TowersName = "ArenaTowerBases";
+        private const string ColosseumName = "ColosseumSteps";
+        private const string GrassName = "SurroundingGrass";
 
         private void OnEnable()
         {
@@ -82,6 +84,24 @@ namespace ClashRoyale.Grid
                 _rebuildQueued = false;
                 RebuildVisuals();
             }
+
+            if (Application.isPlaying && _clouds != null)
+            {
+                _clouds.Rotate(0f, Time.deltaTime * 1.0f, 0f);
+            }
+
+            // Grass tufts sway like wind is blowing through them.
+            if (Application.isPlaying && _tufts.Count > 0)
+            {
+                float t = Time.time;
+                foreach (var tuft in _tufts)
+                {
+                    if (tuft.root == null) continue;
+                    float swayX = Mathf.Sin(t * 1.8f + tuft.phase) * 6f;
+                    float swayZ = Mathf.Cos(t * 1.35f + tuft.phase * 1.7f) * 7f;
+                    tuft.root.localRotation = Quaternion.Euler(swayX, tuft.yaw, swayZ);
+                }
+            }
         }
 
         private void QueueRebuild()
@@ -98,6 +118,8 @@ namespace ClashRoyale.Grid
             BuildTileMeshes();
             BuildGroutBase();
             BuildBorders();
+            BuildSurroundingGrass();
+            EnsureSkybox();
             BuildTowerBasePlaceholders();
             BuildNavigationAndColliders();
         }
@@ -283,6 +305,358 @@ namespace ClashRoyale.Grid
                 new Vector3(totalW, wallHeight, wallThickness),
                 borderMaterial
             );
+        }
+
+        /// <summary>
+        /// Dead, battle-scarred grass surrounding the arena (dry checkerboard stripes over a
+        /// wide base field reaching the horizon, scattered craters and scorched patches) so
+        /// the arena sits in a landscape, not in void. Purely visual dressing - the playfield
+        /// itself is untouched.
+        /// </summary>
+        private void BuildSurroundingGrass()
+        {
+            // Remove the earlier colosseum-steps container if present.
+            Transform oldSteps = transform.Find(ColosseumName);
+            if (oldSteps != null)
+            {
+                if (Application.isPlaying) Destroy(oldSteps.gameObject);
+                else DestroyImmediate(oldSteps.gameObject);
+            }
+
+            Transform grass = GetOrCreateChild(GrassName);
+            float totalW = _grid.Width * _grid.TileSize;
+            float totalH = _grid.Height * _grid.TileSize;
+            float halfW = totalW * 0.5f;
+            float halfD = totalH * 0.5f;
+
+            Material baseMat = ApronMaterial();
+            // Surroundings use their own dead/dry palette, not the arena's fresh grass mats.
+            Material lightMat = GrassLightMaterial();
+            Material darkMat = GrassDarkMaterial();
+
+            // Base field under everything, reaching to the horizon. Its top sits BELOW the
+            // riverbed (-0.28) so it can never cover the river channel/water tiles.
+            ConfigurePrimitiveBox(
+                GetOrCreateChild("GrassBase", grass),
+                new Vector3(0f, -0.36f, 0f),
+                new Vector3(240f, 0.12f, 240f),
+                baseMat
+            );
+
+            // Clear old patches/craters/scorch spots so layout changes don't leave strays.
+            for (int c = grass.childCount - 1; c >= 0; c--)
+            {
+                Transform child = grass.GetChild(c);
+                if (child.name.StartsWith("Patch_") || child.name.StartsWith("Crater") || child.name.StartsWith("Scorch"))
+                {
+                    if (Application.isPlaying) Destroy(child.gameObject);
+                    else DestroyImmediate(child.gameObject);
+                }
+            }
+
+            // Checkerboard mowing stripes outside the arena footprint (wide range so the
+            // checkerboard boundary sits far away and barely reads as a square edge).
+            const float patch = 10f;
+            for (int ix = -6; ix <= 6; ix++)
+            {
+                for (int iz = -6; iz <= 7; iz++)
+                {
+                    float cx = ix * patch;
+                    float cz = iz * patch;
+                    if (Mathf.Abs(cx) < halfW + 2f && Mathf.Abs(cz) < halfD + 2f) continue;
+                    Material mat = ((ix + iz) & 1) == 0 ? lightMat : darkMat;
+                    ConfigurePrimitiveBox(
+                        GetOrCreateChild($"Patch_{ix}_{iz}", grass),
+                        new Vector3(cx, -0.045f, cz),
+                        new Vector3(patch, 0.09f, patch),
+                        mat
+                    );
+                }
+            }
+
+            // Battle-scarred grass: scattered craters (dirt rim, scorched disc, charred
+            // centre) clustered around the blue (player) King Tower side of the arena,
+            // deterministic layout. Craters may sit close, but the one overlapping pair
+            // from the original layout is removed (separation only for that pair).
+            var rng = new System.Random(20240);
+            var craterPts = new List<Vector3>();
+            var craterRads = new List<float>();
+            int guard = 0;
+            while (craterPts.Count < 26 && guard++ < 600)
+            {
+                float cx = (float)(rng.NextDouble() * 40.0 - 20.0);
+                float cz = (float)(rng.NextDouble() * 24.0 - 24.0);
+                if (Mathf.Abs(cx) < halfW + 3f && Mathf.Abs(cz) < halfD + 3f) continue;
+                float rad = 0.6f + (float)rng.NextDouble() * 1.1f;
+                craterPts.Add(new Vector3(cx, 0f, cz));
+                craterRads.Add(rad);
+            }
+
+            int removeIdx = -1;
+            for (int a = 0; a < craterPts.Count && removeIdx < 0; a++)
+            {
+                for (int b = a + 1; b < craterPts.Count; b++)
+                {
+                    float dx = craterPts[a].x - craterPts[b].x;
+                    float dz = craterPts[a].z - craterPts[b].z;
+                    float minDist = (craterRads[a] + craterRads[b]) * 1.3f;
+                    if (dx * dx + dz * dz < minDist * minDist) { removeIdx = b; break; }
+                }
+            }
+
+            for (int idx = 0; idx < craterPts.Count; idx++)
+            {
+                if (idx == removeIdx) continue;
+                float cx = craterPts[idx].x;
+                float cz = craterPts[idx].z;
+                float rad = craterRads[idx];
+                CreateDisc(grass, $"CraterRim{idx}", PrimitiveType.Sphere,
+                    new Vector3(cx, -0.06f, cz), new Vector3(rad * 2.6f, 0.30f, rad * 2.6f), DirtMaterial());
+                CreateDisc(grass, $"Crater{idx}", PrimitiveType.Cylinder,
+                    new Vector3(cx, 0.065f, cz), new Vector3(rad * 2f, 0.05f, rad * 2f), CraterDarkMaterial());
+                CreateDisc(grass, $"CraterChar{idx}", PrimitiveType.Cylinder,
+                    new Vector3(cx, 0.095f, cz), new Vector3(rad * 1.1f, 0.04f, rad * 1.1f), CraterCharMaterial());
+            }
+
+            // Scorched grass spots: flat burnt patches with a charred core, scattered around.
+            var rng2 = new System.Random(777);
+            int scorched = 0;
+            int guard2 = 0;
+            while (scorched < 14 && guard2++ < 600)
+            {
+                float cx = (float)(rng2.NextDouble() * 76.0 - 38.0);
+                float cz = (float)(rng2.NextDouble() * 88.0 - 34.0);
+                if (Mathf.Abs(cx) < halfW + 2.5f && Mathf.Abs(cz) < halfD + 2.5f) continue;
+                float rad = 1.2f + (float)rng2.NextDouble() * 1.6f;
+
+                CreateDisc(grass, $"Scorch{scorched}", PrimitiveType.Cylinder,
+                    new Vector3(cx, 0.02f, cz), new Vector3(rad * 2f, 0.045f, rad * 2f), ScorchMaterial());
+                CreateDisc(grass, $"ScorchChar{scorched}", PrimitiveType.Cylinder,
+                    new Vector3(cx, 0.045f, cz), new Vector3(rad * 1.1f, 0.04f, rad * 1.1f), CraterCharMaterial());
+                scorched++;
+            }
+
+            BuildGrassBlades(grass);
+            BuildSkyDressing(grass);
+        }
+
+        private struct TuftAnim
+        {
+            public Transform root;
+            public float phase;
+            public float yaw;
+        }
+
+        private readonly List<TuftAnim> _tufts = new List<TuftAnim>();
+
+        /// <summary>Dry grass tufts (3 leaning cones each) scattered outside the arena; they sway in the wind.</summary>
+        private void BuildGrassBlades(Transform grass)
+        {
+            Transform blades = GetOrCreateChild("GrassBlades", grass);
+            for (int c = blades.childCount - 1; c >= 0; c--)
+            {
+                Transform child = blades.GetChild(c);
+                if (Application.isPlaying) Destroy(child.gameObject);
+                else DestroyImmediate(child.gameObject);
+            }
+            _tufts.Clear();
+
+            float halfW = _grid.Width * _grid.TileSize * 0.5f;
+            float halfD = _grid.Height * _grid.TileSize * 0.5f;
+            var rng = new System.Random(999);
+            int placed = 0;
+            int guard = 0;
+            while (placed < 110 && guard++ < 3000)
+            {
+                float cx = (float)(rng.NextDouble() * 76.0 - 38.0);
+                float cz = (float)(rng.NextDouble() * 88.0 - 34.0);
+                if (Mathf.Abs(cx) < halfW + 2.5f && Mathf.Abs(cz) < halfD + 2.5f) continue;
+
+                float yaw = (float)(rng.NextDouble() * 360.0);
+                Transform tuft = GetOrCreateChild($"Tuft{placed}", blades);
+                tuft.localPosition = new Vector3(cx, 0f, cz);
+                tuft.localRotation = Quaternion.Euler(0f, yaw, 0f);
+
+                for (int b = 0; b < 3; b++)
+                {
+                    float h = 0.45f + (float)rng.NextDouble() * 0.4f;
+                    var blade = CreateDisc(tuft, $"Blade{b}", PrimitiveType.Sphere,
+                        new Vector3((float)(rng.NextDouble() - 0.5) * 0.16f, h * 0.5f - 0.04f, (float)(rng.NextDouble() - 0.5) * 0.16f),
+                        new Vector3(0.07f, h, 0.07f),
+                        b == 0 ? DryBladeLightMaterial() : DryBladeDarkMaterial());
+                    blade.localRotation = Quaternion.Euler(
+                        (float)(rng.NextDouble() - 0.5) * 24f, 0f, (float)(rng.NextDouble() - 0.5) * 24f);
+                }
+
+                _tufts.Add(new TuftAnim { root = tuft, phase = (float)(rng.NextDouble() * Mathf.PI * 2.0), yaw = yaw });
+                placed++;
+            }
+        }
+
+        private Transform _clouds;
+
+        /// <summary>Low-poly puff clouds slowly orbiting the arena, plus a bright sun ball on the far horizon.</summary>
+        private void BuildSkyDressing(Transform grass)
+        {
+            CreateDisc(grass, "SunBall", PrimitiveType.Sphere,
+                new Vector3(20f, 13f, 58f), new Vector3(4.5f, 4.5f, 4.5f), SunMaterial());
+
+            _clouds = GetOrCreateChild("Clouds", grass);
+            for (int c = _clouds.childCount - 1; c >= 0; c--)
+            {
+                Transform old = _clouds.GetChild(c);
+                if (Application.isPlaying) Destroy(old.gameObject);
+                else DestroyImmediate(old.gameObject);
+            }
+
+            var rng = new System.Random(4242);
+            for (int i = 0; i < 7; i++)
+            {
+                float ang = (i / 7f) * Mathf.PI * 2f + (float)rng.NextDouble() * 0.5f;
+                float radius = 30f + (float)rng.NextDouble() * 14f;
+                float y = 12f + (float)rng.NextDouble() * 6f;
+                Transform cloud = GetOrCreateChild($"Cloud{i}", _clouds);
+                cloud.localPosition = new Vector3(Mathf.Cos(ang) * radius, y, Mathf.Sin(ang) * radius);
+
+                int puffs = 3 + rng.Next(2);
+                for (int p = 0; p < puffs; p++)
+                {
+                    float sx = 2.6f + (float)rng.NextDouble() * 2.2f;
+                    CreateDisc(cloud, $"Puff{p}", PrimitiveType.Sphere,
+                        new Vector3((float)(rng.NextDouble() - 0.5) * 3f, (float)(rng.NextDouble() - 0.5) * 0.5f, (float)(rng.NextDouble() - 0.5) * 1.6f),
+                        new Vector3(sx, sx * 0.32f, sx * 0.62f), CloudMaterial());
+                }
+            }
+        }
+
+        private static Transform CreateDisc(Transform parent, string name, PrimitiveType type, Vector3 localPos, Vector3 localScale, Material mat)
+        {
+            Transform existing = parent.Find(name);
+            GameObject go = existing != null ? existing.gameObject : GameObject.CreatePrimitive(type);
+            go.name = name;
+            go.transform.SetParent(parent, false);
+            Collider col = go.GetComponent<Collider>();
+            if (col != null) DestroySafe(col);
+            go.transform.localPosition = localPos;
+            go.transform.localRotation = Quaternion.identity;
+            go.transform.localScale = localScale;
+            Renderer rend = go.GetComponent<Renderer>();
+            if (rend != null) rend.sharedMaterial = mat;
+            return go.transform;
+        }
+
+        private static Material GetRuntimeStoneMaterial(Color color)
+        {
+            var mat = new Material(Shader.Find("Standard") ?? Shader.Find("Unlit/Color"));
+            mat.color = color;
+            return mat;
+        }
+
+        private static Material _apronMaterial;
+        private static Material _grassLightMaterial;
+        private static Material _grassDarkMaterial;
+        private static Material _dirtMaterial;
+        private static Material _craterDarkMaterial;
+        private static Material _craterCharMaterial;
+        private static Material _scorchMaterial;
+        private static Material _cloudMaterial;
+        private static Material _sunMaterial;
+        private static Material _dryBladeLightMaterial;
+        private static Material _dryBladeDarkMaterial;
+
+        private static Material ApronMaterial()
+        {
+            // Dead dry base grass (olive-khaki), not fresh green.
+            if (_apronMaterial == null) _apronMaterial = GetRuntimeStoneMaterial(new Color(0.46f, 0.47f, 0.29f));
+            return _apronMaterial;
+        }
+
+        private static Material GrassLightMaterial()
+        {
+            // Dry straw stripes.
+            if (_grassLightMaterial == null) _grassLightMaterial = GetRuntimeStoneMaterial(new Color(0.63f, 0.61f, 0.38f));
+            return _grassLightMaterial;
+        }
+
+        private static Material GrassDarkMaterial()
+        {
+            // Scorched olive stripes.
+            if (_grassDarkMaterial == null) _grassDarkMaterial = GetRuntimeStoneMaterial(new Color(0.49f, 0.47f, 0.28f));
+            return _grassDarkMaterial;
+        }
+
+        private static Material ScorchMaterial()
+        {
+            if (_scorchMaterial == null) _scorchMaterial = GetRuntimeStoneMaterial(new Color(0.28f, 0.24f, 0.17f));
+            return _scorchMaterial;
+        }
+
+        private static Material CloudMaterial()
+        {
+            if (_cloudMaterial == null) _cloudMaterial = GetRuntimeStoneMaterial(new Color(0.97f, 0.98f, 1.0f));
+            return _cloudMaterial;
+        }
+
+        private static Material SunMaterial()
+        {
+            if (_sunMaterial == null) _sunMaterial = GetRuntimeStoneMaterial(new Color(1.0f, 0.85f, 0.40f));
+            return _sunMaterial;
+        }
+
+        private static Material DryBladeLightMaterial()
+        {
+            if (_dryBladeLightMaterial == null) _dryBladeLightMaterial = GetRuntimeStoneMaterial(new Color(0.66f, 0.63f, 0.36f));
+            return _dryBladeLightMaterial;
+        }
+
+        private static Material DryBladeDarkMaterial()
+        {
+            if (_dryBladeDarkMaterial == null) _dryBladeDarkMaterial = GetRuntimeStoneMaterial(new Color(0.52f, 0.50f, 0.30f));
+            return _dryBladeDarkMaterial;
+        }
+
+        private static Material DirtMaterial()
+        {
+            if (_dirtMaterial == null) _dirtMaterial = GetRuntimeStoneMaterial(new Color(0.45f, 0.38f, 0.28f));
+            return _dirtMaterial;
+        }
+
+        private static Material CraterDarkMaterial()
+        {
+            if (_craterDarkMaterial == null) _craterDarkMaterial = GetRuntimeStoneMaterial(new Color(0.30f, 0.25f, 0.18f));
+            return _craterDarkMaterial;
+        }
+
+        private static Material CraterCharMaterial()
+        {
+            if (_craterCharMaterial == null) _craterCharMaterial = GetRuntimeStoneMaterial(new Color(0.13f, 0.11f, 0.09f));
+            return _craterCharMaterial;
+        }
+
+        /// <summary>Procedural gradient skybox so the scene edges meet sky, not void (play mode only).</summary>
+        private static bool _skyApplied;
+
+        private void EnsureSkybox()
+        {
+            if (!Application.isPlaying) return;
+
+            if (!_skyApplied)
+            {
+                Shader skyShader = Shader.Find("Skybox/Procedural");
+                if (skyShader != null)
+                {
+                    var mat = new Material(skyShader);
+                    mat.SetColor("_SkyTint", new Color(0.40f, 0.78f, 0.98f));
+                    mat.SetColor("_GroundColor", new Color(0.70f, 0.68f, 0.62f));
+                    mat.SetFloat("_AtmosphereThickness", 0.6f);
+                    mat.SetFloat("_Exposure", 1.05f);
+                    RenderSettings.skybox = mat;
+                }
+                _skyApplied = true;
+            }
+
+            Camera cam = Camera.main;
+            if (cam != null) cam.clearFlags = CameraClearFlags.Skybox;
         }
 
         private void BuildTowerBasePlaceholders()

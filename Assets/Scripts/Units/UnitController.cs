@@ -918,6 +918,13 @@ namespace ClashRoyale.Units
             _freezeTimer = Mathf.Max(_freezeTimer, duration);
         }
 
+        /// <summary>Brief stagger from spell impact: cannot move or attack while it lasts.</summary>
+        public void ApplyStagger(float duration)
+        {
+            if (!IsAlive) return;
+            _freezeTimer = Mathf.Max(_freezeTimer, duration);
+        }
+
         public void ApplySlow(float duration, float amount)
         {
             _slowTimer = Mathf.Max(_slowTimer, duration);
@@ -1153,6 +1160,14 @@ namespace ClashRoyale.Units
             }
 
             if (_isJumping)
+            {
+                _rb.linearVelocity = Vector3.zero;
+                return;
+            }
+
+            // Attack or move, never both: while a swing/shot animation is playing the
+            // possessed unit stands still.
+            if (_attackAnimTimer > 0f)
             {
                 _rb.linearVelocity = Vector3.zero;
                 return;
@@ -1590,6 +1605,15 @@ namespace ClashRoyale.Units
         {
             Vector3 enemyPos = target.transform.position;
 
+            // Attack or move, never both: while the swing animation plays, stand and face
+            // the target instead of chasing it.
+            if (_attackAnimTimer > 0f)
+            {
+                if (_agent != null && _agent.enabled) _agent.isStopped = true;
+                FaceDirection(enemyPos - transform.position);
+                return;
+            }
+
             // Mega Knight leap onto target at 3.5..5.0 range
             if (stats.spawnOrJumpDamage > 0f && stats.maxJumpRange > 0f && _jumpCooldownTimer <= 0f &&
                 dist >= stats.minJumpRange && dist <= stats.maxJumpRange)
@@ -1618,6 +1642,14 @@ namespace ClashRoyale.Units
         {
             Vector3 closestPoint = tower.GetClosestPoint(transform.position);
             float dist = FlatDistance(transform.position, closestPoint);
+
+            // Attack or move, never both: hold position while the swing plays.
+            if (_attackAnimTimer > 0f)
+            {
+                if (_agent != null && _agent.enabled) _agent.isStopped = true;
+                FaceDirection(closestPoint - transform.position);
+                return;
+            }
 
             // Mega Knight leap onto tower at 3.5..5.0 range
             if (stats.spawnOrJumpDamage > 0f && stats.maxJumpRange > 0f && _jumpCooldownTimer <= 0f &&

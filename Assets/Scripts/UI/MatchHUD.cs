@@ -63,7 +63,18 @@ namespace ClashRoyale.UI
 
             if (restartButton != null)
             {
-                restartButton.onClick.AddListener(RestartMatch);
+                if (menuButton == null)
+                {
+                    // The win/lose banner has a single button: send the player back to level
+                    // select instead of restarting in place.
+                    restartButton.onClick.AddListener(LeaveToLevels);
+                    Text btnText = restartButton.GetComponentInChildren<Text>(true);
+                    if (btnText != null) btnText.text = "Back to Levels";
+                }
+                else
+                {
+                    restartButton.onClick.AddListener(RestartMatch);
+                }
             }
             if (menuButton != null)
             {

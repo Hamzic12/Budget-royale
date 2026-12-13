@@ -1960,7 +1960,7 @@ MonoBehaviour:
     m_HorizontalOverflow: 0
     m_VerticalOverflow: 0
     m_LineSpacing: 1
-  m_Text: "Sk\xF3re: 1 - 0"
+  m_Text: "Score: 1 - 0"
 --- !u!1 &238554946
 GameObject:
   m_ObjectHideFlags: 0
@@ -7603,7 +7603,7 @@ MonoBehaviour:
     m_HorizontalOverflow: 0
     m_VerticalOverflow: 0
     m_LineSpacing: 1
-  m_Text: "Hr\xE1t znovu"
+  m_Text: "Back to Levels"
 --- !u!222 &1237731920
 CanvasRenderer:
   m_ObjectHideFlags: 0
