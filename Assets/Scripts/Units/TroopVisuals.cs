@@ -318,12 +318,12 @@ namespace ClashRoyale.Units
 
         private static void Mace(Transform root, Vector3 handPos)
         {
-            Tube("MaceHandle", root, handPos + new Vector3(0f, -0.14f, 0f), 0.05f, 0.24f, WoodDark);
-            Ball("MaceHead", root, handPos, Vector3.one * 0.22f, Iron);
-            Box("MaceSpikeU", root, handPos + new Vector3(0f, 0.13f, 0f), new Vector3(0.06f, 0.11f, 0.06f), SteelDark);
-            Box("MaceSpikeD", root, handPos + new Vector3(0f, -0.13f, 0f), new Vector3(0.06f, 0.11f, 0.06f), SteelDark);
-            Box("MaceSpikeL", root, handPos + new Vector3(-0.13f, 0f, 0f), new Vector3(0.11f, 0.06f, 0.06f), SteelDark);
-            Box("MaceSpikeR", root, handPos + new Vector3(0.13f, 0f, 0f), new Vector3(0.11f, 0.06f, 0.06f), SteelDark);
+            Tube("MaceHandle", root, handPos + new Vector3(0f, -0.16f, 0f), 0.06f, 0.26f, WoodDark);
+            Ball("MaceHead", root, handPos, Vector3.one * 0.32f, Iron);
+            Box("MaceSpikeU", root, handPos + new Vector3(0f, 0.17f, 0f), new Vector3(0.07f, 0.11f, 0.07f), SteelDark);
+            Box("MaceSpikeD", root, handPos + new Vector3(0f, -0.17f, 0f), new Vector3(0.07f, 0.11f, 0.07f), SteelDark);
+            Box("MaceSpikeL", root, handPos + new Vector3(-0.17f, 0f, 0f), new Vector3(0.11f, 0.07f, 0.07f), SteelDark);
+            Box("MaceSpikeR", root, handPos + new Vector3(0.17f, 0f, 0f), new Vector3(0.11f, 0.07f, 0.07f), SteelDark);
         }
 
         // ---------------------------------------------------------------- Ice & air
@@ -337,10 +337,14 @@ namespace ClashRoyale.Units
             Ball("EyeL", root, new Vector3(-0.1f, 1.36f, 0.2f), Vector3.one * 0.075f, team, null, false);
             Ball("EyeR", root, new Vector3(0.1f, 1.36f, 0.2f), Vector3.one * 0.075f, team, null, false);
             Ball("CoalNose", root, new Vector3(0f, 1.25f, 0.22f), Vector3.one * 0.08f, Black);
-            Ball("ArmL", root, new Vector3(-0.44f, 0.95f, 0f), new Vector3(0.26f, 0.55f, 0.26f), Snow);
-            Ball("ArmR", root, new Vector3(0.44f, 0.95f, 0f), new Vector3(0.26f, 0.55f, 0.26f), Snow);
-            Box("FistL", root, new Vector3(-0.46f, 0.62f, 0.05f), Vector3.one * 0.27f, new Color(0.78f, 0.92f, 1f));
-            Box("FistR", root, new Vector3(0.46f, 0.62f, 0.05f), Vector3.one * 0.27f, new Color(0.78f, 0.92f, 1f));
+            // Arms are shoulder-pivoted groups so the square fists can rise and smash.
+            Transform iceArmL = Empty("ArmL", root, new Vector3(-0.42f, 1.08f, 0f));
+            Ball("ArmLMesh", iceArmL, new Vector3(-0.02f, -0.14f, 0f), new Vector3(0.26f, 0.55f, 0.26f), Snow);
+            Box("FistL", iceArmL, new Vector3(-0.04f, -0.46f, 0.05f), Vector3.one * 0.3f, new Color(0.78f, 0.92f, 1f));
+
+            Transform iceArmR = Empty("ArmR", root, new Vector3(0.42f, 1.08f, 0f));
+            Ball("ArmRMesh", iceArmR, new Vector3(0.02f, -0.14f, 0f), new Vector3(0.26f, 0.55f, 0.26f), Snow);
+            Box("FistR", iceArmR, new Vector3(0.04f, -0.46f, 0.05f), Vector3.one * 0.3f, new Color(0.78f, 0.92f, 1f));
 
             // Ice crystals and coal spine.
             Box("CrystalL", root, new Vector3(-0.18f, 1.58f, 0f), new Vector3(0.08f, 0.28f, 0.08f), IceDeep, Quaternion.Euler(0f, 0f, 18f));
@@ -509,10 +513,14 @@ namespace ClashRoyale.Units
 
         private static void AddLegs(Transform root, Color legColor, Color shoeColor, float width, float height = 0.52f, float legGap = 0.14f)
         {
-            Box("LegL", root, new Vector3(-legGap, height * 0.5f + 0.06f, 0f), new Vector3(width, height, 0.2f), legColor);
-            Box("LegR", root, new Vector3(legGap, height * 0.5f + 0.06f, 0f), new Vector3(width, height, 0.2f), legColor);
-            Box("ShoeL", root, new Vector3(-legGap, 0.07f, 0.05f), new Vector3(width + 0.02f, 0.12f, 0.3f), shoeColor);
-            Box("ShoeR", root, new Vector3(legGap, 0.07f, 0.05f), new Vector3(width + 0.02f, 0.12f, 0.3f), shoeColor);
+            // Legs pivot at the hip (not the mesh centre) so the step reads as a real stride.
+            float hipY = height + 0.06f;
+            Transform legL = Empty("LegL", root, new Vector3(-legGap, hipY, 0f));
+            Transform legR = Empty("LegR", root, new Vector3(legGap, hipY, 0f));
+            Box("LegLMesh", legL, new Vector3(0f, -height * 0.5f, 0f), new Vector3(width, height, 0.2f), legColor);
+            Box("LegRMesh", legR, new Vector3(0f, -height * 0.5f, 0f), new Vector3(width, height, 0.2f), legColor);
+            Box("ShoeL", legL, new Vector3(0f, -height + 0.01f, 0.05f), new Vector3(width + 0.02f, 0.12f, 0.3f), shoeColor);
+            Box("ShoeR", legR, new Vector3(0f, -height + 0.01f, 0.05f), new Vector3(width + 0.02f, 0.12f, 0.3f), shoeColor);
         }
 
         private static void AddHogLegs(Transform root)
@@ -526,10 +534,14 @@ namespace ClashRoyale.Units
 
         private static void Arms(Transform root, Color sleeveColor, Color handColor, float x, float y, float length)
         {
-            Pill("ArmL", root, new Vector3(-x, y, 0f), 0.13f, length * 2f, sleeveColor, Quaternion.Euler(0f, 0f, 8f));
-            Pill("ArmR", root, new Vector3(x, y, 0f), 0.13f, length * 2f, sleeveColor, Quaternion.Euler(0f, 0f, -8f));
-            Ball("HandL", root, new Vector3(-x - 0.02f, y - length, 0.02f), Vector3.one * 0.15f, handColor);
-            Ball("HandR", root, new Vector3(x + 0.02f, y - length, 0.02f), Vector3.one * 0.15f, handColor);
+            // Shoulder-pivot groups keep the hands attached while the arm swings.
+            float shoulderY = y + length * 0.9f;
+            Transform armL = Empty("ArmL", root, new Vector3(-x, shoulderY, 0f));
+            Transform armR = Empty("ArmR", root, new Vector3(x, shoulderY, 0f));
+            Pill("ArmLMesh", armL, new Vector3(0f, -length * 0.9f, 0f), 0.13f, length * 2f, sleeveColor, Quaternion.Euler(0f, 0f, 8f));
+            Pill("ArmRMesh", armR, new Vector3(0f, -length * 0.9f, 0f), 0.13f, length * 2f, sleeveColor, Quaternion.Euler(0f, 0f, -8f));
+            Ball("HandL", armL, new Vector3(-0.02f, -length * 1.9f, 0.02f), Vector3.one * 0.15f, handColor);
+            Ball("HandR", armR, new Vector3(0.02f, -length * 1.9f, 0.02f), Vector3.one * 0.15f, handColor);
         }
 
         private static void Bones(Transform root, float x, float y, float length)

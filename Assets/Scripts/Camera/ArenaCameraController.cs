@@ -20,6 +20,9 @@ namespace ClashRoyale.CameraSystem
         private Transform _firstPersonTarget;
         private float _fpPitch;
         private float _fpEyeHeightBonus;
+        private float _fpPunchPitch;
+        private float _fpPunchYaw;
+        private float _fpPunchRoll;
         private Vector3 _velocity;
         private Camera _camera;
 
@@ -35,6 +38,9 @@ namespace ClashRoyale.CameraSystem
             _firstPersonTarget = target;
             _fpPitch = initialPitch;
             _fpEyeHeightBonus = eyeHeightBonus;
+            _fpPunchPitch = 0f;
+            _fpPunchYaw = 0f;
+            _fpPunchRoll = 0f;
             if (_camera != null) _camera.fieldOfView = firstPersonFov;
         }
 
@@ -43,10 +49,24 @@ namespace ClashRoyale.CameraSystem
             _fpPitch = pitch;
         }
 
+        /// <summary>
+        /// One-shot camera kick used on melee impact (degrees). The offsets decay
+        /// exponentially, so callers only fire once per hit.
+        /// </summary>
+        public void PunchFirstPerson(float pitchKick, float yawKick, float rollKick)
+        {
+            _fpPunchPitch += pitchKick;
+            _fpPunchYaw += yawKick;
+            _fpPunchRoll += rollKick;
+        }
+
         public void ExitFirstPerson()
         {
             _firstPersonTarget = null;
             _fpEyeHeightBonus = 0f;
+            _fpPunchPitch = 0f;
+            _fpPunchYaw = 0f;
+            _fpPunchRoll = 0f;
             if (_camera != null) _camera.fieldOfView = overviewFov;
         }
 
@@ -54,11 +74,20 @@ namespace ClashRoyale.CameraSystem
         {
             if (_firstPersonTarget != null)
             {
+                // Decay the impact punch over a few frames.
+                float punchDecay = Mathf.Exp(-14f * Time.deltaTime);
+                _fpPunchPitch *= punchDecay;
+                _fpPunchYaw *= punchDecay;
+                _fpPunchRoll *= punchDecay;
+
                 Vector3 eyeOffset = firstPersonEyeOffset + Vector3.up * _fpEyeHeightBonus;
                 Vector3 eyePos = _firstPersonTarget.TransformPoint(eyeOffset);
                 float yaw = _firstPersonTarget.eulerAngles.y;
                 transform.position = eyePos;
-                transform.rotation = Quaternion.Euler(_fpPitch, yaw, 0f);
+                transform.rotation = Quaternion.Euler(
+                    _fpPitch + _fpPunchPitch,
+                    yaw + _fpPunchYaw,
+                    _fpPunchRoll);
                 return;
             }
 

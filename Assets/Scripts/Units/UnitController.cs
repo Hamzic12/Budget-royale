@@ -46,6 +46,7 @@ namespace ClashRoyale.Units
 
         private float _attackTimer;
         private float _attackAnimTimer;
+        private float _attackAnimDuration = 0.42f;
         private float _periodicSpawnTimer;
         private Vector3 _manualMoveInput;
         private MaterialPropertyBlock _propBlock;
@@ -90,6 +91,11 @@ namespace ClashRoyale.Units
         private Vector3 _stuckSamplePos;
         private bool _wantsToMove;
         private float _animPhase;
+        private float _moveBlend;
+        private float _moveBlendVelocity;
+        private float _lean;
+        private float _leanVelocity;
+        private float _prevSpeed;
         private float _spawnAnimTimer;
         private Transform _legL;
         private Transform _legR;
@@ -101,6 +107,7 @@ namespace ClashRoyale.Units
         private Quaternion _armLBaseRot;
         private Quaternion _armRBaseRot;
         private float _headBaseY;
+        private Quaternion _headBaseRot;
         private Transform _weaponGroup;
         private Vector3 _weaponBasePos;
         private Quaternion _weaponBaseRot;
@@ -133,6 +140,13 @@ namespace ClashRoyale.Units
         public bool IsBuildingUnit => stats != null && stats.category == CardCategory.Building;
         public bool IsJumping => _isJumping;
         public float JumpProgress => _isJumping ? Mathf.Clamp01(_jumpDuration > 0f ? _jumpElapsed / _jumpDuration : 1f) : 0f;
+        public float AttackAnimationDuration => _attackAnimDuration;
+        private float AttackWeight => stats != null ? Mathf.Clamp01((stats.EffectiveMass - 1f) / 14f) : 0.35f;
+        private bool IsFastWalker => stats != null && (stats.unitName == "Hog Rider" || stats.unitName == "Goblin"
+            || stats.unitName == "Goblin Gang" || stats.unitName == "Elite Barbarians"
+            || stats.unitName == "Skeletons" || stats.unitName == "Spear Goblin");
+        private bool IsHeavyWalker => stats != null && (stats.unitName == "P.E.K.K.A" || stats.unitName == "Mega Knight"
+            || stats.unitName == "Ice Golem");
         public float CollisionMass => stats != null ? stats.EffectiveMass : 5f;
         public float CollisionRadius => stats != null ? stats.EffectiveCollisionRadius : 0.5f;
 
@@ -408,7 +422,11 @@ namespace ClashRoyale.Units
             if (_legR != null) _legRBaseRot = _legR.localRotation;
             if (_armL != null) _armLBaseRot = _armL.localRotation;
             if (_armR != null) _armRBaseRot = _armR.localRotation;
-            if (_headPart != null) _headBaseY = _headPart.localPosition.y;
+            if (_headPart != null)
+            {
+                _headBaseY = _headPart.localPosition.y;
+                _headBaseRot = _headPart.localRotation;
+            }
 
             _weaponGroup = FindDeep(modelRoot, "WeaponGroup");
             if (_weaponGroup != null)
@@ -465,91 +483,198 @@ namespace ClashRoyale.Units
                 model.localScale = Vector3.one;
             }
 
+            bool heavy = IsHeavyWalker;
+            bool fast = IsFastWalker;
+            float weight = AttackWeight;
+
             float speed = PlanarVelocity.magnitude;
             float speedNorm = Mathf.Clamp01(speed / 2f);
-            _animPhase += dt * (2.2f + speed * 3.5f);
+
+            // Smooth idle <-> walk blend: stopping at a target never snaps.
+            _moveBlend = Mathf.SmoothDamp(_moveBlend, speedNorm, ref _moveBlendVelocity, 0.12f, Mathf.Infinity, dt);
+
+            // Lean follows acceleration: fast troops throw themselves forward, heavies barely.
+            float acceleration = dt > 0.0001f ? (speed - _prevSpeed) / dt : 0f;
+            _prevSpeed = speed;
+            float leanTarget = _moveBlend * (fast ? 17f : heavy ? 5f : 9.5f)
+                + Mathf.Clamp(acceleration * 2.5f, -8f, 8f);
+            _lean = Mathf.SmoothDamp(_lean, leanTarget, ref _leanVelocity, 0.18f, Mathf.Infinity, dt);
+
+            // Stride cadence: heavies plod, light troops scamper.
+            float cadence = heavy ? Mathf.Lerp(2.6f, 6.2f, speedNorm)
+                : fast ? Mathf.Lerp(4.2f, 12.5f, speedNorm)
+                : Mathf.Lerp(3.4f, 9f, speedNorm);
+            _animPhase += dt * cadence;
+
             float swing = Mathf.Sin(_animPhase);
+            float bounce = Mathf.Abs(swing);
 
-            // Walk bob + forward lean + lateral rock on the whole model.
-            float bob = Mathf.Abs(swing) * Mathf.Lerp(0.015f, 0.055f, speedNorm);
+            // Double-frequency bounce: lowest at each footfall, highest mid-step.
+            float bobHeight = heavy ? 0.055f : fast ? 0.052f : 0.04f;
+            float bob = bounce * bobHeight * _moveBlend
+                + Mathf.Sin(Time.time * 1.7f) * 0.007f * (1f - _moveBlend);
 
-            // Melee chop: the whole model swings into the strike with the attack feedback timer.
-            float atkT = 0f;
-            float atkProgress = 0f;
-            if (_attackAnimTimer > 0f && IsMeleeUnit)
+            // Heavies roll from side to side; light troops skip and lean.
+            float rollAmount = heavy ? 8f : fast ? 3.2f : 5f;
+            float roll = swing * rollAmount * _moveBlend;
+
+            // Chest counter-rotation opposite the leading leg (right leg -> shoulders left).
+            float counterYaw = -swing * (fast ? 7f : heavy ? 4.5f : 5.5f) * _moveBlend;
+
+            // Head/arms trail a beat behind the torso on heavy units.
+            float lagPhase = _animPhase - (heavy ? 0.55f : 0.22f);
+            float lagSwing = Mathf.Sin(lagPhase);
+            float lagBounce = Mathf.Abs(lagSwing);
+
+            // Three-phase attack pose with hit-stop.
+            ProceduralAnim.SwingPose pose = default;
+            bool attacking = _attackAnimTimer > 0f && IsMeleeUnit;
+            if (attacking)
             {
-                atkProgress = 1f - Mathf.Clamp01(_attackAnimTimer / 0.16f);
-                atkT = Mathf.Sin(atkProgress * Mathf.PI);
+                pose = ProceduralAnim.EvaluateSwing(_attackAnimDuration - _attackAnimTimer, _attackAnimDuration);
             }
+
+            float wind = pose.Windup * (1f - pose.Strike);
+            float strike = pose.Strike;
+            float recovery = pose.Recovery;
 
             // Mega Knight jump: crouch on takeoff, arms raised overhead mid-air.
             bool megaJumping = _isJumping && stats.unitName == "Mega Knight";
             float crouch = 0f;
             if (megaJumping && JumpProgress < 0.15f) crouch = JumpProgress / 0.15f;
 
-            model.localPosition = new Vector3(0f, bob - crouch * 0.12f, atkT * 0.15f);
-            model.localRotation = Quaternion.Euler(speedNorm * 6f + atkT * 22f, Mathf.Sin(_animPhase * 0.5f) * 2f, swing * 3.5f * speedNorm);
+            float bodyPitch = 0f;
+            float bodyYaw = 0f;
+            float bodyLunge = 0f;
+            float bodyDip = -0.025f * strike * (0.4f + weight);
 
-            // Limb swing (legs opposite, arms counter-swing). Idle keeps a gentle breathing sway.
-            float legSwing = swing * 28f * speedNorm;
-            if (_legL != null) _legL.localRotation = _legLBaseRot * Quaternion.Euler(legSwing, 0f, 0f);
-            if (_legR != null) _legR.localRotation = _legRBaseRot * Quaternion.Euler(-legSwing, 0f, 0f);
-            if (_megaArmL == null)
-            {
-                if (_armL != null) _armL.localRotation = _armLBaseRot * Quaternion.Euler(-legSwing * 0.6f, 0f, 0f);
-                if (_armR != null) _armR.localRotation = _armRBaseRot * Quaternion.Euler(legSwing * 0.6f, 0f, 0f);
-            }
-
-            // Weapon swings: Mega Knight slams both mace arms, others swing/stab their grouped weapon.
             if (_megaArmL != null && _megaArmR != null)
             {
                 float armX;
+                float armZ;
                 if (megaJumping)
                 {
                     float jt = JumpProgress;
-                    if (jt < 0.15f) armX = Mathf.Lerp(0f, 30f, jt / 0.15f);
-                    else if (jt < 0.85f) armX = Mathf.Lerp(30f, -170f, (jt - 0.15f) / 0.7f);
-                    else armX = Mathf.Lerp(-170f, -50f, (jt - 0.85f) / 0.15f);
+                    if (jt < 0.15f)
+                    {
+                        float k = ProceduralAnim.EaseOutCubic(jt / 0.15f);
+                        armX = Mathf.Lerp(0f, 28f, k);
+                        armZ = Mathf.Lerp(0f, 18f, k);
+                    }
+                    else if (jt < 0.8f)
+                    {
+                        float k = ProceduralAnim.EaseOutCubic((jt - 0.15f) / 0.65f);
+                        armX = Mathf.Lerp(28f, -168f, k);
+                        armZ = Mathf.Lerp(18f, 34f, Mathf.Sin(k * Mathf.PI));
+                    }
+                    else
+                    {
+                        float k = ProceduralAnim.EaseInCubic((jt - 0.8f) / 0.2f);
+                        armX = Mathf.Lerp(-168f, -38f, k);
+                        armZ = Mathf.Lerp(34f, 0f, k);
+                    }
+                    bodyPitch += -6f * Mathf.Sin(JumpProgress * Mathf.PI);
                 }
                 else
                 {
-                    armX = -55f * atkT;
+                    // Spread both maces wide on the windup, then clap them forward.
+                    armX = 12f * wind - 95f * strike;
+                    armZ = 70f * wind;
+                    bodyPitch += -9f * wind + 15f * strike;
+                    bodyLunge += 0.1f * strike;
                 }
-                _megaArmL.localRotation = _megaArmLBaseRot * Quaternion.Euler(armX, 0f, 0f);
-                _megaArmR.localRotation = _megaArmRBaseRot * Quaternion.Euler(armX, 0f, 0f);
+
+                _megaArmL.localRotation = _megaArmLBaseRot * Quaternion.Euler(armX, 0f, -armZ);
+                _megaArmR.localRotation = _megaArmRBaseRot * Quaternion.Euler(armX, 0f, armZ);
+            }
+            else if (stats.unitName == "Ice Golem" && _armL != null && _armR != null)
+            {
+                // Ponderous two-fist overhead crush.
+                float armX = -135f * wind - 32f * strike;
+                _armL.localRotation = _armLBaseRot * Quaternion.Euler(armX, 0f, 12f * wind);
+                _armR.localRotation = _armRBaseRot * Quaternion.Euler(armX, 0f, -12f * wind);
+                bodyPitch += -16f * wind + 22f * strike - 4f * recovery;
+                bodyLunge += 0.06f * strike;
             }
             else if (_weaponGroup != null)
             {
-                if (stats.unitName == "Skeletons" || stats.unitName == "Goblin" || stats.unitName == "Goblin Gang")
+                Vector3 weaponPos = _weaponBasePos;
+                Vector3 weaponEuler = Vector3.zero;
+                string name = stats.unitName;
+
+                if (name == "Skeletons" || name == "Goblin" || name == "Goblin Gang")
                 {
-                    // Stab thrust.
-                    _weaponGroup.localPosition = _weaponBasePos + new Vector3(0f, 0f, atkT * 0.22f);
-                    _weaponGroup.localRotation = _weaponBaseRot * Quaternion.Euler(-15f * atkT, 0f, 0f);
+                    // Dagger pulled to the hip, then a sharp thrust.
+                    weaponPos += new Vector3(0f, -0.04f * wind, -0.14f * wind + 0.34f * strike);
+                    weaponEuler = new Vector3(8f * wind - 22f * strike, -8f * wind + 7f * strike, 0f);
+                    bodyYaw += -6f * wind + 8f * strike;
+                    bodyPitch += 4f * strike;
                 }
-                else if (stats.unitName == "Knight")
+                else if (name == "Knight")
                 {
-                    float yaw = _attackAnimTimer > 0f ? Mathf.Lerp(-45f, 45f, atkProgress) : 0f;
-                    _weaponGroup.localRotation = _weaponBaseRot * Quaternion.Euler(0f, yaw, 0f);
+                    // Compact ~90-degree horizontal slash: tip the blade forward, sweep across, roll the wrist.
+                    weaponEuler = new Vector3(15f * wind + 72f * strike, -52f * wind + 42f * strike, 22f * wind - 34f * strike);
+                    bodyYaw += -8f * wind + 12f * strike;
+                    bodyLunge += 0.06f * strike;
                 }
-                else if (stats.unitName == "P.E.K.K.A")
+                else if (name == "P.E.K.K.A")
                 {
-                    // CR P.E.K.K.A swings from the hip: a wide horizontal sweep, not an overhead chop.
-                    float yaw = _attackAnimTimer > 0f ? Mathf.Lerp(-55f, 55f, atkProgress) : 0f;
-                    _weaponGroup.localRotation = _weaponBaseRot * Quaternion.Euler(25f * atkT, yaw, 0f);
+                    // Sword dragged behind the back, then a massive horizontal sweep across 140+ degrees.
+                    weaponEuler = new Vector3(25f * wind + 80f * strike, -95f * wind + 48f * strike, -12f * wind + 10f * strike);
+                    bodyYaw += -22f * wind + 26f * strike;
+                    bodyPitch += -8f * wind + 12f * strike - 5f * recovery;
+                    bodyLunge += 0.08f * strike;
+                }
+                else if (name == "Hog Rider" || name == "Elite Barbarians")
+                {
+                    // Hammer raised overhead, then a vertical smash with a body lunge.
+                    weaponEuler = new Vector3(-72f * wind + 108f * strike, 0f, 0f);
+                    bodyPitch += -12f * wind + 18f * strike;
+                    bodyYaw += -6f * wind + 6f * strike;
+                    bodyLunge += 0.12f * strike;
                 }
                 else
                 {
-                    // Overhead strikes tip the raised weapon forward/down (+X rotation moves the tip toward +Z).
-                    float pitch = stats.unitName == "Hog Rider" ? 60f : 55f;
-                    _weaponGroup.localRotation = _weaponBaseRot * Quaternion.Euler(pitch * atkT, 0f, 0f);
+                    weaponEuler = new Vector3(-100f * wind + 75f * strike, 0f, 0f);
+                    bodyPitch += -8f * wind + 12f * strike;
+                    bodyLunge += 0.08f * strike;
                 }
+
+                _weaponGroup.localPosition = weaponPos;
+                _weaponGroup.localRotation = _weaponBaseRot * Quaternion.Euler(weaponEuler);
+            }
+            else
+            {
+                bodyPitch += -6f * wind + 10f * strike;
+                bodyLunge += 0.06f * strike;
             }
 
+            model.localPosition = new Vector3(0f, bob - crouch * 0.12f + bodyDip, bodyLunge);
+            model.localRotation = Quaternion.Euler(_lean + bodyPitch, counterYaw + bodyYaw, roll);
+
+            // Legs: opposed stride, wider and faster on light troops.
+            float legSwing = swing * (fast ? 34f : heavy ? 20f : 27f) * _moveBlend;
+            if (_legL != null) _legL.localRotation = _legLBaseRot * Quaternion.Euler(legSwing, 0f, 0f);
+            if (_legR != null) _legR.localRotation = _legRBaseRot * Quaternion.Euler(-legSwing, 0f, 0f);
+
+            // Arms: counter-swing with a slight inward cross, lagging on heavies.
+            if (_megaArmL == null && stats.unitName != "Ice Golem")
+            {
+                float armSwingBase = heavy ? lagSwing : swing;
+                float armSwing = armSwingBase * (fast ? 26f : 22f) * _moveBlend;
+                float inward = (fast ? 5f : heavy ? 9f : 6f) * _moveBlend;
+                if (_armL != null) _armL.localRotation = _armLBaseRot * Quaternion.Euler(-armSwing, 0f, inward);
+                if (_armR != null) _armR.localRotation = _armRBaseRot * Quaternion.Euler(armSwing, 0f, -inward);
+            }
+
+            // Head trails the torso and nods with the step.
             if (_headPart != null)
             {
                 Vector3 p = _headPart.localPosition;
-                p.y = _headBaseY + Mathf.Abs(swing) * 0.02f * speedNorm + Mathf.Sin(Time.time * 2f) * 0.008f;
+                p.y = _headBaseY + lagBounce * 0.02f * _moveBlend
+                    + Mathf.Sin(Time.time * 2f) * 0.006f * (1f - _moveBlend);
                 _headPart.localPosition = p;
+                _headPart.localRotation = _headBaseRot * Quaternion.Euler(-lagSwing * 2.5f * _moveBlend, counterYaw * 0.35f, 0f);
             }
         }
 
@@ -1675,7 +1800,17 @@ namespace ClashRoyale.Units
 
         private void TriggerAttackFeedback()
         {
-            _attackAnimTimer = 0.16f;
+            _attackAnimDuration = GetAttackAnimationDuration();
+            _attackAnimTimer = _attackAnimDuration;
+        }
+
+        private float GetAttackAnimationDuration()
+        {
+            if (stats == null) return 0.42f;
+
+            // Longer cooldowns and heavier units get a heavier, slower swing.
+            float baseDuration = Mathf.Clamp(stats.hitSpeed * 0.34f, 0.34f, 0.5f);
+            return baseDuration + 0.1f * AttackWeight;
         }
 
         private void UpdateAttackAnimation()
@@ -1690,8 +1825,18 @@ namespace ClashRoyale.Units
             if (_attackAnimTimer > 0f)
             {
                 _attackAnimTimer = Mathf.Max(0f, _attackAnimTimer - Time.deltaTime);
-                float t = Mathf.Sin((_attackAnimTimer / 0.16f) * Mathf.PI);
-                visualRoot.localPosition = new Vector3(0f, baseY, t * 0.25f);
+                ProceduralAnim.SwingPose pose = ProceduralAnim.EvaluateSwing(
+                    _attackAnimDuration - _attackAnimTimer, _attackAnimDuration);
+
+                float wind = pose.Windup * (1f - pose.Strike);
+                float strike = pose.Strike;
+
+                // Light troops throw their whole body forward; heavies plant their feet.
+                float lungeScale = Mathf.Lerp(1f, 0.45f, AttackWeight);
+                float lunge = (-0.06f * wind + 0.24f * strike) * lungeScale;
+                float dip = -0.015f * strike * (0.5f + AttackWeight);
+
+                visualRoot.localPosition = new Vector3(0f, baseY + dip, lunge);
             }
             else if (Mathf.Abs(visualRoot.localPosition.z) > 0.001f)
             {
