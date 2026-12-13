@@ -120,19 +120,36 @@ namespace ClashRoyale.UI
                 if (scoreBg != null) scoreBg.enabled = false;
             }
 
+            // Enlarge the whole top-right cluster (timer / score / Leave) by ~30 %.
+            const float uiScale = 1.3f;
+            if (timerText != null) timerText.fontSize = Mathf.RoundToInt(timerText.fontSize * uiScale);
+            if (scoreText != null) scoreText.fontSize = Mathf.RoundToInt(scoreText.fontSize * uiScale);
+
             RectTransform leaveRt = leaveButton != null ? leaveButton.GetComponent<RectTransform>() : null;
-            float leaveCentreX = leaveRt != null ? leaveRt.anchoredPosition.x : -72f;
-            float leaveHalfW = leaveRt != null ? leaveRt.sizeDelta.x * 0.5f : 58f;
+            if (leaveRt != null)
+            {
+                // Pivot is centred: grow the button while keeping its right edge in place.
+                float rightEdge = leaveRt.anchoredPosition.x + leaveRt.sizeDelta.x * 0.5f;
+                float newW = leaveRt.sizeDelta.x * uiScale;
+                float newH = leaveRt.sizeDelta.y * uiScale;
+                leaveRt.sizeDelta = new Vector2(newW, newH);
+                leaveRt.anchoredPosition = new Vector2(rightEdge - newW * 0.5f, leaveRt.anchoredPosition.y);
+                Text leaveText = leaveButton.GetComponentInChildren<Text>(true);
+                if (leaveText != null) leaveText.fontSize = Mathf.RoundToInt(leaveText.fontSize * uiScale);
+            }
+
+            float leaveCentreX = leaveRt != null ? leaveRt.anchoredPosition.x : -89f;
+            float leaveHalfW = leaveRt != null ? leaveRt.sizeDelta.x * 0.5f : 75f;
             float cursorRight = leaveCentreX - leaveHalfW;
 
-            const float gap = 8f;
-            PlacePanelRightOf(scorePanel, cursorRight - gap, 96f);
+            const float gap = 10f;
+            PlacePanelRightOf(scorePanel, cursorRight - gap, 124f);
             if (scorePanel != null)
             {
                 RectTransform sRt = scorePanel as RectTransform;
                 if (sRt != null) cursorRight = sRt.anchoredPosition.x - sRt.sizeDelta.x * 0.5f;
             }
-            PlacePanelRightOf(timerPanel, cursorRight - gap, 170f);
+            PlacePanelRightOf(timerPanel, cursorRight - gap, 214f);
         }
 
         private static void PlacePanelRightOf(Transform panel, float rightEdgeX, float width)
@@ -141,7 +158,7 @@ namespace ClashRoyale.UI
             rt.anchorMin = new Vector2(1f, 1f);
             rt.anchorMax = new Vector2(1f, 1f);
             rt.pivot = new Vector2(0.5f, 0.5f);
-            rt.sizeDelta = new Vector2(width, 40f);
+            rt.sizeDelta = new Vector2(width, 52f);
             rt.anchoredPosition = new Vector2(rightEdgeX - width * 0.5f, -28f);
         }
 
@@ -163,9 +180,14 @@ namespace ClashRoyale.UI
             dropRt.anchorMin = new Vector2(1f, 1f);
             dropRt.anchorMax = new Vector2(1f, 1f);
             dropRt.pivot = new Vector2(0.5f, 0.5f);
-            dropRt.sizeDelta = new Vector2(56f, 44f);
-            // Centred under the score panel (anchored -186 after LayoutTopBarNextToLeave).
-            dropRt.anchoredPosition = new Vector2(-186f, -72f);
+            dropRt.sizeDelta = new Vector2(70f, 55f);
+            // Centred under the score panel wherever LayoutTopBarNextToLeave parked it.
+            var scoreRt = scoreText != null ? scoreText.transform.parent as RectTransform : null;
+            float dropX = scoreRt != null ? scoreRt.anchoredPosition.x : -235f;
+            float dropY = scoreRt != null
+                ? scoreRt.anchoredPosition.y - scoreRt.sizeDelta.y * 0.5f - 8f - 27f
+                : -89f;
+            dropRt.anchoredPosition = new Vector2(dropX, dropY);
 
             // Pink droplet: rotated square (diamond) with a little tip on top.
             GameObject diamond = new GameObject("DropBody", typeof(RectTransform), typeof(Image));
@@ -174,8 +196,8 @@ namespace ClashRoyale.UI
             dRt.anchorMin = new Vector2(0.5f, 0.5f);
             dRt.anchorMax = new Vector2(0.5f, 0.5f);
             dRt.pivot = new Vector2(0.5f, 0.5f);
-            dRt.sizeDelta = new Vector2(26f, 26f);
-            dRt.anchoredPosition = new Vector2(0f, -4f);
+            dRt.sizeDelta = new Vector2(33f, 33f);
+            dRt.anchoredPosition = new Vector2(0f, -5f);
             dRt.localRotation = Quaternion.Euler(0f, 0f, 45f);
             var dImg = diamond.GetComponent<Image>();
             dImg.color = new Color(0.95f, 0.30f, 0.75f, 0.95f);
@@ -187,8 +209,8 @@ namespace ClashRoyale.UI
             tRt.anchorMin = new Vector2(0.5f, 0.5f);
             tRt.anchorMax = new Vector2(0.5f, 0.5f);
             tRt.pivot = new Vector2(0.5f, 0.5f);
-            tRt.sizeDelta = new Vector2(11f, 11f);
-            tRt.anchoredPosition = new Vector2(0f, 10f);
+            tRt.sizeDelta = new Vector2(14f, 14f);
+            tRt.anchoredPosition = new Vector2(0f, 13f);
             tRt.localRotation = Quaternion.Euler(0f, 0f, 45f);
             var tImg = tip.GetComponent<Image>();
             tImg.color = new Color(0.95f, 0.30f, 0.75f, 0.95f);
@@ -200,11 +222,11 @@ namespace ClashRoyale.UI
             lRt.anchorMin = new Vector2(0.5f, 0.5f);
             lRt.anchorMax = new Vector2(0.5f, 0.5f);
             lRt.pivot = new Vector2(0.5f, 0.5f);
-            lRt.sizeDelta = new Vector2(56f, 28f);
-            lRt.anchoredPosition = new Vector2(0f, -4f);
+            lRt.sizeDelta = new Vector2(70f, 35f);
+            lRt.anchoredPosition = new Vector2(0f, -5f);
             _elixirDropText = label.GetComponent<Text>();
             _elixirDropText.font = font;
-            _elixirDropText.fontSize = 20;
+            _elixirDropText.fontSize = 25;
             _elixirDropText.fontStyle = FontStyle.Bold;
             _elixirDropText.alignment = TextAnchor.MiddleCenter;
             _elixirDropText.color = Color.white;

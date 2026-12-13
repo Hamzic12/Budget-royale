@@ -97,21 +97,26 @@ namespace ClashRoyale.Combat
 
             GameObject lblGo = new GameObject("HpLabel");
             lblGo.transform.SetParent(_barRoot, false);
-            lblGo.transform.localPosition = new Vector3(0f, 0.21f, 0f);
+            lblGo.transform.localPosition = new Vector3(0f, 0.34f, 0f);
             lblGo.transform.localScale = Vector3.one * 0.015f;
 
             Canvas c = lblGo.AddComponent<Canvas>();
             c.renderMode = RenderMode.WorldSpace;
             c.sortingOrder = 6;
             RectTransform rt = lblGo.GetComponent<RectTransform>();
-            rt.sizeDelta = new Vector2(180f, 30f);
+            // Box as wide as the bar itself so the digits span it instead of huddling in the middle.
+            rt.sizeDelta = new Vector2((barWidth + 0.12f) / 0.015f, 44f);
 
             _hpLabel = lblGo.AddComponent<Text>();
             _hpLabel.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            _hpLabel.fontSize = 18;
+            _hpLabel.fontSize = 36;
             _hpLabel.fontStyle = FontStyle.Bold;
             _hpLabel.alignment = TextAnchor.MiddleCenter;
             _hpLabel.color = Color.white;
+
+            Shadow shadow = lblGo.AddComponent<Shadow>();
+            shadow.effectColor = new Color(0f, 0f, 0f, 0.55f);
+            shadow.effectDistance = new Vector2(1.5f, -1.5f);
         }
 
         public void SetHealthBarVisible(bool visible)
