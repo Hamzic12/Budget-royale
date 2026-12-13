@@ -36,4 +36,10 @@ The game is level-based and comes with three premade decks to pick from: Hog 2.6
 
 ## 📌 Project status
 
-Budget Royale is a playable prototype. More polish, animations and multiplayer are planned for the future.
+Budget Royale is a playable prototype. More polish, animations and multiplayer are planned for the future. You can already grab a PC build in the [Download](#-download) section — currently Windows only.
+
+## ⬇️ Download
+
+The game is playable on PC — **Windows only for now**. Unzip the archive and run `BudgetRoyale.exe`.
+
+[**Download Budget Royale for Windows**](https://media.githubusercontent.com/media/Hamzic12/Budget-royale/feature/procedural-animations/build/BudgetRoyale-Windows.zip)
