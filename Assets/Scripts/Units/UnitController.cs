@@ -803,9 +803,20 @@ namespace ClashRoyale.Units
                 HealthComponent aimedEnemy = FindBestManualAttackTarget(aimDir, stats.attackRange + 0.5f);
                 if (aimedEnemy != null)
                 {
-                    SimpleProjectile.Spawn(
-                        origin, aimedEnemy, stats.damage, 20f,
-                        ProjectileVisualType.MagicBolt, team, stats.splashRadius, stats.targetType);
+                    if (SplashProjectile.IsSplashUnit(stats))
+                    {
+                        SplashProjectile.Spawn(stats, origin, aimedEnemy.transform.position + Vector3.up * 0.8f, team);
+                    }
+                    else
+                    {
+                        SimpleProjectile.Spawn(
+                            origin, aimedEnemy, stats.damage, 20f,
+                            ProjectileVisualType.MagicBolt, team, stats.splashRadius, stats.targetType);
+                    }
+                }
+                else if (SplashProjectile.IsSplashUnit(stats))
+                {
+                    SplashProjectile.Spawn(stats, origin, destination, team);
                 }
                 else
                 {
@@ -1136,6 +1147,13 @@ namespace ClashRoyale.Units
             if (stats.IsRanged || stats.category == CardCategory.Building)
             {
                 Vector3 origin = transform.position + Vector3.up * 1.05f;
+
+                if (stats.category != CardCategory.Building && SplashProjectile.IsSplashUnit(stats))
+                {
+                    SplashProjectile.Spawn(stats, origin, targetPoint, team);
+                    return;
+                }
+
                 ProjectileVisualType pType = stats.category == CardCategory.Building
                     ? ProjectileVisualType.Cannonball
                     : ProjectileVisualType.MagicBolt;
