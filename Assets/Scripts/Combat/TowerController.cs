@@ -54,6 +54,7 @@ namespace ClashRoyale.Combat
         private bool _isWeaponActive;
         private bool _visualsBuilt;
         private bool _editorPreviewQueued;
+        private UnitController _lockedTarget;
 
         public TeamSide Team => team;
         public bool IsKingTower => isKingTower;
@@ -208,7 +209,7 @@ namespace ClashRoyale.Combat
                 _attackTimer -= Time.deltaTime;
             }
 
-            UnitController target = FindClosestEnemyInRange();
+            UnitController target = AcquireTarget();
             _archerHasTarget = target != null;
             if (target == null) return;
 
@@ -278,10 +279,35 @@ namespace ClashRoyale.Combat
             }
         }
 
+        /// <summary>
+        /// Towers lock onto the first enemy they see and keep shooting it until it dies.
+        /// While the locked unit lives, no other enemy can steal the tower's attention.
+        /// </summary>
+        private UnitController AcquireTarget()
+        {
+            if (_lockedTarget != null && _lockedTarget.IsAlive && SimpleProjectile.CanHitUnit(targetType, _lockedTarget))
+            {
+                // Hold the lock: if the target steps out of range the tower waits for it.
+                return IsInAttackRange(_lockedTarget) ? _lockedTarget : null;
+            }
+
+            _lockedTarget = FindClosestEnemyInRange();
+            return _lockedTarget;
+        }
+
+        private bool IsInAttackRange(UnitController unit)
+        {
+            Vector3 edgePoint = GetClosestPoint(unit.transform.position);
+            float dx = unit.transform.position.x - edgePoint.x;
+            float dz = unit.transform.position.z - edgePoint.z;
+            return dx * dx + dz * dz <= attackRange * attackRange;
+        }
+
         private UnitController FindClosestEnemyInRange()
         {
             UnitController best = null;
-            float bestDist = float.MaxValue;
+            float bestSqrDist = float.MaxValue;
+            float maxSqrDist = attackRange * attackRange;
 
             for (int i = 0; i < UnitController.ActiveUnits.Count; i++)
             {
@@ -292,11 +318,11 @@ namespace ClashRoyale.Combat
                 Vector3 edgePoint = GetClosestPoint(unit.transform.position);
                 float dx = unit.transform.position.x - edgePoint.x;
                 float dz = unit.transform.position.z - edgePoint.z;
-                float dist = Mathf.Sqrt(dx * dx + dz * dz);
+                float sqrDist = dx * dx + dz * dz;
 
-                if (dist <= attackRange && dist < bestDist)
+                if (sqrDist <= maxSqrDist && sqrDist < bestSqrDist)
                 {
-                    bestDist = dist;
+                    bestSqrDist = sqrDist;
                     best = unit;
                 }
             }
