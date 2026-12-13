@@ -111,12 +111,14 @@ namespace ClashRoyale.Units
             Box("MustacheL", root, new Vector3(-0.07f, 1.33f, 0.17f), new Vector3(0.11f, 0.04f, 0.04f), HairBlond, Quaternion.Euler(0f, 0f, -18f));
             Box("MustacheR", root, new Vector3(0.07f, 1.33f, 0.17f), new Vector3(0.11f, 0.04f, 0.04f), HairBlond, Quaternion.Euler(0f, 0f, 18f));
 
-            // Saber gripped in the right hand, tilted forward like a held sword (not flat
-            // parallel to the body): blade angles up-forward from the fist.
+            // Saber gripped in the right hand, tilted forward like a held sword. The whole
+            // sword is twisted 90° about the blade axis: sharp edge faces the enemy, flat
+            // sides (and the guard) face sideways, ready for a swing rather than a thrust.
             Transform knightSword = WeaponInRightHand(root, 0.22f, Vector3.zero);
-            knightSword.localRotation = Quaternion.Euler(38f, 0f, -8f);
+            knightSword.localRotation = Quaternion.Euler(38f, 0f, -8f) * Quaternion.Euler(0f, 90f, 0f);
             Tube("SwordGrip", knightSword, Vector3.zero, 0.06f, 0.18f, Wood);
             Box("SwordGuard", knightSword, new Vector3(0f, 0.10f, 0f), new Vector3(0.22f, 0.05f, 0.07f), Gold);
+            // Blade turned 90° about its long axis with the whole sword: sharp edge faces the enemy (+Z), flat sides face sideways.
             Box("SwordBlade", knightSword, new Vector3(0f, 0.42f, 0f), new Vector3(0.07f, 0.58f, 0.035f), Steel, Quaternion.Euler(-8f, 0f, 0f));
         }
 
@@ -286,7 +288,7 @@ namespace ClashRoyale.Units
             // Huge two-handed sword with a glowing purple-pink blade. Parented to the right arm
             // (offset to the centre-front grip spot) so both arms can swing it as one piece.
             Transform pekkaSword = WeaponInRightHand(root, 0.24f, new Vector3(-0.20f, 0.24f, 0.26f));
-            pekkaSword.localRotation = Quaternion.Euler(32f, 0f, -18f);
+            pekkaSword.localRotation = Quaternion.Euler(32f, 0f, -18f) * Quaternion.Euler(0f, 90f, 0f);
             Tube("SwordGrip", pekkaSword, Vector3.zero, 0.08f, 0.30f, WoodDark);
             Box("SwordGuard", pekkaSword, new Vector3(0f, 0.18f, 0f), new Vector3(0.42f, 0.08f, 0.10f), Gold);
             Box("SwordBlade", pekkaSword, new Vector3(0f, 0.70f, 0f), new Vector3(0.14f, 0.95f, 0.05f), new Color(0.85f, 0.35f, 0.95f), null, true, true);
@@ -492,7 +494,7 @@ namespace ClashRoyale.Units
 
             // Short sword gripped in the right bone hand, tilted forward like a held blade.
             Transform skelSword = Empty("WeaponGroup", skelArmR, new Vector3(0f, -0.11f, 0.06f));
-            skelSword.localRotation = Quaternion.Euler(35f, 0f, -8f);
+            skelSword.localRotation = Quaternion.Euler(35f, 0f, -8f) * Quaternion.Euler(0f, 90f, 0f);
             Tube("SwordGrip", skelSword, Vector3.zero, 0.04f, 0.12f, WoodDark);
             Box("SwordBlade", skelSword, new Vector3(0f, 0.17f, 0f), new Vector3(0.045f, 0.24f, 0.025f), Steel);
         }
@@ -526,7 +528,7 @@ namespace ClashRoyale.Units
 
             // Big sword gripped in the right hand, tilted forward like a held blade.
             Transform barbSword = WeaponInRightHand(root, 0.22f, Vector3.zero);
-            barbSword.localRotation = Quaternion.Euler(38f, 0f, -8f);
+            barbSword.localRotation = Quaternion.Euler(38f, 0f, -8f) * Quaternion.Euler(0f, 90f, 0f);
             Tube("SwordGrip", barbSword, Vector3.zero, 0.06f, 0.2f, WoodDark);
             Box("SwordGuard", barbSword, new Vector3(0f, 0.11f, 0f), new Vector3(0.3f, 0.06f, 0.08f), Gold);
             Box("SwordBlade", barbSword, new Vector3(0f, 0.53f, 0f), new Vector3(0.11f, 0.72f, 0.045f), Steel, Quaternion.Euler(-6f, 0f, 0f));

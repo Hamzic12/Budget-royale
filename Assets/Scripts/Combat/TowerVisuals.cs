@@ -198,14 +198,18 @@ namespace ClashRoyale.Combat
             Box("PrincessCrownPointM", figure, new Vector3(0f, 1.30f, 0f), new Vector3(0.05f, 0.15f, 0.05f), Gold);
             Box("PrincessCrownPointR", figure, new Vector3(0.10f, 1.27f, 0f), new Vector3(0.05f, 0.12f, 0.05f), Gold);
 
-            // Bow held toward the front-left of the rotating turret.
+            // Bow held toward the front-left of the rotating turret, pointing forward with
+            // the turret: grip bulges toward the enemy (+Z), limbs bend back, string behind
+            // the grip, arrow straight ahead over the grip.
             Transform bow = Empty("PrincessBow", figure, new Vector3(-0.38f, 0.62f, 0.20f), 0f);
-            Box("BowTop", bow, new Vector3(-0.04f, 0.18f, 0f), new Vector3(0.045f, 0.34f, 0.05f), Wood, Quaternion.Euler(0f, 0f, 28f));
-            Box("BowGrip", bow, new Vector3(-0.09f, 0f, 0f), new Vector3(0.05f, 0.22f, 0.05f), Wood);
-            Box("BowBottom", bow, new Vector3(-0.04f, -0.18f, 0f), new Vector3(0.045f, 0.34f, 0.05f), Wood, Quaternion.Euler(0f, 0f, -28f));
-            Box("BowString", bow, new Vector3(0.02f, 0f, 0f), new Vector3(0.015f, 0.68f, 0.015f), Bone);
-            Tube("PrincessArrow", bow, new Vector3(0.02f, 0f, 0.24f), 0.035f, 0.50f, Wood, Quaternion.Euler(90f, 0f, 0f));
-            Box("PrincessArrowTip", bow, new Vector3(0.02f, 0f, 0.52f), new Vector3(0.05f, 0.05f, 0.16f), StoneDark);
+            Box("BowTop", bow, new Vector3(0f, 0.20f, 0.0f), new Vector3(0.045f, 0.32f, 0.05f), Wood, Quaternion.Euler(-20f, 0f, 0f));
+            Box("BowTipU", bow, new Vector3(0f, 0.42f, -0.10f), new Vector3(0.04f, 0.26f, 0.045f), Wood, Quaternion.Euler(-48f, 0f, 0f));
+            Box("BowGrip", bow, new Vector3(0f, 0f, 0.06f), new Vector3(0.05f, 0.22f, 0.05f), Wood);
+            Box("BowBottom", bow, new Vector3(0f, -0.20f, 0.0f), new Vector3(0.045f, 0.32f, 0.05f), Wood, Quaternion.Euler(20f, 0f, 0f));
+            Box("BowTipD", bow, new Vector3(0f, -0.42f, -0.10f), new Vector3(0.04f, 0.26f, 0.045f), Wood, Quaternion.Euler(48f, 0f, 0f));
+            Box("BowString", bow, new Vector3(0f, 0f, -0.17f), new Vector3(0.015f, 0.78f, 0.015f), Bone);
+            Tube("PrincessArrow", bow, new Vector3(0f, 0f, 0.26f), 0.035f, 0.50f, Wood, Quaternion.Euler(90f, 0f, 0f));
+            Box("PrincessArrowTip", bow, new Vector3(0f, 0f, 0.54f), new Vector3(0.05f, 0.05f, 0.16f), StoneDark);
 
             Tube("PrincessQuiver", figure, new Vector3(0.17f, 0.66f, -0.20f), 0.10f, 0.42f, WoodDark, Quaternion.Euler(0f, 0f, -22f));
 

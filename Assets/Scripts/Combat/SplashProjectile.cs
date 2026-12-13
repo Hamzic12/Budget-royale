@@ -63,15 +63,8 @@ namespace ClashRoyale.Combat
             if (travel.sqrMagnitude > 0.001f)
             {
                 go.transform.rotation = Quaternion.LookRotation(travel.normalized);
-
-                // Flash right at the weapon/hand/staff/bow the shot leaves from.
-                float flashScale = kind == Kind.Wizard ? 1.3f : kind == Kind.Witch ? 1.0f : 0.8f;
-                Color flashColor = kind == Kind.Wizard
-                    ? new Color(1f, 0.55f, 0.15f)
-                    : kind == Kind.Witch
-                        ? new Color(0.70f, 0.35f, 1f)
-                        : new Color(1f, 0.85f, 0.55f);
-                MuzzleFlash.Spawn(origin, travel.normalized, flashScale, flashColor);
+                // No muzzle flash for casters/arrows: the glowing projectile itself is the
+                // visual at the hand/staff/bow. Flash is only for gun/cannon weapons.
             }
 
             SplashProjectile proj = go.AddComponent<SplashProjectile>();

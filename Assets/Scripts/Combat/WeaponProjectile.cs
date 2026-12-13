@@ -58,7 +58,8 @@ namespace ClashRoyale.Combat
             Vector3 dir = targetPoint - origin;
             if (dir.sqrMagnitude > 0.001f)
             {
-                MuzzleFlash.Spawn(origin, dir.normalized);
+                // Small flash right on the muzzle tip, no wider than the barrel itself.
+                MuzzleFlash.Spawn(origin, dir.normalized, 0.55f);
             }
             return proj;
         }
@@ -274,9 +275,9 @@ namespace ClashRoyale.Combat
             GameObject go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
             go.name = "MuzzleFlash";
             Destroy(go.GetComponent<Collider>());
-            go.transform.position = origin + dir * 0.15f;
+            go.transform.position = origin + dir * 0.04f;
             go.transform.rotation = Quaternion.LookRotation(dir);
-            go.transform.localScale = new Vector3(0.36f, 0.36f, 0.62f) * scale;
+            go.transform.localScale = new Vector3(0.22f, 0.22f, 0.38f) * scale;
 
             Renderer renderer = go.GetComponent<Renderer>();
             if (renderer != null)

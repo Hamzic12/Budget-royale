@@ -94,6 +94,8 @@ namespace ClashRoyale.Units
         private float _unstuckCooldown;
         private float _unstuckTimer;
         private Vector3 _unstuckDestination;
+        private Vector3 _lastNavDestination;
+        private bool _hasNavDestination;
         private Vector3 _stuckSamplePos;
         private bool _wantsToMove;
         private float _animPhase;
@@ -356,6 +358,10 @@ namespace ClashRoyale.Units
                 _agent.speed = GetCurrentMoveSpeed();
                 _agent.angularSpeed = 720f;
                 _agent.acceleration = 24f;
+                // Unit-vs-unit separation is handled by UnitCollisionResolver; the agent's own
+                // avoidance makes converging units (e.g. Elite Barbarian pairs sharing a lane
+                // and destination) yield to each other and stall mid-arena.
+                _agent.obstacleAvoidanceType = ObstacleAvoidanceType.NoObstacleAvoidance;
                 _agent.radius = Mathf.Clamp(stats.EffectiveCollisionRadius, 0.2f, 0.35f);
                 _agent.height = 1.5f;
                 _agent.stoppingDistance = Mathf.Max(0.25f, stats.attackRange * 0.8f);
@@ -879,7 +885,14 @@ namespace ClashRoyale.Units
 
             if (_agent != null && _agent.enabled && _agent.isOnNavMesh)
             {
-                return _agent.Warp(target);
+                // Do NOT Warp: it clears the agent's path and kills its velocity, so packs of
+                // units travelling together (e.g. Elite Barbarian pairs) got warped every
+                // frame by the soft collision resolver and stalled mid-arena. Moving via
+                // nextPosition keeps the internal NavMesh position in sync while preserving
+                // the current path and momentum.
+                _agent.nextPosition = target;
+                transform.position = target;
+                return true;
             }
 
             transform.position = target;
@@ -1193,6 +1206,13 @@ namespace ClashRoyale.Units
                 aimDir = transform.forward;
             }
 
+            // Buildings-only troops (Hog Rider, Balloon, Ice Golem) do not swing/shoot freely
+            // in FP: holding LMB only polls whether an enemy building (tower, Cannon,
+            // anything with Building category) is in range. No building in range -> no
+            // attack, no animation, no cooldown consumed. The first attack triggers as soon
+            // as a building enters range. All other units attack normally.
+            if (stats.targetType == TargetType.BuildingsOnly && !IsBuildingInManualRange(aimDir)) return false;
+
             _attackTimer = GetCurrentAttackCooldown();
             TriggerAttackFeedback();
 
@@ -1216,7 +1236,17 @@ namespace ClashRoyale.Units
             if (stats.IsRanged)
             {
                 // Shots leave from the weapon (bow / palm / staff skull / musket), not the body centre.
-                Vector3 origin = GetWeaponMuzzle() + aimDir * 0.1f;
+                // In FP the third-person muzzle is hidden with the body, so shots originate
+                // from the FP viewmodel weapon in front of the camera instead.
+                Vector3 origin;
+                if (IsPossessed && Camera.main != null)
+                {
+                    origin = Camera.main.transform.TransformPoint(new Vector3(0.28f, -0.33f, 1.24f));
+                }
+                else
+                {
+                    origin = GetWeaponMuzzle() + aimDir * 0.1f;
+                }
                 Vector3 destination = transform.position + aimDir * stats.attackRange + Vector3.up * 0.8f;
 
                 // Snap aim to enemy under crosshair if within range
@@ -1472,6 +1502,7 @@ namespace ClashRoyale.Units
             _unstuckDestination = new Vector3(laneX, transform.position.y, transform.position.z);
             _unstuckTimer = 2f;
             _unstuckCooldown = 3f;
+            _hasNavDestination = false;
 
             if (_agent != null && _agent.enabled) _agent.ResetPath();
         }
@@ -1519,13 +1550,24 @@ namespace ClashRoyale.Units
                 Vector3 dest = NavMesh.SamplePosition(worldDestination, out NavMeshHit navHit, 1.5f, NavMesh.AllAreas)
                     ? navHit.position
                     : worldDestination;
-                _agent.SetDestination(dest);
+                // Re-setting the destination every frame resets the agent's steering and can
+                // stall fast units sharing a lane; only repath when the target actually moved.
+                if (!_hasNavDestination ||
+                    Vector3.Distance(dest, _lastNavDestination) > 0.4f ||
+                    !_agent.hasPath ||
+                    _agent.pathStatus == NavMeshPathStatus.PathInvalid)
+                {
+                    _agent.SetDestination(dest);
+                    _lastNavDestination = dest;
+                    _hasNavDestination = true;
+                }
             }
         }
 
         private void BeginJump(Vector3 targetPos, float duration, bool impactDamage)
         {
             _isJumping = true;
+            _hasNavDestination = false;
             _jumpStart = transform.position;
             _jumpEnd = targetPos;
             _jumpDuration = Mathf.Max(0.15f, duration);
@@ -1888,6 +1930,47 @@ namespace ClashRoyale.Units
             }
 
             return bestTarget;
+        }
+
+        /// <summary>
+        /// True when an enemy building is within manual-attack range of this unit: crown
+        /// towers, plus any unit whose stats category is Building (Cannon today, any future
+        /// building tomorrow). Same range margin and aim cone as FindBestManualAttackTarget.
+        /// </summary>
+        private bool IsBuildingInManualRange(Vector3 aimDir)
+        {
+            float maxRange = stats.attackRange + 0.5f;
+
+            for (int i = 0; i < ActiveUnits.Count; i++)
+            {
+                UnitController candidate = ActiveUnits[i];
+                if (candidate == null || !candidate.IsAlive || candidate.Team == team) continue;
+                if (candidate.Stats == null || candidate.Stats.category != CardCategory.Building) continue;
+
+                Vector3 toTarget = candidate.transform.position - transform.position;
+                toTarget.y = 0f;
+                float dist = Mathf.Max(0f, toTarget.magnitude - GetFootprintRadius(candidate.Stats));
+                if (dist > maxRange) continue;
+
+                float dot = dist > 0.05f ? Vector3.Dot(aimDir, toTarget.normalized) : 1f;
+                if (dot >= 0.15f || (!stats.IsRanged && dist <= 1.0f)) return true;
+            }
+
+            for (int i = 0; i < TowerController.ActiveTowers.Count; i++)
+            {
+                TowerController tower = TowerController.ActiveTowers[i];
+                if (tower == null || !tower.IsAlive || tower.Team == team) continue;
+
+                Vector3 toTower = tower.GetClosestPoint(transform.position) - transform.position;
+                toTower.y = 0f;
+                float dist = toTower.magnitude;
+                if (dist > maxRange) continue;
+
+                float dot = dist > 0.05f ? Vector3.Dot(aimDir, toTower / dist) : 1f;
+                if (dot >= 0.10f || (!stats.IsRanged && dist <= 1.1f)) return true;
+            }
+
+            return false;
         }
 
         private void TriggerAttackFeedback()

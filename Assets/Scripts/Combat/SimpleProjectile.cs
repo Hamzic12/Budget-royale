@@ -58,13 +58,10 @@ namespace ClashRoyale.Combat
             proj._targetType = targetType;
 
             Vector3 travelDir = proj._targetPoint - origin;
-            if (travelDir.sqrMagnitude > 0.001f)
+            if (travelDir.sqrMagnitude > 0.001f && visualType == ProjectileVisualType.Cannonball)
             {
-                float flashScale = visualType == ProjectileVisualType.Cannonball ? 1.5f : 0.9f;
-                Color flashColor = visualType == ProjectileVisualType.MagicBolt
-                    ? new Color(0.55f, 0.75f, 1f)
-                    : new Color(1f, 0.62f, 0.22f);
-                MuzzleFlash.Spawn(origin, travelDir.normalized, flashScale, flashColor);
+                // Only cannon-type weapons get a muzzle flash, sized to their barrel.
+                MuzzleFlash.Spawn(origin, travelDir.normalized, 1.25f, new Color(1f, 0.62f, 0.22f));
             }
             return proj;
         }
@@ -91,13 +88,9 @@ namespace ClashRoyale.Combat
             proj._targetType = targetType;
 
             Vector3 travelDir = destination - origin;
-            if (travelDir.sqrMagnitude > 0.001f)
+            if (travelDir.sqrMagnitude > 0.001f && visualType == ProjectileVisualType.Cannonball)
             {
-                float flashScale = visualType == ProjectileVisualType.Cannonball ? 1.5f : 0.9f;
-                Color flashColor = visualType == ProjectileVisualType.MagicBolt
-                    ? new Color(0.55f, 0.75f, 1f)
-                    : new Color(1f, 0.62f, 0.22f);
-                MuzzleFlash.Spawn(origin, travelDir.normalized, flashScale, flashColor);
+                MuzzleFlash.Spawn(origin, travelDir.normalized, 1.25f, new Color(1f, 0.62f, 0.22f));
             }
             return proj;
         }
@@ -125,13 +118,13 @@ namespace ClashRoyale.Combat
                 : new Color(0.90f, 0.22f, 0.22f);
 
             ArrowPart(PrimitiveType.Cylinder, "ArrowShaft", go.transform, Vector3.zero,
-                new Vector3(0.055f, 0.50f, 0.055f), new Color(0.45f, 0.30f, 0.15f), Quaternion.Euler(90f, 0f, 0f));
-            ArrowPart(PrimitiveType.Sphere, "ArrowTip", go.transform, new Vector3(0f, 0f, 0.62f),
-                new Vector3(0.14f, 0.14f, 0.32f), new Color(0.85f, 0.87f, 0.90f));
-            ArrowPart(PrimitiveType.Cube, "ArrowFletchH", go.transform, new Vector3(0f, 0f, -0.48f),
-                new Vector3(0.02f, 0.24f, 0.30f), teamColor);
-            ArrowPart(PrimitiveType.Cube, "ArrowFletchV", go.transform, new Vector3(0f, 0f, -0.48f),
-                new Vector3(0.24f, 0.02f, 0.30f), teamColor);
+                new Vector3(0.03f, 0.25f, 0.03f), new Color(0.45f, 0.30f, 0.15f), Quaternion.Euler(90f, 0f, 0f));
+            ArrowPart(PrimitiveType.Sphere, "ArrowTip", go.transform, new Vector3(0f, 0f, 0.30f),
+                new Vector3(0.07f, 0.07f, 0.18f), new Color(0.85f, 0.87f, 0.90f));
+            ArrowPart(PrimitiveType.Cube, "ArrowFletchH", go.transform, new Vector3(0f, 0f, -0.22f),
+                new Vector3(0.015f, 0.13f, 0.16f), teamColor);
+            ArrowPart(PrimitiveType.Cube, "ArrowFletchV", go.transform, new Vector3(0f, 0f, -0.22f),
+                new Vector3(0.13f, 0.015f, 0.16f), teamColor);
 
             return go;
         }

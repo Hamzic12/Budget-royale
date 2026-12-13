@@ -256,9 +256,25 @@ namespace ClashRoyale.Player
             if (unit == null) return 0f;
 
             Transform anchor = null;
+            // The Hog Rider's viewpoint is the rider's head, not the hog's (the hog's own
+            // eyes would put the camera down at hog level).
             foreach (Transform t in unit.GetComponentsInChildren<Transform>(true))
             {
-                if (t.name.Contains("EyeL")) { anchor = t; break; }
+                if (t.name == "RiderHead") { anchor = t; break; }
+            }
+            if (anchor == null)
+            {
+                foreach (Transform t in unit.GetComponentsInChildren<Transform>(true))
+                {
+                    if (t.name == "EyeL" || t.name == "PilotEyeL") { anchor = t; break; }
+                }
+            }
+            if (anchor == null)
+            {
+                foreach (Transform t in unit.GetComponentsInChildren<Transform>(true))
+                {
+                    if (t.name.Contains("EyeL") && !t.name.StartsWith("Hog")) { anchor = t; break; }
+                }
             }
             if (anchor == null)
             {
@@ -540,6 +556,19 @@ namespace ClashRoyale.Player
             }
         }
 
+        /// <summary>
+        /// Group for FP swords twisted 90 degrees about the blade axis - the whole sword
+        /// (grip, guard and blade) turns together so the sharp edge faces forward and the
+        /// flat sides/guard face sideways, matching the third-person swords.
+        /// </summary>
+        private static Transform VmSwordGroup(Transform root)
+        {
+            GameObject group = new GameObject("VmWeaponGroup");
+            group.transform.SetParent(root, false);
+            group.transform.localRotation = Quaternion.Euler(0f, 90f, 0f);
+            return group.transform;
+        }
+
         private static void BuildViewModelWeapon(string unitName, Transform root, Color accent)
         {
             Color steel = new Color(0.82f, 0.84f, 0.88f);
@@ -557,9 +586,12 @@ namespace ClashRoyale.Player
                     VmPart(PrimitiveType.Cylinder, "VmHammerBand", root, new Vector3(0f, 0.22f, 0f), new Vector3(0.30f, 0.08f, 0.30f), gold, Quaternion.Euler(90f, 0f, 0f));
                     break;
                 case "P.E.K.K.A":
-                    VmPart(PrimitiveType.Cylinder, "VmGrip", root, Vector3.zero, new Vector3(0.07f, 0.14f, 0.07f), wood);
-                    VmPart(PrimitiveType.Cube, "VmGuard", root, new Vector3(0f, 0.10f, 0f), new Vector3(0.30f, 0.05f, 0.08f), gold);
-                    VmPart(PrimitiveType.Cube, "VmBlade", root, new Vector3(0f, 0.55f, 0f), new Vector3(0.13f, 0.85f, 0.05f), steel);
+                    // Same huge sword as third person: dark grip, gold guard, long glowing
+                    // black-pink blade - twisted as a whole so the edge faces forward.
+                    Transform pekkaVm = VmSwordGroup(root);
+                    VmPart(PrimitiveType.Cylinder, "VmGrip", pekkaVm, Vector3.zero, new Vector3(0.08f, 0.15f, 0.08f), new Color(0.30f, 0.19f, 0.10f));
+                    VmPart(PrimitiveType.Cube, "VmGuard", pekkaVm, new Vector3(0f, 0.18f, 0f), new Vector3(0.42f, 0.08f, 0.10f), gold);
+                    VmPart(PrimitiveType.Cube, "VmBlade", pekkaVm, new Vector3(0f, 0.68f, 0f), new Vector3(0.14f, 0.95f, 0.05f), new Color(0.78f, 0.28f, 0.92f));
                     break;
                 case "Mega Knight":
                     // Two thick plated forearms ending in huge riveted iron-ball fists.
@@ -569,25 +601,25 @@ namespace ClashRoyale.Player
                     BuildViewModelMegaArm(root, 1);
                     break;
                 case "Princess":
-                    // Bow held forward, correct D profile: the grip bulges furthest toward the
-                    // target (+Z), the limbs bend back toward the archer, and the straight
-                    // string sits behind the grip (closest to the camera). The arrow rests on
-                    // the grip, nock at the string, tip pointing straight ahead.
-                    VmPart(PrimitiveType.Cube, "VmBowGrip", root, new Vector3(0f, 0f, 0.10f), new Vector3(0.06f, 0.24f, 0.07f), wood);
-                    VmPart(PrimitiveType.Cube, "VmBowWrap", root, new Vector3(0f, 0f, 0.10f), new Vector3(0.075f, 0.09f, 0.085f), gold);
-                    VmPart(PrimitiveType.Cube, "VmBowMidU", root, new Vector3(0f, 0.20f, 0.04f), new Vector3(0.05f, 0.32f, 0.05f), wood, Quaternion.Euler(-16f, 0f, 0f));
-                    VmPart(PrimitiveType.Cube, "VmBowTipU", root, new Vector3(0f, 0.44f, -0.06f), new Vector3(0.045f, 0.28f, 0.045f), wood, Quaternion.Euler(-48f, 0f, 0f));
-                    VmPart(PrimitiveType.Cube, "VmBowMidD", root, new Vector3(0f, -0.20f, 0.04f), new Vector3(0.05f, 0.32f, 0.05f), wood, Quaternion.Euler(16f, 0f, 0f));
-                    VmPart(PrimitiveType.Cube, "VmBowTipD", root, new Vector3(0f, -0.44f, -0.06f), new Vector3(0.045f, 0.28f, 0.045f), wood, Quaternion.Euler(48f, 0f, 0f));
-                    VmPart(PrimitiveType.Cube, "VmBowString", root, new Vector3(0f, 0f, -0.17f), new Vector3(0.014f, 0.95f, 0.014f), bone);
+                    // Readable FP bow in screen profile: grip bulges to the left, limbs curve
+                    // right toward the straight string, arrow nocked on the grip pointing
+                    // straight ahead (+Z, where the shots go).
+                    VmPart(PrimitiveType.Cube, "VmBowGrip", root, new Vector3(-0.10f, 0f, 0.02f), new Vector3(0.055f, 0.22f, 0.06f), wood);
+                    VmPart(PrimitiveType.Cube, "VmBowWrap", root, new Vector3(-0.10f, 0f, 0.02f), new Vector3(0.07f, 0.09f, 0.075f), gold);
+                    VmPart(PrimitiveType.Cube, "VmBowMidU", root, new Vector3(-0.06f, 0.20f, 0.01f), new Vector3(0.045f, 0.34f, 0.05f), wood, Quaternion.Euler(0f, 0f, -24f));
+                    VmPart(PrimitiveType.Cube, "VmBowTipU", root, new Vector3(0.06f, 0.42f, 0f), new Vector3(0.04f, 0.28f, 0.04f), wood, Quaternion.Euler(0f, 0f, -52f));
+                    VmPart(PrimitiveType.Cube, "VmBowMidD", root, new Vector3(-0.06f, -0.20f, 0.01f), new Vector3(0.045f, 0.34f, 0.05f), wood, Quaternion.Euler(0f, 0f, 24f));
+                    VmPart(PrimitiveType.Cube, "VmBowTipD", root, new Vector3(0.06f, -0.42f, 0f), new Vector3(0.04f, 0.28f, 0.04f), wood, Quaternion.Euler(0f, 0f, 52f));
+                    VmPart(PrimitiveType.Cube, "VmBowString", root, new Vector3(0.17f, 0f, -0.01f), new Vector3(0.014f, 1.02f, 0.014f), bone);
+                    VmPart(PrimitiveType.Sphere, "VmBowHand", root, new Vector3(-0.10f, 0f, -0.06f), Vector3.one * 0.16f, skin);
                     // Nocked arrow (own group so it can draw back and release).
                     GameObject arrowGroup = new GameObject("VmArrow");
                     arrowGroup.transform.SetParent(root, false);
-                    arrowGroup.transform.localPosition = new Vector3(0f, 0f, 0.02f);
-                    VmPart(PrimitiveType.Cylinder, "VmArrowShaft", arrowGroup.transform, new Vector3(0f, 0f, 0.12f), new Vector3(0.022f, 0.30f, 0.022f), wood, Quaternion.Euler(90f, 0f, 0f));
-                    VmPart(PrimitiveType.Sphere, "VmArrowTip", arrowGroup.transform, new Vector3(0f, 0f, 0.44f), new Vector3(0.05f, 0.05f, 0.16f), steel);
-                    VmPart(PrimitiveType.Cube, "VmFletchV", arrowGroup.transform, new Vector3(0f, 0f, -0.16f), new Vector3(0.02f, 0.12f, 0.10f), accent);
-                    VmPart(PrimitiveType.Cube, "VmFletchH", arrowGroup.transform, new Vector3(0f, 0f, -0.16f), new Vector3(0.12f, 0.02f, 0.10f), accent);
+                    arrowGroup.transform.localPosition = new Vector3(-0.06f, 0f, 0.02f);
+                    VmPart(PrimitiveType.Cylinder, "VmArrowShaft", arrowGroup.transform, new Vector3(0f, 0f, 0.18f), new Vector3(0.022f, 0.30f, 0.022f), wood, Quaternion.Euler(90f, 0f, 0f));
+                    VmPart(PrimitiveType.Sphere, "VmArrowTip", arrowGroup.transform, new Vector3(0f, 0f, 0.50f), new Vector3(0.05f, 0.05f, 0.16f), steel);
+                    VmPart(PrimitiveType.Cube, "VmFletchV", arrowGroup.transform, new Vector3(0f, 0f, -0.14f), new Vector3(0.02f, 0.12f, 0.10f), accent);
+                    VmPart(PrimitiveType.Cube, "VmFletchH", arrowGroup.transform, new Vector3(0f, 0f, -0.14f), new Vector3(0.12f, 0.02f, 0.10f), accent);
                     break;
                 case "Wizard":
                     // Sleeved hand thrust forward with an open palm facing the target - the
@@ -643,9 +675,11 @@ namespace ClashRoyale.Player
                     VmPart(PrimitiveType.Cylinder, "VmFuse", root, new Vector3(0.05f, 0.28f, 0f), new Vector3(0.04f, 0.10f, 0.04f), wood, Quaternion.Euler(0f, 0f, -35f));
                     break;
                 default:
-                    VmPart(PrimitiveType.Cylinder, "VmGrip", root, Vector3.zero, new Vector3(0.06f, 0.14f, 0.06f), wood);
-                    VmPart(PrimitiveType.Cube, "VmGuard", root, new Vector3(0f, 0.12f, 0f), new Vector3(0.24f, 0.045f, 0.07f), gold);
-                    VmPart(PrimitiveType.Cube, "VmBlade", root, new Vector3(0f, 0.42f, 0f), new Vector3(0.08f, 0.58f, 0.035f), steel);
+                    // Standard sword (Knight etc.): whole weapon twisted so the edge faces forward.
+                    Transform swordVm = VmSwordGroup(root);
+                    VmPart(PrimitiveType.Cylinder, "VmGrip", swordVm, Vector3.zero, new Vector3(0.06f, 0.14f, 0.06f), wood);
+                    VmPart(PrimitiveType.Cube, "VmGuard", swordVm, new Vector3(0f, 0.12f, 0f), new Vector3(0.24f, 0.045f, 0.07f), gold);
+                    VmPart(PrimitiveType.Cube, "VmBlade", swordVm, new Vector3(0f, 0.42f, 0f), new Vector3(0.08f, 0.58f, 0.035f), steel);
                     break;
             }
         }
