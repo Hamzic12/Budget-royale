@@ -1,3 +1,4 @@
+using ClashRoyale.Combat;
 using ClashRoyale.Core;
 using ClashRoyale.Player;
 using ClashRoyale.Units;
@@ -144,7 +145,10 @@ namespace ClashRoyale.UI
                     }
                     else if (card.category == CardCategory.Spell)
                     {
-                        view.statsText.text = card.damage > 0f ? $"DMG {(int)card.damage}" : "";
+                        // Spells hit crown towers for a reduced share of their damage - show both numbers.
+                        view.statsText.text = card.damage > 0f
+                            ? $"DMG {(int)card.damage}\nTWR DMG {(int)(card.damage * SimpleProjectile.SpellTowerDamageMultiplier)}"
+                            : "";
                     }
                     else
                     {
