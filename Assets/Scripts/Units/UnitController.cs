@@ -22,6 +22,8 @@ namespace ClashRoyale.Units
 
         // Mega Knight covers the jump distance at this speed (tiles per second).
         private const float MegaKnightJumpSpeed = 4f;
+        // A Mega Knight slam fills almost the whole attack cycle; this is the beat of rest left over.
+        private const float MegaSlamRest = 0.2f;
 
         [Header("Configuration")]
         [SerializeField] private UnitStats stats;
@@ -47,6 +49,10 @@ namespace ClashRoyale.Units
         private float _attackTimer;
         private float _attackAnimTimer;
         private float _attackAnimDuration = 0.42f;
+        private Vector3 _pendingSlamPoint;
+        private HealthComponent _pendingSlamTarget;
+        private float _pendingSlamTimer;
+        private bool _pendingSlamQueued;
         private float _periodicSpawnTimer;
         private Vector3 _manualMoveInput;
         private MaterialPropertyBlock _propBlock;
@@ -142,6 +148,7 @@ namespace ClashRoyale.Units
         public float JumpProgress => _isJumping ? Mathf.Clamp01(_jumpDuration > 0f ? _jumpElapsed / _jumpDuration : 1f) : 0f;
         public float AttackAnimationDuration => _attackAnimDuration;
         private float AttackWeight => stats != null ? Mathf.Clamp01((stats.EffectiveMass - 1f) / 14f) : 0.35f;
+        private bool IsMegaKnight => stats != null && stats.unitName == "Mega Knight";
         private bool IsFastWalker => stats != null && (stats.unitName == "Hog Rider" || stats.unitName == "Goblin"
             || stats.unitName == "Goblin Gang" || stats.unitName == "Elite Barbarians"
             || stats.unitName == "Skeletons" || stats.unitName == "Spear Goblin");
@@ -546,6 +553,7 @@ namespace ClashRoyale.Units
             float bodyPitch = 0f;
             float bodyYaw = 0f;
             float bodyLunge = 0f;
+            float bodyRise = 0f;
             float bodyDip = -0.025f * strike * (0.4f + weight);
 
             if (_megaArmL != null && _megaArmR != null)
@@ -577,11 +585,14 @@ namespace ClashRoyale.Units
                 }
                 else
                 {
-                    // Spread both maces wide on the windup, then clap them forward.
-                    armX = 12f * wind - 95f * strike;
-                    armZ = 70f * wind;
-                    bodyPitch += -9f * wind + 15f * strike;
-                    bodyLunge += 0.1f * strike;
+                    // Overhead hammer smash: both iron fists rise behind the head on the
+                    // long windup, then drive straight down in front of the body.
+                    armX = -158f * wind - 20f * strike;
+                    armZ = 20f * wind;
+                    bodyPitch += -14f * wind + 23f * strike;
+                    bodyLunge += 0.13f * strike;
+                    bodyRise = 0.07f * wind;
+                    bodyDip -= 0.09f * strike;
                 }
 
                 _megaArmL.localRotation = _megaArmLBaseRot * Quaternion.Euler(armX, 0f, -armZ);
@@ -649,7 +660,7 @@ namespace ClashRoyale.Units
                 bodyLunge += 0.06f * strike;
             }
 
-            model.localPosition = new Vector3(0f, bob - crouch * 0.12f + bodyDip, bodyLunge);
+            model.localPosition = new Vector3(0f, bob - crouch * 0.12f + bodyDip + bodyRise, bodyLunge);
             model.localRotation = Quaternion.Euler(_lean + bodyPitch, counterYaw + bodyYaw, roll);
 
             // Legs: opposed stride, wider and faster on light troops.
@@ -1236,8 +1247,15 @@ namespace ClashRoyale.Units
             {
                 if (stats.splashRadius > 0f)
                 {
-                    SimpleProjectile.ApplySplashDamage(target.transform.position, stats.splashRadius, stats.damage, team, stats.targetType);
-                    SpellEffect.SpawnFlashRing(target.transform.position, stats.splashRadius, stats.cardTint, 0.18f);
+                    if (IsMegaKnight)
+                    {
+                        ScheduleMegaSlam(target, target.transform.position);
+                    }
+                    else
+                    {
+                        SimpleProjectile.ApplySplashDamage(target.transform.position, stats.splashRadius, stats.damage, team, stats.targetType);
+                        SpellEffect.SpawnFlashRing(target.transform.position, stats.splashRadius, stats.cardTint, 0.18f);
+                    }
                 }
                 else
                 {
@@ -1247,8 +1265,15 @@ namespace ClashRoyale.Units
             else if (stats.splashRadius > 0f)
             {
                 Vector3 strikePoint = transform.position + aimDir * Mathf.Min(1.2f, stats.attackRange);
-                SimpleProjectile.ApplySplashDamage(strikePoint, stats.splashRadius, stats.damage, team, stats.targetType);
-                SpellEffect.SpawnFlashRing(strikePoint, stats.splashRadius, stats.cardTint, 0.18f);
+                if (IsMegaKnight)
+                {
+                    ScheduleMegaSlam(null, strikePoint);
+                }
+                else
+                {
+                    SimpleProjectile.ApplySplashDamage(strikePoint, stats.splashRadius, stats.damage, team, stats.targetType);
+                    SpellEffect.SpawnFlashRing(strikePoint, stats.splashRadius, stats.cardTint, 0.18f);
+                }
             }
 
             return true;
@@ -1598,8 +1623,15 @@ namespace ClashRoyale.Units
 
             if (stats.splashRadius > 0f)
             {
-                SimpleProjectile.ApplySplashDamage(targetPoint, stats.splashRadius, stats.damage, team, stats.targetType);
-                SpellEffect.SpawnFlashRing(targetPoint, stats.splashRadius, stats.cardTint, 0.16f);
+                if (IsMegaKnight)
+                {
+                    ScheduleMegaSlam(target, targetPoint);
+                }
+                else
+                {
+                    SimpleProjectile.ApplySplashDamage(targetPoint, stats.splashRadius, stats.damage, team, stats.targetType);
+                    SpellEffect.SpawnFlashRing(targetPoint, stats.splashRadius, stats.cardTint, 0.16f);
+                }
             }
             else
             {
@@ -1808,14 +1840,62 @@ namespace ClashRoyale.Units
         {
             if (stats == null) return 0.42f;
 
+            // Mega Knight: one huge slam spans almost the entire attack cycle. With a 1.7 s
+            // hit speed the windup + smash + settle takes 1.5 s, leaving 0.2 s of rest.
+            if (IsMegaKnight)
+            {
+                return Mathf.Clamp(GetCurrentAttackCooldown() - MegaSlamRest, 0.7f, 2.4f);
+            }
+
             // Longer cooldowns and heavier units get a heavier, slower swing.
             float baseDuration = Mathf.Clamp(stats.hitSpeed * 0.34f, 0.34f, 0.5f);
             return baseDuration + 0.1f * AttackWeight;
         }
 
+        /// <summary>
+        /// Queues the Mega Knight's damage for the impact frame of the slam, so the hit lands
+        /// when the fists hit the ground instead of when the windup starts.
+        /// </summary>
+        private void ScheduleMegaSlam(HealthComponent target, Vector3 point)
+        {
+            _pendingSlamTarget = target;
+            _pendingSlamPoint = point;
+            _pendingSlamQueued = true;
+
+            // Impact happens after the anticipation + strike portions of the slam.
+            float impactFraction = ProceduralAnim.AnticipationPortion + ProceduralAnim.StrikePortion;
+            _pendingSlamTimer = Mathf.Max(0.05f, _attackAnimDuration * impactFraction);
+        }
+
+        private void UpdatePendingSlam()
+        {
+            if (!_pendingSlamQueued || stats == null) return;
+
+            _pendingSlamTimer -= Time.deltaTime;
+            if (_pendingSlamTimer > 0f) return;
+
+            _pendingSlamQueued = false;
+
+            Vector3 point = _pendingSlamPoint;
+            if (_pendingSlamTarget != null && _pendingSlamTarget.IsAlive)
+            {
+                Vector3 targetPos = _pendingSlamTarget.transform.position;
+                float maxDist = stats.attackRange + Mathf.Max(1f, stats.splashRadius) + 1.5f;
+                if (FlatDistance(transform.position, targetPos) <= maxDist) point = targetPos;
+            }
+
+            float radius = stats.splashRadius > 0f ? stats.splashRadius : 1.2f;
+            SimpleProjectile.ApplySplashDamage(point, radius, stats.damage, team, stats.targetType);
+            SpellEffect.SpawnFlashRing(point, radius, stats.cardTint, 0.22f);
+
+            _pendingSlamTarget = null;
+        }
+
         private void UpdateAttackAnimation()
         {
             if (visualRoot == null) return;
+
+            UpdatePendingSlam();
 
             // Buildings are stationary: no forward lunge, the turret does the aiming instead.
             if (stats != null && stats.category == CardCategory.Building) return;

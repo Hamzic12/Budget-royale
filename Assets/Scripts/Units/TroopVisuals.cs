@@ -293,18 +293,11 @@ namespace ClashRoyale.Units
             Box("ChestPlate", root, new Vector3(0f, 1.08f, 0.04f), new Vector3(0.6f, 0.42f, 0.48f), SteelDark);
             Box("ChestTrim", root, new Vector3(0f, 1.2f, 0.26f), new Vector3(0.4f, 0.06f, 0.04f), team);
             Box("Belt", root, new Vector3(0f, 0.7f, 0f), new Vector3(0.72f, 0.1f, 0.48f), SteelDark);
-            Ball("PauldronL", root, new Vector3(-0.44f, 1.3f, 0f), Vector3.one * 0.4f, SteelDark);
-            Ball("PauldronR", root, new Vector3(0.44f, 1.3f, 0f), Vector3.one * 0.4f, SteelDark);
-            // Both arms+maces grouped at the shoulders so they can slam together (and raise on jump).
-            Transform megaArmL = Empty("ArmGroupL", root, new Vector3(-0.44f, 1.30f, 0f));
-            Pill("ArmL", megaArmL, new Vector3(0.04f, -0.26f, 0f), 0.16f, 0.56f, Iron, Quaternion.Euler(0f, 0f, 8f));
-            Ball("HandL", megaArmL, new Vector3(0.02f, -0.54f, 0.02f), Vector3.one * 0.16f, SteelDark);
-            Mace(megaArmL, new Vector3(-0.12f, -0.60f, 0.06f));
-
-            Transform megaArmR = Empty("ArmGroupR", root, new Vector3(0.44f, 1.30f, 0f));
-            Pill("ArmR", megaArmR, new Vector3(-0.04f, -0.26f, 0f), 0.16f, 0.56f, Iron, Quaternion.Euler(0f, 0f, -8f));
-            Ball("HandR", megaArmR, new Vector3(-0.02f, -0.54f, 0.02f), Vector3.one * 0.16f, SteelDark);
-            Mace(megaArmR, new Vector3(0.12f, -0.60f, 0.06f));
+            Ball("PauldronL", root, new Vector3(-0.5f, 1.32f, 0f), Vector3.one * 0.46f, SteelDark);
+            Ball("PauldronR", root, new Vector3(0.5f, 1.32f, 0f), Vector3.one * 0.46f, SteelDark);
+            // Shoulder-pivoted arm groups so the iron fists can rise overhead and slam down.
+            MegaFistArm(root, -1, team);
+            MegaFistArm(root, 1, team);
 
             Ball("Head", root, new Vector3(0f, 1.66f, 0f), new Vector3(0.5f, 0.44f, 0.48f), SteelDark);
             Box("Visor", root, new Vector3(0f, 1.62f, 0.23f), new Vector3(0.38f, 0.11f, 0.06f), Iron);
@@ -316,14 +309,29 @@ namespace ClashRoyale.Units
             Box("FeatherTip", root, new Vector3(0f, 2.2f, -0.1f), new Vector3(0.05f, 0.12f, 0.09f), Gold, Quaternion.Euler(22f, 0f, 0f));
         }
 
-        private static void Mace(Transform root, Vector3 handPos)
+        /// <summary>
+        /// Mega Knight's arm: heavy plated upper arm and forearm, ending in a huge riveted
+        /// iron ball fist (boxing-glove shaped, but solid steel). Built inside an
+        /// ArmGroupL / ArmGroupR pivot at the shoulder.
+        /// </summary>
+        private static void MegaFistArm(Transform root, int side, Color team)
         {
-            Tube("MaceHandle", root, handPos + new Vector3(0f, -0.16f, 0f), 0.06f, 0.26f, WoodDark);
-            Ball("MaceHead", root, handPos, Vector3.one * 0.32f, Iron);
-            Box("MaceSpikeU", root, handPos + new Vector3(0f, 0.17f, 0f), new Vector3(0.07f, 0.11f, 0.07f), SteelDark);
-            Box("MaceSpikeD", root, handPos + new Vector3(0f, -0.17f, 0f), new Vector3(0.07f, 0.11f, 0.07f), SteelDark);
-            Box("MaceSpikeL", root, handPos + new Vector3(-0.17f, 0f, 0f), new Vector3(0.11f, 0.07f, 0.07f), SteelDark);
-            Box("MaceSpikeR", root, handPos + new Vector3(0.17f, 0f, 0f), new Vector3(0.11f, 0.07f, 0.07f), SteelDark);
+            string tag = side < 0 ? "L" : "R";
+            Transform arm = Empty("ArmGroup" + tag, root, new Vector3(0.5f * side, 1.32f, 0f));
+
+            Pill("UpperArm" + tag, arm, new Vector3(-0.02f * side, -0.13f, 0f), 0.30f, 0.30f, Iron,
+                Quaternion.Euler(0f, 0f, 9f * side));
+            Ball("Elbow" + tag, arm, new Vector3(-0.05f * side, -0.31f, 0.01f), Vector3.one * 0.34f, SteelDark);
+            Pill("Forearm" + tag, arm, new Vector3(-0.06f * side, -0.48f, 0.02f), 0.36f, 0.30f, Iron,
+                Quaternion.Euler(0f, 0f, -5f * side));
+
+            // Team-coloured wrist wrap, then the fist itself.
+            Tube("Wrist" + tag, arm, new Vector3(-0.07f * side, -0.61f, 0.03f), 0.36f, 0.07f, team);
+            Ball("Fist" + tag, arm, new Vector3(-0.07f * side, -0.76f, 0.05f), Vector3.one * 0.48f, SteelDark);
+            Box("Knuckle" + tag, arm, new Vector3(-0.07f * side, -0.72f, 0.27f), new Vector3(0.30f, 0.26f, 0.06f), Steel);
+            Box("KnuckleLow" + tag, arm, new Vector3(-0.07f * side, -0.88f, 0.24f), new Vector3(0.26f, 0.10f, 0.05f), Steel);
+            Box("RivetIn" + tag, arm, new Vector3(0.13f * side, -0.78f, 0.10f), Vector3.one * 0.07f, Steel);
+            Box("RivetOut" + tag, arm, new Vector3(-0.27f * side, -0.78f, 0.10f), Vector3.one * 0.07f, Steel);
         }
 
         // ---------------------------------------------------------------- Ice & air

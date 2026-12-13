@@ -36,6 +36,12 @@ namespace ClashRoyale.Player
         private float _strafeTilt;
         private float _strafeTiltVelocity;
         private bool _viewModelImpactFired;
+        private Vector3 _viewModelBasePos = ViewModelBasePos;
+        private float _viewModelBasePitch = -18f;
+        private float _viewModelBaseYaw = 8f;
+        private bool _viewModelTwoFists;
+        private Transform _vmArmL;
+        private Transform _vmArmR;
         private static readonly Dictionary<Color, Material> ViewModelMatCache = new Dictionary<Color, Material>();
 
         public UnitController SelectedUnit { get; private set; }
@@ -263,14 +269,23 @@ namespace ClashRoyale.Player
             DestroyViewModel();
             if (unit == null || mainCamera == null || !unit.IsMeleeUnit) return;
 
+            // The Mega Knight fights with both fists, so his viewmodel sits centred in front of
+            // the camera with one iron fist on each side instead of the usual right-hand weapon.
+            _viewModelTwoFists = unit.Stats != null && unit.Stats.unitName == "Mega Knight";
+            _viewModelBasePos = _viewModelTwoFists ? TwoFistBasePos : ViewModelBasePos;
+            _viewModelBasePitch = _viewModelTwoFists ? -10f : -18f;
+            _viewModelBaseYaw = _viewModelTwoFists ? 0f : 8f;
+
             GameObject root = new GameObject("FPViewModel");
             root.transform.SetParent(mainCamera.transform, false);
-            root.transform.localPosition = ViewModelBasePos;
-            root.transform.localScale = Vector3.one * 0.6f;
-            root.transform.localRotation = Quaternion.Euler(-18f, 8f, 0f);
+            root.transform.localPosition = _viewModelBasePos;
+            root.transform.localScale = Vector3.one * (_viewModelTwoFists ? 0.75f : 0.6f);
+            root.transform.localRotation = Quaternion.Euler(_viewModelBasePitch, _viewModelBaseYaw, 0f);
 
             BuildViewModelWeapon(unit.Stats.unitName, root.transform);
             _viewModelRoot = root;
+            _vmArmL = _viewModelTwoFists ? root.transform.Find("VmArmL") : null;
+            _vmArmR = _viewModelTwoFists ? root.transform.Find("VmArmR") : null;
             _viewModelSwingTimer = 0f;
             _viewModelSwingDuration = Mathf.Max(0.2f, unit.AttackAnimationDuration);
             _viewModelPhase = 0f;
@@ -282,6 +297,8 @@ namespace ClashRoyale.Player
         }
 
         private static readonly Vector3 ViewModelBasePos = new Vector3(0.55f, -0.52f, 0.95f);
+        // Mega Knight's two-fist viewmodel is centred in front of the camera.
+        private static readonly Vector3 TwoFistBasePos = new Vector3(0f, -0.46f, 0.85f);
 
         private void DestroyViewModel()
         {
@@ -291,6 +308,12 @@ namespace ClashRoyale.Player
                 Destroy(_viewModelRoot);
                 _viewModelRoot = null;
             }
+            _viewModelTwoFists = false;
+            _vmArmL = null;
+            _vmArmR = null;
+            _viewModelBasePos = ViewModelBasePos;
+            _viewModelBasePitch = -18f;
+            _viewModelBaseYaw = 8f;
             _viewModelSwingTimer = 0f;
             _viewModelImpactFired = false;
             _viewModelSway = Vector2.zero;
@@ -348,7 +371,15 @@ namespace ClashRoyale.Player
                     _viewModelImpactFired = true;
                     if (cameraController != null)
                     {
-                        cameraController.PunchFirstPerson(2.0f, -1.0f, 1.5f);
+                        bool isMega = PossessedUnit.Stats != null && PossessedUnit.Stats.unitName == "Mega Knight";
+                        if (isMega)
+                        {
+                            cameraController.PunchFirstPerson(3.4f, -2.0f, 2.4f);
+                        }
+                        else
+                        {
+                            cameraController.PunchFirstPerson(2.0f, -1.0f, 1.5f);
+                        }
                     }
                 }
             }
@@ -357,22 +388,44 @@ namespace ClashRoyale.Player
                 _viewModelImpactFired = false;
             }
 
-            // Mega Knight jump attack: both maces raise overhead mid-air.
+            // Mega Knight jump attack: both iron fists raise overhead mid-air.
             float jumpRaise = 0f;
             if (PossessedUnit.Stats != null && PossessedUnit.Stats.unitName == "Mega Knight" && PossessedUnit.IsJumping)
             {
                 jumpRaise = Mathf.Sin(PossessedUnit.JumpProgress * Mathf.PI);
             }
 
-            _viewModelRoot.transform.localPosition = new Vector3(
-                ViewModelBasePos.x + figure8X + _viewModelSway.x + 0.09f * wind - 0.13f * strike,
-                ViewModelBasePos.y + figure8Y + breathe + _viewModelSway.y + 0.05f * wind - 0.16f * strike + jumpRaise * 0.12f,
-                ViewModelBasePos.z - 0.1f * wind + 0.26f * strike);
+            if (_viewModelTwoFists)
+            {
+                // Overhead double-fist slam: the whole rig rises and pulls back on the long
+                // windup, then drives down and forward at the impact frame.
+                _viewModelRoot.transform.localPosition = new Vector3(
+                    _viewModelBasePos.x + figure8X + _viewModelSway.x,
+                    _viewModelBasePos.y + figure8Y + breathe + _viewModelSway.y + 0.24f * wind - 0.28f * strike + jumpRaise * 0.2f,
+                    _viewModelBasePos.z - 0.14f * wind + 0.32f * strike);
 
-            _viewModelRoot.transform.localRotation = Quaternion.Euler(
-                -18f - 32f * wind + 92f * strike - jumpRaise * 120f,
-                8f + 12f * wind - 16f * strike,
-                figure8Roll - _strafeTilt + 14f * wind - 22f * strike);
+                _viewModelRoot.transform.localRotation = Quaternion.Euler(
+                    _viewModelBasePitch - 58f * wind + 108f * strike - jumpRaise * 120f,
+                    _viewModelBaseYaw,
+                    figure8Roll - _strafeTilt + 5f * wind - 7f * strike);
+
+                // Fists spread wide while raised, then converge together on the slam.
+                float spread = 0.09f * wind - 0.13f * strike;
+                if (_vmArmL != null) _vmArmL.localPosition = new Vector3(-0.30f - spread, 0.05f * wind - 0.03f * strike, 0f);
+                if (_vmArmR != null) _vmArmR.localPosition = new Vector3(0.30f + spread, 0.05f * wind - 0.03f * strike, 0f);
+            }
+            else
+            {
+                _viewModelRoot.transform.localPosition = new Vector3(
+                    _viewModelBasePos.x + figure8X + _viewModelSway.x + 0.09f * wind - 0.13f * strike,
+                    _viewModelBasePos.y + figure8Y + breathe + _viewModelSway.y + 0.05f * wind - 0.16f * strike + jumpRaise * 0.12f,
+                    _viewModelBasePos.z - 0.1f * wind + 0.26f * strike);
+
+                _viewModelRoot.transform.localRotation = Quaternion.Euler(
+                    _viewModelBasePitch - 32f * wind + 92f * strike - jumpRaise * 120f,
+                    _viewModelBaseYaw + 12f * wind - 16f * strike,
+                    figure8Roll - _strafeTilt + 14f * wind - 22f * strike);
+            }
         }
 
         private static void BuildViewModelWeapon(string unitName, Transform root)
@@ -395,12 +448,11 @@ namespace ClashRoyale.Player
                     VmPart(PrimitiveType.Cube, "VmBlade", root, new Vector3(0f, 0.55f, 0f), new Vector3(0.13f, 0.85f, 0.05f), steel);
                     break;
                 case "Mega Knight":
-                    VmPart(PrimitiveType.Cylinder, "VmGripL", root, new Vector3(-0.17f, 0f, 0f), new Vector3(0.06f, 0.16f, 0.06f), wood);
-                    VmPart(PrimitiveType.Cylinder, "VmGripR", root, new Vector3(0.17f, 0f, 0f), new Vector3(0.06f, 0.16f, 0.06f), wood);
-                    VmPart(PrimitiveType.Sphere, "VmMaceHeadL", root, new Vector3(-0.17f, 0.26f, 0f), Vector3.one * 0.26f, iron);
-                    VmPart(PrimitiveType.Sphere, "VmMaceHeadR", root, new Vector3(0.17f, 0.26f, 0f), Vector3.one * 0.26f, iron);
-                    VmPart(PrimitiveType.Cube, "VmSpikeL", root, new Vector3(-0.17f, 0.44f, 0f), new Vector3(0.06f, 0.14f, 0.06f), steel);
-                    VmPart(PrimitiveType.Cube, "VmSpikeR", root, new Vector3(0.17f, 0.44f, 0f), new Vector3(0.06f, 0.14f, 0.06f), steel);
+                    // Two thick plated forearms ending in huge riveted iron-ball fists.
+                    // Each arm gets its own group so the fists can spread on the windup
+                    // and converge on the slam.
+                    BuildViewModelMegaArm(root, -1);
+                    BuildViewModelMegaArm(root, 1);
                     break;
                 case "Goblin":
                 case "Goblin Gang":
@@ -425,6 +477,42 @@ namespace ClashRoyale.Player
                     VmPart(PrimitiveType.Cube, "VmBlade", root, new Vector3(0f, 0.42f, 0f), new Vector3(0.08f, 0.58f, 0.035f), steel);
                     break;
             }
+        }
+
+        /// <summary>
+        /// One Mega Knight arm in first person: a thick plated forearm angling up from the
+        /// bottom corner of the screen, ending in a huge riveted iron-ball fist. Built
+        /// inside its own VmArmL / VmArmR group at the fist position.
+        /// </summary>
+        private static void BuildViewModelMegaArm(Transform root, int side)
+        {
+            Color steel = new Color(0.62f, 0.66f, 0.74f);
+            Color steelDark = new Color(0.33f, 0.37f, 0.45f);
+            Color iron = new Color(0.25f, 0.26f, 0.30f);
+            string tag = side < 0 ? "L" : "R";
+
+            GameObject group = new GameObject("VmArm" + tag);
+            group.transform.SetParent(root, false);
+            group.transform.localPosition = new Vector3(0.30f * side, 0f, 0f);
+            Transform arm = group.transform;
+
+            // Thick forearm dropping diagonally out of the bottom corner.
+            VmPart(PrimitiveType.Cylinder, "VmForearm" + tag, arm, new Vector3(0.16f * side, -0.42f, -0.06f),
+                new Vector3(0.30f, 0.42f, 0.30f), iron, Quaternion.Euler(0f, 0f, -24f * side));
+            VmPart(PrimitiveType.Sphere, "VmElbow" + tag, arm, new Vector3(0.2f * side, -0.55f, -0.06f),
+                Vector3.one * 0.28f, steelDark);
+            // Steel wrist band, then the fist: a big iron ball with a knuckle plate.
+            VmPart(PrimitiveType.Cylinder, "VmWrist" + tag, arm, new Vector3(0.03f * side, -0.18f, 0f),
+                new Vector3(0.30f, 0.07f, 0.30f), steelDark);
+            VmPart(PrimitiveType.Sphere, "VmFist" + tag, arm, Vector3.zero, Vector3.one * 0.42f, steelDark);
+            VmPart(PrimitiveType.Cube, "VmKnuckle" + tag, arm, new Vector3(0f, 0.04f, 0.19f),
+                new Vector3(0.26f, 0.22f, 0.06f), steel, Quaternion.Euler(-12f, 0f, 0f));
+            VmPart(PrimitiveType.Cube, "VmKnuckleLow" + tag, arm, new Vector3(0f, -0.1f, 0.17f),
+                new Vector3(0.22f, 0.08f, 0.05f), steel);
+            VmPart(PrimitiveType.Cube, "VmRivetIn" + tag, arm, new Vector3(-0.17f * side, -0.02f, 0.12f),
+                Vector3.one * 0.06f, steel);
+            VmPart(PrimitiveType.Cube, "VmRivetOut" + tag, arm, new Vector3(0.17f * side, -0.02f, 0.12f),
+                Vector3.one * 0.06f, steel);
         }
 
         private static GameObject VmPart(
