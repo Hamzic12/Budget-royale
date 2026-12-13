@@ -390,7 +390,8 @@ namespace ClashRoyale.Combat
                 float dz = u.transform.position.z - transform.position.z;
                 if (dx * dx + dz * dz <= rSq)
                 {
-                    u.ApplyRage(0.2f, _stats.rageSpeedMultiplier);
+                    // Short refresh window: the boost ends almost immediately after leaving the zone.
+                    u.ApplyRage(0.08f, _stats.rageSpeedMultiplier, _stats.cardTint);
                 }
             }
         }

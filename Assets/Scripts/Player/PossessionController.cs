@@ -333,7 +333,7 @@ namespace ClashRoyale.Player
 
             // The Mega Knight fights with both fists, so his viewmodel sits centred in front of
             // the camera with one iron fist on each side instead of the usual right-hand weapon.
-            _viewModelTwoFists = unitName == "Mega Knight";
+            _viewModelTwoFists = unitName == "Mega Knight" || unitName == "Ice Golem";
             if (_viewModelTwoFists)
             {
                 _viewModelBasePos = TwoFistBasePos;
@@ -461,9 +461,9 @@ namespace ClashRoyale.Player
                     _viewModelImpactFired = true;
                     if (cameraController != null)
                     {
-                        bool isMega = PossessedUnit.Stats != null && PossessedUnit.Stats.unitName == "Mega Knight";
+                        bool heavySlam = PossessedUnit.Stats != null && (PossessedUnit.Stats.unitName == "Mega Knight" || PossessedUnit.Stats.unitName == "Ice Golem");
                         bool isRangedShot = _viewModelUnitName == "Princess" || _viewModelUnitName == "Wizard" || _viewModelUnitName == "Witch" || _viewModelUnitName == "Musketeer";
-                        if (isMega)
+                        if (heavySlam)
                         {
                             cameraController.PunchFirstPerson(3.4f, -2.0f, 2.4f);
                         }
@@ -667,8 +667,10 @@ namespace ClashRoyale.Player
                     VmPart(PrimitiveType.Sphere, "VmTip", root, new Vector3(0f, 0.62f, 0f), new Vector3(0.09f, 0.22f, 0.09f), steel);
                     break;
                 case "Ice Golem":
-                    VmPart(PrimitiveType.Sphere, "VmFist", root, new Vector3(0f, 0.10f, 0f), Vector3.one * 0.34f, new Color(0.85f, 0.94f, 1f));
-                    VmPart(PrimitiveType.Cylinder, "VmWrist", root, new Vector3(0f, -0.10f, 0f), new Vector3(0.16f, 0.12f, 0.16f), new Color(0.55f, 0.78f, 0.95f));
+                    // Both ice gauntlets from the third-person model, one on each side -
+                    // they rise and slam together with the same two-arm rig as the Mega Knight.
+                    BuildViewModelIceGauntletArm(root, -1);
+                    BuildViewModelIceGauntletArm(root, 1);
                     break;
                 case "Balloon":
                     VmPart(PrimitiveType.Sphere, "VmBomb", root, new Vector3(0f, 0.08f, 0f), Vector3.one * 0.30f, new Color(0.10f, 0.10f, 0.12f));
@@ -709,6 +711,32 @@ namespace ClashRoyale.Player
                 Vector3.one * 0.07f, steel);
             VmPart(PrimitiveType.Cube, "VmRivetOut" + tag, arm, new Vector3(0.21f * side, -0.02f, 0.14f),
                 Vector3.one * 0.07f, steel);
+        }
+
+        /// <summary>
+        /// One Ice Golem gauntlet in first person: a big boxy ice gauntlet with knuckle
+        /// plates and an icy wrist band, mirroring the third-person model. Built inside
+        /// its own VmArmL / VmArmR group so both gauntlets spread/converge with the
+        /// two-fist slam rig.
+        /// </summary>
+        private static void BuildViewModelIceGauntletArm(Transform root, int side)
+        {
+            Color ice = new Color(0.78f, 0.92f, 1f);
+            Color iceDeep = new Color(0.48f, 0.76f, 0.94f);
+            string tag = side < 0 ? "L" : "R";
+
+            GameObject group = new GameObject("VmArm" + tag);
+            group.transform.SetParent(root, false);
+            group.transform.localPosition = new Vector3(0.30f * side, 0f, 0f);
+            Transform arm = group.transform;
+
+            VmPart(PrimitiveType.Cylinder, "VmWrist" + tag, arm, new Vector3(0f, -0.22f, -0.02f),
+                new Vector3(0.30f, 0.10f, 0.30f), iceDeep);
+            VmPart(PrimitiveType.Cube, "VmGauntlet" + tag, arm, Vector3.zero, new Vector3(0.40f, 0.38f, 0.42f), ice);
+            VmPart(PrimitiveType.Cube, "VmKnuckle" + tag, arm, new Vector3(0f, 0.04f, 0.22f),
+                new Vector3(0.32f, 0.26f, 0.06f), iceDeep, Quaternion.Euler(-12f, 0f, 0f));
+            VmPart(PrimitiveType.Cube, "VmKnuckleLow" + tag, arm, new Vector3(0f, -0.12f, 0.20f),
+                new Vector3(0.27f, 0.10f, 0.05f), iceDeep);
         }
 
         private static GameObject VmPart(

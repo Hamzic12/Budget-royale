@@ -354,14 +354,21 @@ namespace ClashRoyale.Units
             Ball("EyeL", root, new Vector3(-0.1f, 1.36f, 0.2f), Vector3.one * 0.075f, team, null, false);
             Ball("EyeR", root, new Vector3(0.1f, 1.36f, 0.2f), Vector3.one * 0.075f, team, null, false);
             Ball("CoalNose", root, new Vector3(0f, 1.25f, 0.22f), Vector3.one * 0.08f, Black);
-            // Arms are shoulder-pivoted groups so the square fists can rise and smash.
+            // Thick straight arms ending in big boxy ice gauntlets (not balls), shoulder-pivoted
+            // so both arms can rise overhead and slam down Mega-Knight style.
             Transform iceArmL = Empty("ArmL", root, new Vector3(-0.42f, 1.08f, 0f));
-            Ball("ArmLMesh", iceArmL, new Vector3(-0.02f, -0.14f, 0f), new Vector3(0.26f, 0.55f, 0.26f), Snow);
-            Box("FistL", iceArmL, new Vector3(-0.04f, -0.46f, 0.05f), Vector3.one * 0.3f, new Color(0.78f, 0.92f, 1f));
+            Pill("ArmLMesh", iceArmL, new Vector3(-0.03f, -0.24f, 0.01f), 0.30f, 0.52f, Ice);
+            Tube("WristL", iceArmL, new Vector3(-0.04f, -0.50f, 0.02f), 0.40f, 0.08f, IceDeep);
+            Box("GauntletL", iceArmL, new Vector3(-0.04f, -0.68f, 0.04f), new Vector3(0.42f, 0.40f, 0.44f), Ice);
+            Box("KnuckleL", iceArmL, new Vector3(-0.04f, -0.64f, 0.27f), new Vector3(0.34f, 0.26f, 0.06f), IceDeep);
+            Box("KnuckleLowL", iceArmL, new Vector3(-0.04f, -0.80f, 0.24f), new Vector3(0.28f, 0.10f, 0.05f), IceDeep);
 
             Transform iceArmR = Empty("ArmR", root, new Vector3(0.42f, 1.08f, 0f));
-            Ball("ArmRMesh", iceArmR, new Vector3(0.02f, -0.14f, 0f), new Vector3(0.26f, 0.55f, 0.26f), Snow);
-            Box("FistR", iceArmR, new Vector3(0.04f, -0.46f, 0.05f), Vector3.one * 0.3f, new Color(0.78f, 0.92f, 1f));
+            Pill("ArmRMesh", iceArmR, new Vector3(0.03f, -0.24f, 0.01f), 0.30f, 0.52f, Ice);
+            Tube("WristR", iceArmR, new Vector3(0.04f, -0.50f, 0.02f), 0.40f, 0.08f, IceDeep);
+            Box("GauntletR", iceArmR, new Vector3(0.04f, -0.68f, 0.04f), new Vector3(0.42f, 0.40f, 0.44f), Ice);
+            Box("KnuckleR", iceArmR, new Vector3(0.04f, -0.64f, 0.27f), new Vector3(0.34f, 0.26f, 0.06f), IceDeep);
+            Box("KnuckleLowR", iceArmR, new Vector3(0.04f, -0.80f, 0.24f), new Vector3(0.28f, 0.10f, 0.05f), IceDeep);
 
             // Ice crystals and coal spine.
             Box("CrystalL", root, new Vector3(-0.18f, 1.58f, 0f), new Vector3(0.08f, 0.28f, 0.08f), IceDeep, Quaternion.Euler(0f, 0f, 18f));

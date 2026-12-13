@@ -23,7 +23,8 @@ namespace ClashRoyale.Units
         // Mega Knight covers the jump distance at this speed (tiles per second).
         private const float MegaKnightJumpSpeed = 4f;
         // A Mega Knight slam fills almost the whole attack cycle; this is the beat of rest left over.
-        private const float MegaSlamRest = 0.2f;
+        // Melee attack animations span the whole cooldown minus this rest beat at the end.
+        private const float AttackRestSeconds = 0.2f;
 
         [Header("Configuration")]
         [SerializeField] private UnitStats stats;
@@ -53,6 +54,9 @@ namespace ClashRoyale.Units
         private HealthComponent _pendingSlamTarget;
         private float _pendingSlamTimer;
         private bool _pendingSlamQueued;
+        private HealthComponent _pendingHitTarget;
+        private float _pendingHitTimer;
+        private bool _pendingHitQueued;
         private float _periodicSpawnTimer;
         private Vector3 _manualMoveInput;
         private MaterialPropertyBlock _propBlock;
@@ -80,6 +84,13 @@ namespace ClashRoyale.Units
         private float _slowAmount;
         private float _rageTimer;
         private float _rageMultiplier = 1f;
+        private Color _rageTint = new Color(0.75f, 0.2f, 0.88f);
+        // Rage coating: per-renderer original colours + property blocks, applied only
+        // while the rage timer runs and cleared the moment it expires.
+        private readonly List<Renderer> _coatRenderers = new List<Renderer>();
+        private readonly List<Color> _coatOriginalColors = new List<Color>();
+        private MaterialPropertyBlock _ragePropBlock;
+        private bool _rageCoated;
 
         // Jump state (Hog Rider river jump / Mega Knight jump)
         private bool _isJumping;
@@ -269,6 +280,7 @@ namespace ClashRoyale.Units
             SetupTroopVisual();
             MarkFootprintOccupiedIfBuilding();
             ApplyTeamVisuals();
+            RefreshCoatingRenderers();
 
             if (triggerSpawnEffects && stats != null && stats.spawnOrJumpDamage > 0f)
             {
@@ -614,10 +626,14 @@ namespace ClashRoyale.Units
             }
             else if (stats.unitName == "Ice Golem" && _armL != null && _armR != null)
             {
-                // Ponderous two-fist overhead crush.
-                float armX = -135f * wind - 32f * strike;
-                _armL.localRotation = _armLBaseRot * Quaternion.Euler(armX, 0f, 12f * wind);
-                _armR.localRotation = _armRBaseRot * Quaternion.Euler(armX, 0f, -12f * wind);
+                // Mega-Knight style overhead crush: both gauntlets rise high behind the head
+                // on a long windup, then drive down in front (damage lands on the impact frame).
+                float armX = -158f * wind - 36f * strike;
+                float armZ = 12f * wind;
+                _armL.localRotation = _armLBaseRot * Quaternion.Euler(armX, 0f, armZ);
+                _armR.localRotation = _armRBaseRot * Quaternion.Euler(armX, 0f, -armZ);
+                bodyRise = 0.06f * wind;
+                bodyDip -= 0.07f * strike;
             }
             else if (_weaponGroup != null)
             {
@@ -824,8 +840,69 @@ namespace ClashRoyale.Units
 
         public void ApplyRage(float duration, float multiplier)
         {
+            ApplyRage(duration, multiplier, _rageTint);
+        }
+
+        public void ApplyRage(float duration, float multiplier, Color tint)
+        {
             _rageTimer = Mathf.Max(_rageTimer, duration);
-            _rageMultiplier = Mathf.Max(_rageMultiplier, multiplier);
+            _rageMultiplier = multiplier;
+            _rageTint = tint;
+        }
+
+        public bool IsRaged => _rageTimer > 0f;
+
+        /// <summary>Collects every visual renderer under visualRoot for rage coating.</summary>
+        private void RefreshCoatingRenderers()
+        {
+            _coatRenderers.Clear();
+            _coatOriginalColors.Clear();
+            if (visualRoot == null) return;
+
+            foreach (Renderer r in visualRoot.GetComponentsInChildren<Renderer>(true))
+            {
+                if (r == null || r.sharedMaterial == null) continue;
+                _coatRenderers.Add(r);
+                _coatOriginalColors.Add(r.sharedMaterial.color);
+            }
+            _rageCoated = false;
+        }
+
+        /// <summary>
+        /// While raged, every model part is coated in the rage spell's colour (pulsing
+        /// slightly); the moment the effect ends the coating is removed completely.
+        /// </summary>
+        private void UpdateRageCoating()
+        {
+            bool raged = _rageTimer > 0f && IsAlive;
+            if (!raged)
+            {
+                if (_rageCoated)
+                {
+                    foreach (Renderer r in _coatRenderers)
+                    {
+                        if (r != null) r.SetPropertyBlock(null);
+                    }
+                    _rageCoated = false;
+                }
+                return;
+            }
+
+            if (_ragePropBlock == null) _ragePropBlock = new MaterialPropertyBlock();
+            float pulse = 0.5f + 0.5f * Mathf.Sin(Time.time * 10f);
+            for (int i = 0; i < _coatRenderers.Count; i++)
+            {
+                Renderer r = _coatRenderers[i];
+                if (r == null) continue;
+                r.GetPropertyBlock(_ragePropBlock);
+                Color coated = Color.Lerp(_coatOriginalColors[i], _rageTint, 0.45f + 0.2f * pulse);
+                coated.r = Mathf.Clamp01(coated.r * 1.25f);
+                coated.g = Mathf.Clamp01(coated.g * 1.25f);
+                coated.b = Mathf.Clamp01(coated.b * 1.25f);
+                _ragePropBlock.SetColor("_Color", coated);
+                r.SetPropertyBlock(_ragePropBlock);
+            }
+            _rageCoated = true;
         }
 
         public void ApplyKnockback(Vector3 offset)
@@ -968,7 +1045,12 @@ namespace ClashRoyale.Units
         {
             if (_freezeTimer > 0f) _freezeTimer = Mathf.Max(0f, _freezeTimer - Time.deltaTime);
             if (_slowTimer > 0f) _slowTimer = Mathf.Max(0f, _slowTimer - Time.deltaTime);
-            if (_rageTimer > 0f) _rageTimer = Mathf.Max(0f, _rageTimer - Time.deltaTime);
+            if (_rageTimer > 0f)
+            {
+                _rageTimer = Mathf.Max(0f, _rageTimer - Time.deltaTime);
+                if (_rageTimer <= 0f) _rageMultiplier = 1f;
+            }
+            UpdateRageCoating();
 
             if (_agent != null && _agent.enabled)
             {
@@ -1311,7 +1393,8 @@ namespace ClashRoyale.Units
                 }
                 else
                 {
-                    target.TakeDamage(stats.damage);
+                    if (IsMeleeUnit) ScheduleDelayedHit(target);
+                    else target.TakeDamage(stats.damage);
                 }
             }
             else if (stats.splashRadius > 0f)
@@ -1737,7 +1820,8 @@ namespace ClashRoyale.Units
             }
             else
             {
-                target.TakeDamage(stats.damage);
+                if (IsMeleeUnit) ScheduleDelayedHit(target);
+                else target.TakeDamage(stats.damage);
             }
         }
 
@@ -1983,15 +2067,19 @@ namespace ClashRoyale.Units
         {
             if (stats == null) return 0.42f;
 
-            // Mega Knight: one huge slam spans almost the entire attack cycle. With a 1.7 s
-            // hit speed the windup + smash + settle takes 1.5 s, leaving 0.2 s of rest.
-            if (IsMegaKnight)
+            // All melee troops: the swing animation spans almost the entire attack cycle,
+            // leaving a fixed 0.2 s rest before the next attack can start (e.g. Knight
+            // 1.2 s hit speed -> 1.0 s swing + 0.2 s rest; Mega Knight 1.7 -> 1.5 + 0.2).
+            // Damage lands on the impact frame of that swing (see ScheduleDelayedHit).
+            if (IsMeleeUnit)
             {
-                return Mathf.Clamp(GetCurrentAttackCooldown() - MegaSlamRest, 0.7f, 2.4f);
+                return Mathf.Clamp(GetCurrentAttackCooldown() - AttackRestSeconds, 0.35f, 2.4f);
             }
 
-            // Longer cooldowns and heavier units get a heavier, slower swing.
-            float baseDuration = Mathf.Clamp(stats.hitSpeed * 0.34f, 0.34f, 0.5f);
+            // Longer cooldowns and heavier units get a heavier, slower swing. Rage (and
+            // slow) scale the effective hit speed so the animation speeds up with the attacks.
+            float effectiveHitSpeed = stats.hitSpeed / Mathf.Max(0.25f, GetSpeedMultiplier());
+            float baseDuration = Mathf.Clamp(effectiveHitSpeed * 0.34f, 0.34f, 0.5f);
             return baseDuration + 0.1f * AttackWeight;
         }
 
@@ -2034,11 +2122,54 @@ namespace ClashRoyale.Units
             _pendingSlamTarget = null;
         }
 
+        /// <summary>
+        /// Melee damage lands on the impact frame of the swing animation (halfway through
+        /// the cooldown-spanning swing), not the moment the windup starts.
+        /// </summary>
+        private void ScheduleDelayedHit(HealthComponent target)
+        {
+            _pendingHitTarget = target;
+            _pendingHitQueued = true;
+            float impactFraction = ProceduralAnim.AnticipationPortion + ProceduralAnim.StrikePortion;
+            _pendingHitTimer = Mathf.Max(0.05f, _attackAnimDuration * impactFraction);
+        }
+
+        private void UpdatePendingHit()
+        {
+            if (!_pendingHitQueued || stats == null) return;
+
+            _pendingHitTimer -= Time.deltaTime;
+            if (_pendingHitTimer > 0f) return;
+
+            _pendingHitQueued = false;
+            HealthComponent target = _pendingHitTarget;
+            _pendingHitTarget = null;
+            if (target == null || !target.IsAlive) return;
+
+            bool inRange = false;
+            for (int i = 0; i < TowerController.ActiveTowers.Count; i++)
+            {
+                TowerController tw = TowerController.ActiveTowers[i];
+                if (tw != null && tw.Health == target)
+                {
+                    inRange = FlatDistance(transform.position, tw.GetClosestPoint(transform.position)) <= stats.attackRange + 0.6f;
+                    break;
+                }
+            }
+            if (!inRange)
+            {
+                inRange = FlatDistance(transform.position, target.transform.position) <= stats.attackRange + 0.75f;
+            }
+
+            if (inRange) target.TakeDamage(stats.damage);
+        }
+
         private void UpdateAttackAnimation()
         {
             if (visualRoot == null) return;
 
             UpdatePendingSlam();
+            UpdatePendingHit();
 
             // Buildings are stationary: no forward lunge, the turret does the aiming instead.
             if (stats != null && stats.category == CardCategory.Building) return;

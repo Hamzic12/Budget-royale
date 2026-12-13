@@ -75,17 +75,26 @@ namespace ClashRoyale.Grid
                 Vector3 hitPoint = ray.GetPoint(distance);
                 if (arenaGrid.TryWorldToGrid(hitPoint, out Vector2Int coords))
                 {
-                    _hoveredCoords = coords;
-                    _cursorRenderer.enabled = true;
-
                     UnitStats hoveredCard = (deckManager != null && deckManager.HasSelection) ? deckManager.SelectedCard : null;
                     int footprint = (hoveredCard != null && hoveredCard.category == CardCategory.Building)
                         ? Mathf.Max(1, hoveredCard.footprintTiles)
                         : 1;
 
+                    // Clash Royale style deployment preview: troops/buildings can only hover
+                    // on deployable tiles. Outside the zone the ghost clamps to the nearest
+                    // deployable tile, sliding along the boundary with the mouse's X axis -
+                    // and into an unlocked pocket when one is open on that lane.
+                    Vector2Int deployCoords = coords;
+                    if (hoveredCard != null && !hoveredCard.canDeployAnywhere && hoveredCard.category != CardCategory.Spell)
+                    {
+                        deployCoords = arenaGrid.ClampToDeployableCoords(coords, activeTeam, footprint);
+                    }
+                    _hoveredCoords = deployCoords;
+                    _cursorRenderer.enabled = true;
+
                     Vector3 worldCenter = footprint > 1
-                        ? arenaGrid.GetFootprintCenter(coords, footprint, 0.1f)
-                        : arenaGrid.GridToWorld(coords, 0.1f);
+                        ? arenaGrid.GetFootprintCenter(deployCoords, footprint, 0.1f)
+                        : arenaGrid.GridToWorld(deployCoords, 0.1f);
                     _cursorRenderer.transform.position = worldCenter;
 
                     float footprintSize = arenaGrid.TileSize * footprint;
@@ -100,9 +109,9 @@ namespace ClashRoyale.Grid
                         else if (hoveredCard.category == CardCategory.Spell)
                             valid = arenaGrid.CanCastOwnSideSpell(coords, activeTeam);
                         else if (hoveredCard.category == CardCategory.Building)
-                            valid = arenaGrid.CanDeployFootprint(coords, activeTeam, hoveredCard.footprintTiles);
+                            valid = arenaGrid.CanDeployFootprint(deployCoords, activeTeam, hoveredCard.footprintTiles);
                         else
-                            valid = arenaGrid.CanDeployAt(coords, activeTeam);
+                            valid = arenaGrid.CanDeployAt(deployCoords, activeTeam);
                     }
                     else
                     {

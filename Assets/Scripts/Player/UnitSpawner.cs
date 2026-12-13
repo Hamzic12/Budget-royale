@@ -61,6 +61,14 @@ namespace ClashRoyale.Player
             Vector3 hitPoint = ray.GetPoint(enter);
             if (!arenaGrid.TryWorldToGrid(hitPoint, out Vector2Int coords)) return;
 
+            // Same Clash Royale clamp as the placement ghost: troops/buildings deploy at the
+            // nearest deployable tile (own side, or an unlocked pocket), not the raw mouse tile.
+            if (!card.canDeployAnywhere && card.category != CardCategory.Spell)
+            {
+                int fp = card.category == CardCategory.Building ? card.footprintTiles : 1;
+                coords = arenaGrid.ClampToDeployableCoords(coords, TeamSide.Player, fp);
+            }
+
             bool validPlacement;
             if (card.canDeployAnywhere)
             {

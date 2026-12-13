@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace ClashRoyale.Grid
@@ -202,6 +203,70 @@ namespace ClashRoyale.Grid
             }
 
             return true;
+        }
+
+        /// <summary>
+        /// Clash Royale style deploy clamp: returns the nearest tile origin where the
+        /// footprint can actually be deployed. Candidates are the own-half rectangle plus
+        /// any unlocked pocket rectangle on the side's lanes; the mouse tile is clamped
+        /// into each and the closest wins, so hovering past the river slides the preview
+        /// along the boundary (X follows the mouse) and an open pocket captures it instead.
+        /// Used by both the placement ghost and the actual spawn click.
+        /// </summary>
+        public Vector2Int ClampToDeployableCoords(Vector2Int mouse, TeamSide side, int footprintTiles)
+        {
+            int n = Mathf.Max(1, footprintTiles);
+            int half = width / 2;
+
+            // Rects are (xMin, xMax, yMin, yMax) inclusive ranges for the footprint ORIGIN.
+            var rects = new List<(int xMin, int xMax, int yMin, int yMax)>();
+            if (side == TeamSide.Player)
+            {
+                rects.Add((0, width - n, 0, riverStartRow - n));
+                if (IsPocketUnlocked(side, LaneSide.Left))
+                    rects.Add((0, half - n, RiverEndRow + 1, RiverEndRow + 5 - n));
+                if (IsPocketUnlocked(side, LaneSide.Right))
+                    rects.Add((half, width - n, RiverEndRow + 1, RiverEndRow + 5 - n));
+            }
+            else
+            {
+                rects.Add((0, width - n, RiverEndRow + 1, height - n));
+                if (IsPocketUnlocked(side, LaneSide.Left))
+                    rects.Add((0, half - n, riverStartRow - 4, riverStartRow - n));
+                if (IsPocketUnlocked(side, LaneSide.Right))
+                    rects.Add((half, width - n, riverStartRow - 4, riverStartRow - n));
+            }
+
+            Vector2Int best = mouse;
+            float bestDistSq = float.MaxValue;
+            foreach (var r in rects)
+            {
+                int cx = Mathf.Clamp(mouse.x, r.xMin, r.xMax);
+                int cy = Mathf.Clamp(mouse.y, r.yMin, r.yMax);
+                float dSq = (cx - mouse.x) * (cx - mouse.x) + (cy - mouse.y) * (cy - mouse.y);
+                if (dSq < bestDistSq)
+                {
+                    bestDistSq = dSq;
+                    best = new Vector2Int(cx, cy);
+                }
+            }
+
+            // The clamped tile itself may be occupied/non-buildable - spiral out to the
+            // nearest tile where the footprint actually fits.
+            for (int radius = 0; radius <= 12; radius++)
+            {
+                for (int dx = -radius; dx <= radius; dx++)
+                {
+                    for (int dy = -radius; dy <= radius; dy++)
+                    {
+                        if (Mathf.Max(Mathf.Abs(dx), Mathf.Abs(dy)) != radius) continue;
+                        var cand = new Vector2Int(best.x + dx, best.y + dy);
+                        if (CanDeployFootprint(cand, side, n)) return cand;
+                    }
+                }
+            }
+
+            return best;
         }
 
         /// <summary>
