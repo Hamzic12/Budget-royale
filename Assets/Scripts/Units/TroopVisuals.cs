@@ -298,13 +298,13 @@ namespace ClashRoyale.Units
             // Both arms+maces grouped at the shoulders so they can slam together (and raise on jump).
             Transform megaArmL = Empty("ArmGroupL", root, new Vector3(-0.44f, 1.30f, 0f));
             Pill("ArmL", megaArmL, new Vector3(0.04f, -0.26f, 0f), 0.16f, 0.56f, Iron, Quaternion.Euler(0f, 0f, 8f));
-            Ball("HandL", megaArmL, new Vector3(0.02f, -0.54f, 0.02f), Vector3.one * 0.20f, SteelDark);
-            Mace(megaArmL, new Vector3(-0.06f, -0.62f, 0.06f));
+            Ball("HandL", megaArmL, new Vector3(0.02f, -0.54f, 0.02f), Vector3.one * 0.16f, SteelDark);
+            Mace(megaArmL, new Vector3(-0.12f, -0.60f, 0.06f));
 
             Transform megaArmR = Empty("ArmGroupR", root, new Vector3(0.44f, 1.30f, 0f));
             Pill("ArmR", megaArmR, new Vector3(-0.04f, -0.26f, 0f), 0.16f, 0.56f, Iron, Quaternion.Euler(0f, 0f, -8f));
-            Ball("HandR", megaArmR, new Vector3(-0.02f, -0.54f, 0.02f), Vector3.one * 0.20f, SteelDark);
-            Mace(megaArmR, new Vector3(0.06f, -0.62f, 0.06f));
+            Ball("HandR", megaArmR, new Vector3(-0.02f, -0.54f, 0.02f), Vector3.one * 0.16f, SteelDark);
+            Mace(megaArmR, new Vector3(0.12f, -0.60f, 0.06f));
 
             Ball("Head", root, new Vector3(0f, 1.66f, 0f), new Vector3(0.5f, 0.44f, 0.48f), SteelDark);
             Box("Visor", root, new Vector3(0f, 1.62f, 0.23f), new Vector3(0.38f, 0.11f, 0.06f), Iron);
@@ -318,12 +318,12 @@ namespace ClashRoyale.Units
 
         private static void Mace(Transform root, Vector3 handPos)
         {
-            Tube("MaceHandle", root, handPos + new Vector3(0f, -0.18f, 0f), 0.06f, 0.28f, WoodDark);
-            Ball("MaceHead", root, handPos, Vector3.one * 0.34f, Iron);
-            Box("MaceSpikeU", root, handPos + new Vector3(0f, 0.20f, 0f), new Vector3(0.07f, 0.16f, 0.07f), SteelDark);
-            Box("MaceSpikeD", root, handPos + new Vector3(0f, -0.20f, 0f), new Vector3(0.07f, 0.16f, 0.07f), SteelDark);
-            Box("MaceSpikeL", root, handPos + new Vector3(-0.20f, 0f, 0f), new Vector3(0.16f, 0.07f, 0.07f), SteelDark);
-            Box("MaceSpikeR", root, handPos + new Vector3(0.20f, 0f, 0f), new Vector3(0.16f, 0.07f, 0.07f), SteelDark);
+            Tube("MaceHandle", root, handPos + new Vector3(0f, -0.14f, 0f), 0.05f, 0.24f, WoodDark);
+            Ball("MaceHead", root, handPos, Vector3.one * 0.22f, Iron);
+            Box("MaceSpikeU", root, handPos + new Vector3(0f, 0.13f, 0f), new Vector3(0.06f, 0.11f, 0.06f), SteelDark);
+            Box("MaceSpikeD", root, handPos + new Vector3(0f, -0.13f, 0f), new Vector3(0.06f, 0.11f, 0.06f), SteelDark);
+            Box("MaceSpikeL", root, handPos + new Vector3(-0.13f, 0f, 0f), new Vector3(0.11f, 0.06f, 0.06f), SteelDark);
+            Box("MaceSpikeR", root, handPos + new Vector3(0.13f, 0f, 0f), new Vector3(0.11f, 0.06f, 0.06f), SteelDark);
         }
 
         // ---------------------------------------------------------------- Ice & air

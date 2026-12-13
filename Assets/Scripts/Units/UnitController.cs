@@ -531,9 +531,16 @@ namespace ClashRoyale.Units
                     float yaw = _attackAnimTimer > 0f ? Mathf.Lerp(-45f, 45f, atkProgress) : 0f;
                     _weaponGroup.localRotation = _weaponBaseRot * Quaternion.Euler(0f, yaw, 0f);
                 }
+                else if (stats.unitName == "P.E.K.K.A")
+                {
+                    // CR P.E.K.K.A swings from the hip: a wide horizontal sweep, not an overhead chop.
+                    float yaw = _attackAnimTimer > 0f ? Mathf.Lerp(-55f, 55f, atkProgress) : 0f;
+                    _weaponGroup.localRotation = _weaponBaseRot * Quaternion.Euler(25f * atkT, yaw, 0f);
+                }
                 else
                 {
-                    float pitch = stats.unitName == "P.E.K.K.A" ? -70f : stats.unitName == "Hog Rider" ? -60f : -50f;
+                    // Overhead strikes tip the raised weapon forward/down (+X rotation moves the tip toward +Z).
+                    float pitch = stats.unitName == "Hog Rider" ? 60f : 55f;
                     _weaponGroup.localRotation = _weaponBaseRot * Quaternion.Euler(pitch * atkT, 0f, 0f);
                 }
             }
