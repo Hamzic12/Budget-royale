@@ -91,10 +91,7 @@ namespace ClashRoyale.Units
         private readonly List<Color> _coatOriginalColors = new List<Color>();
         private MaterialPropertyBlock _ragePropBlock;
         private bool _rageCoated;
-        private GameObject _occlusionMarker;
         private float _modelTopHeight = -1f;
-        private static Material _markerMatPlayer;
-        private static Material _markerMatEnemy;
 
         // Jump state (Hog Rider river jump / Mega Knight jump)
         private bool _isJumping;
@@ -285,7 +282,6 @@ namespace ClashRoyale.Units
             MarkFootprintOccupiedIfBuilding();
             ApplyTeamVisuals();
             RefreshCoatingRenderers();
-            EnsureOcclusionMarker();
 
             if (triggerSpawnEffects && stats != null && stats.spawnOrJumpDamage > 0f)
             {
@@ -736,8 +732,6 @@ namespace ClashRoyale.Units
                 _headPart.localPosition = p;
                 _headPart.localRotation = _headBaseRot * Quaternion.Euler(-lagSwing * 2.5f * _moveBlend, counterYaw * 0.35f, 0f);
             }
-
-            UpdateOcclusionMarker();
         }
 
         /// <summary>
@@ -759,89 +753,6 @@ namespace ClashRoyale.Units
             }
             _modelTopHeight = found ? topY - transform.position.y : Mathf.Clamp(stats.visualScale, 0.7f, 1.8f) * 1.7f;
             return _modelTopHeight;
-        }
-
-        /// <summary>Creates the floating team-coloured marker shown while this unit is hidden behind a tower/building.</summary>
-        private void EnsureOcclusionMarker()
-        {
-            if (_occlusionMarker != null || stats == null) return;
-
-            if (_markerMatPlayer == null)
-            {
-                _markerMatPlayer = new Material(Shader.Find("Unlit/Color") ?? Shader.Find("Standard"));
-                _markerMatPlayer.color = new Color(0.18f, 0.48f, 0.96f);
-            }
-            if (_markerMatEnemy == null)
-            {
-                _markerMatEnemy = new Material(Shader.Find("Unlit/Color") ?? Shader.Find("Standard"));
-                _markerMatEnemy.color = new Color(0.90f, 0.22f, 0.22f);
-            }
-
-            _occlusionMarker = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            _occlusionMarker.name = "OcclusionMarker";
-            Collider col = _occlusionMarker.GetComponent<Collider>();
-            if (col != null) Destroy(col);
-            _occlusionMarker.transform.SetParent(transform, false);
-            Renderer rend = _occlusionMarker.GetComponent<Renderer>();
-            if (rend != null)
-            {
-                rend.sharedMaterial = team == TeamSide.Player ? _markerMatPlayer : _markerMatEnemy;
-                rend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            }
-            _occlusionMarker.SetActive(false);
-        }
-
-        /// <summary>
-        /// Shows a team-coloured diamond above this unit while a tower or building hides it
-        /// from the overview camera (unit on the far side of the building, within its shadow).
-        /// </summary>
-        private void UpdateOcclusionMarker()
-        {
-            if (_occlusionMarker == null || stats == null) return;
-
-            bool occluded = false;
-            if (IsAlive && !IsPossessed && !stats.isFlying && stats.category == CardCategory.Troop)
-            {
-                Vector3 camFwd = Camera.main != null ? Camera.main.transform.forward : Vector3.forward;
-                camFwd.y = 0f;
-                if (camFwd.sqrMagnitude > 0.001f) camFwd.Normalize();
-
-                for (int i = 0; i < TowerController.ActiveTowers.Count && !occluded; i++)
-                {
-                    TowerController tw = TowerController.ActiveTowers[i];
-                    if (tw == null || !tw.IsAlive) continue;
-                    Vector3 toUnit = transform.position - tw.transform.position;
-                    toUnit.y = 0f;
-                    if (toUnit.sqrMagnitude < 0.01f) continue;
-                    float edgeDist = FlatDistance(transform.position, tw.GetClosestPoint(transform.position));
-                    occluded = edgeDist < 1.15f && Vector3.Dot(toUnit.normalized, camFwd) > 0.45f;
-                }
-
-                for (int i = 0; i < ActiveUnits.Count && !occluded; i++)
-                {
-                    UnitController other = ActiveUnits[i];
-                    if (other == null || other == this || !other.IsAlive) continue;
-                    if (other.Stats == null || other.Stats.category != CardCategory.Building) continue;
-                    Vector3 toUnit = transform.position - other.transform.position;
-                    toUnit.y = 0f;
-                    if (toUnit.sqrMagnitude < 0.01f) continue;
-                    float edgeDist = FlatDistance(transform.position, other.transform.position) - GetFootprintRadius(other.Stats);
-                    occluded = edgeDist < 0.7f && Vector3.Dot(toUnit.normalized, camFwd) > 0.45f;
-                }
-            }
-
-            _occlusionMarker.SetActive(occluded);
-            if (occluded)
-            {
-                float s = Mathf.Clamp(stats.visualScale, 0.7f, 1.8f);
-                float bob = Mathf.Sin(Time.time * 4f) * 0.05f * s;
-                // Fixed percentage above the model's actual top, so the marker rides along
-                // proportionally whenever the model itself is scaled up/down.
-                float top = MeasureModelTopHeight();
-                _occlusionMarker.transform.localPosition = new Vector3(0f, top * 1.18f + bob, 0f);
-                _occlusionMarker.transform.localScale = new Vector3(0.30f, 0.46f, 0.30f) * s;
-                _occlusionMarker.transform.localRotation = Quaternion.Euler(0f, Time.time * 120f, 0f);
-            }
         }
 
         private static float EaseOutBack(float t)
@@ -1603,20 +1514,50 @@ namespace ClashRoyale.Units
                 return;
             }
 
-            // 2. Compare nearest valid enemy unit/building within sightRange vs nearest enemy tower
+            // 2. Target lock: while ACTIVELY fighting the locked target (it is inside attack
+            //    range) the lock cannot be stolen - a newly deployed troop right in front
+            //    does not pull the unit off its current fight. When NOT engaged (still
+            //    walking/chasing, or the target slipped out of range), every frame re-picks
+            //    the nearest thing in sight (troop vs tower) and relocks onto it if it is
+            //    now closer than the current lock.
             float sight = Mathf.Max(stats.sightRange, 0.5f);
+            float lockedUnitDist = _lockedUnit != null ? CalcUnitDistance(_lockedUnit) : float.MaxValue;
+            float lockedTowerDist = _lockedTower != null ? FlatDistance(transform.position, _lockedTower.GetClosestPoint(transform.position)) : float.MaxValue;
+
+            if (_lockedUnit != null && lockedUnitDist <= stats.attackRange)
+            {
+                EngageLockedUnit(_lockedUnit, lockedUnitDist);
+                return;
+            }
+            if (_lockedTower != null && lockedTowerDist <= stats.attackRange + 0.15f)
+            {
+                EngageLockedTower(_lockedTower);
+                return;
+            }
+
             UnitController nearestUnit = FindNearestValidEnemyUnit(sight, out float unitDist, out float unitScore);
             TowerController nearestTower = FindNearestEnemyTower(out float towerDist);
 
-            if (nearestUnit != null && (nearestTower == null || unitScore < towerDist))
+            // Candidate scores (lower wins); ties keep the current lock.
+            UnitController bestUnit = null;
+            float bestUnitScore = float.MaxValue;
+            if (_lockedUnit != null && _lockedUnit.IsAlive) { bestUnit = _lockedUnit; bestUnitScore = lockedUnitDist; }
+            if (nearestUnit != null && unitScore < bestUnitScore - 0.01f) { bestUnit = nearestUnit; bestUnitScore = unitScore; }
+
+            TowerController bestTower = null;
+            float bestTowerScore = float.MaxValue;
+            if (_lockedTower != null && _lockedTower.IsAlive) { bestTower = _lockedTower; bestTowerScore = lockedTowerDist; }
+            if (nearestTower != null && towerDist < bestTowerScore - 0.01f) { bestTower = nearestTower; bestTowerScore = towerDist; }
+
+            if (bestUnit != null && (bestTower == null || bestUnitScore < bestTowerScore))
             {
-                _lockedUnit = nearestUnit;
+                _lockedUnit = bestUnit;
                 _lockedTower = null;
-                EngageLockedUnit(_lockedUnit, unitDist);
+                EngageLockedUnit(_lockedUnit, CalcUnitDistance(_lockedUnit));
             }
-            else if (nearestTower != null)
+            else if (bestTower != null)
             {
-                _lockedTower = nearestTower;
+                _lockedTower = bestTower;
                 _lockedUnit = null;
                 EngageLockedTower(_lockedTower);
             }
@@ -1635,6 +1576,16 @@ namespace ClashRoyale.Units
 
             FaceDirection(target.transform.position - transform.position);
             TryPerformAttack(target.Health, target.transform.position);
+        }
+
+        private float CalcUnitDistance(UnitController target)
+        {
+            float dist = FlatDistance(transform.position, target.transform.position);
+            if (target.Stats != null && target.Stats.category == CardCategory.Building)
+            {
+                dist = Mathf.Max(0f, dist - GetFootprintRadius(target.Stats));
+            }
+            return dist;
         }
 
         private void EngageLockedUnit(UnitController target, float dist)

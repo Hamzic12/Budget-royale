@@ -237,7 +237,11 @@ namespace ClashRoyale.Grid
             var triangles = new List<int>();
 
             float half = arenaGrid.TileSize * 0.48f;
-            for (int y = arenaGrid.RiverEndRow + 1; y < arenaGrid.Height; y++)
+            // Red runs from the start of the river/bridges on the viewer's side all the way
+            // into enemy territory (pocket tiles that are deployable stay clear).
+            int yMin = activeTeam == TeamSide.Player ? arenaGrid.RiverStartRow : 0;
+            int yMaxExclusive = activeTeam == TeamSide.Player ? arenaGrid.Height : arenaGrid.RiverEndRow + 1;
+            for (int y = yMin; y < yMaxExclusive; y++)
             {
                 for (int x = 0; x < arenaGrid.Width; x++)
                 {
