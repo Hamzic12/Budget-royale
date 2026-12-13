@@ -101,6 +101,14 @@ namespace ClashRoyale.Units
         private Quaternion _armLBaseRot;
         private Quaternion _armRBaseRot;
         private float _headBaseY;
+        private Transform _weaponGroup;
+        private Vector3 _weaponBasePos;
+        private Quaternion _weaponBaseRot;
+        private Transform _megaArmL;
+        private Transform _megaArmR;
+        private Quaternion _megaArmLBaseRot;
+        private Quaternion _megaArmRBaseRot;
+        private bool _iceExplosionOnLand;
 
         public UnitStats Stats => stats;
         public TeamSide Team => team;
@@ -124,6 +132,7 @@ namespace ClashRoyale.Units
         public bool IsMeleeUnit => stats != null && stats.category == CardCategory.Troop && !stats.IsRanged && !stats.isSuicideAttack;
         public bool IsBuildingUnit => stats != null && stats.category == CardCategory.Building;
         public bool IsJumping => _isJumping;
+        public float JumpProgress => _isJumping ? Mathf.Clamp01(_jumpDuration > 0f ? _jumpElapsed / _jumpDuration : 1f) : 0f;
         public float CollisionMass => stats != null ? stats.EffectiveMass : 5f;
         public float CollisionRadius => stats != null ? stats.EffectiveCollisionRadius : 0.5f;
 
@@ -400,6 +409,17 @@ namespace ClashRoyale.Units
             if (_armL != null) _armLBaseRot = _armL.localRotation;
             if (_armR != null) _armRBaseRot = _armR.localRotation;
             if (_headPart != null) _headBaseY = _headPart.localPosition.y;
+
+            _weaponGroup = FindDeep(modelRoot, "WeaponGroup");
+            if (_weaponGroup != null)
+            {
+                _weaponBaseRot = _weaponGroup.localRotation;
+                _weaponBasePos = _weaponGroup.localPosition;
+            }
+            _megaArmL = FindDeep(modelRoot, "ArmGroupL");
+            _megaArmR = FindDeep(modelRoot, "ArmGroupR");
+            if (_megaArmL != null) _megaArmLBaseRot = _megaArmL.localRotation;
+            if (_megaArmR != null) _megaArmRBaseRot = _megaArmR.localRotation;
         }
 
         private void ClearAnimParts()
@@ -409,6 +429,9 @@ namespace ClashRoyale.Units
             _armL = null;
             _armR = null;
             _headPart = null;
+            _weaponGroup = null;
+            _megaArmL = null;
+            _megaArmR = null;
         }
 
         private static Transform FindDeep(Transform root, string targetName)
@@ -452,20 +475,68 @@ namespace ClashRoyale.Units
 
             // Melee chop: the whole model swings into the strike with the attack feedback timer.
             float atkT = 0f;
+            float atkProgress = 0f;
             if (_attackAnimTimer > 0f && IsMeleeUnit)
             {
-                atkT = Mathf.Sin(Mathf.Clamp01(_attackAnimTimer / 0.16f) * Mathf.PI);
+                atkProgress = 1f - Mathf.Clamp01(_attackAnimTimer / 0.16f);
+                atkT = Mathf.Sin(atkProgress * Mathf.PI);
             }
 
-            model.localPosition = new Vector3(0f, bob, atkT * 0.15f);
+            // Mega Knight jump: crouch on takeoff, arms raised overhead mid-air.
+            bool megaJumping = _isJumping && stats.unitName == "Mega Knight";
+            float crouch = 0f;
+            if (megaJumping && JumpProgress < 0.15f) crouch = JumpProgress / 0.15f;
+
+            model.localPosition = new Vector3(0f, bob - crouch * 0.12f, atkT * 0.15f);
             model.localRotation = Quaternion.Euler(speedNorm * 6f + atkT * 22f, Mathf.Sin(_animPhase * 0.5f) * 2f, swing * 3.5f * speedNorm);
 
             // Limb swing (legs opposite, arms counter-swing). Idle keeps a gentle breathing sway.
             float legSwing = swing * 28f * speedNorm;
             if (_legL != null) _legL.localRotation = _legLBaseRot * Quaternion.Euler(legSwing, 0f, 0f);
             if (_legR != null) _legR.localRotation = _legRBaseRot * Quaternion.Euler(-legSwing, 0f, 0f);
-            if (_armL != null) _armL.localRotation = _armLBaseRot * Quaternion.Euler(-legSwing * 0.6f, 0f, 0f);
-            if (_armR != null) _armR.localRotation = _armRBaseRot * Quaternion.Euler(legSwing * 0.6f, 0f, 0f);
+            if (_megaArmL == null)
+            {
+                if (_armL != null) _armL.localRotation = _armLBaseRot * Quaternion.Euler(-legSwing * 0.6f, 0f, 0f);
+                if (_armR != null) _armR.localRotation = _armRBaseRot * Quaternion.Euler(legSwing * 0.6f, 0f, 0f);
+            }
+
+            // Weapon swings: Mega Knight slams both mace arms, others swing/stab their grouped weapon.
+            if (_megaArmL != null && _megaArmR != null)
+            {
+                float armX;
+                if (megaJumping)
+                {
+                    float jt = JumpProgress;
+                    if (jt < 0.15f) armX = Mathf.Lerp(0f, 30f, jt / 0.15f);
+                    else if (jt < 0.85f) armX = Mathf.Lerp(30f, -170f, (jt - 0.15f) / 0.7f);
+                    else armX = Mathf.Lerp(-170f, -50f, (jt - 0.85f) / 0.15f);
+                }
+                else
+                {
+                    armX = -55f * atkT;
+                }
+                _megaArmL.localRotation = _megaArmLBaseRot * Quaternion.Euler(armX, 0f, 0f);
+                _megaArmR.localRotation = _megaArmRBaseRot * Quaternion.Euler(armX, 0f, 0f);
+            }
+            else if (_weaponGroup != null)
+            {
+                if (stats.unitName == "Skeletons" || stats.unitName == "Goblin" || stats.unitName == "Goblin Gang")
+                {
+                    // Stab thrust.
+                    _weaponGroup.localPosition = _weaponBasePos + new Vector3(0f, 0f, atkT * 0.22f);
+                    _weaponGroup.localRotation = _weaponBaseRot * Quaternion.Euler(-15f * atkT, 0f, 0f);
+                }
+                else if (stats.unitName == "Knight")
+                {
+                    float yaw = _attackAnimTimer > 0f ? Mathf.Lerp(-45f, 45f, atkProgress) : 0f;
+                    _weaponGroup.localRotation = _weaponBaseRot * Quaternion.Euler(0f, yaw, 0f);
+                }
+                else
+                {
+                    float pitch = stats.unitName == "P.E.K.K.A" ? -70f : stats.unitName == "Hog Rider" ? -60f : -50f;
+                    _weaponGroup.localRotation = _weaponBaseRot * Quaternion.Euler(pitch * atkT, 0f, 0f);
+                }
+            }
 
             if (_headPart != null)
             {
@@ -880,6 +951,66 @@ namespace ClashRoyale.Units
             _manualMoveInput = worldInput;
         }
 
+        private void BeginIceSpiritJump(Vector3 targetPoint)
+        {
+            Vector3 land = new Vector3(targetPoint.x, transform.position.y, targetPoint.z);
+            float dist = FlatDistance(transform.position, land);
+            float duration = Mathf.Clamp(dist / 7f, 0.25f, 0.5f);
+
+            BeginJump(land, duration, false);
+            _iceExplosionOnLand = true;
+            if (IsPossessed && _rb != null) _rb.linearVelocity = Vector3.zero;
+        }
+
+        private bool TryBeginMegaJumpManual(Vector3 aimDir)
+        {
+            if (_isJumping || _jumpCooldownTimer > 0f) return false;
+
+            HealthComponent target = FindBestManualAttackTarget(aimDir, 5.0f);
+            if (target == null) return false;
+
+            Vector3 land;
+            float dist;
+            TowerController tower = null;
+            for (int i = 0; i < TowerController.ActiveTowers.Count; i++)
+            {
+                if (TowerController.ActiveTowers[i] != null && TowerController.ActiveTowers[i].Health == target)
+                {
+                    tower = TowerController.ActiveTowers[i];
+                    break;
+                }
+            }
+
+            if (tower != null)
+            {
+                land = tower.GetClosestPoint(transform.position);
+                land.y = transform.position.y;
+                dist = FlatDistance(transform.position, land);
+            }
+            else
+            {
+                UnitController targetUnit = null;
+                for (int i = 0; i < ActiveUnits.Count; i++)
+                {
+                    if (ActiveUnits[i] != null && ActiveUnits[i].Health == target)
+                    {
+                        targetUnit = ActiveUnits[i];
+                        break;
+                    }
+                }
+                if (targetUnit == null) return false;
+
+                land = targetUnit.transform.position;
+                dist = FlatDistance(transform.position, land);
+            }
+
+            if (dist < 3.5f || dist > 5.0f) return false;
+
+            BeginJump(land, Mathf.Max(0.15f, dist / MegaKnightJumpSpeed), true);
+            _jumpCooldownTimer = 1.6f;
+            return true;
+        }
+
         public bool TryManualAttack(Vector3 aimWorldPoint)
         {
             if (!IsAlive || !IsPossessed || stats == null || IsFrozen || _attackTimer > 0f)
@@ -903,7 +1034,18 @@ namespace ClashRoyale.Units
 
             if (stats.isSuicideAttack)
             {
-                ExecuteIceSpiritExplosion(transform.position);
+                if (stats.unitName == "Ice Spirit") BeginIceSpiritJump(aimWorldPoint);
+                else ExecuteIceSpiritExplosion(transform.position);
+                return true;
+            }
+
+            if (stats.unitName == "Mega Knight" && TryBeginMegaJumpManual(aimDir)) return true;
+
+            if (stats.unitName == "Balloon")
+            {
+                HealthComponent bombTarget = FindBestManualAttackTarget(aimDir, stats.attackRange + 0.5f);
+                Vector3 bombPoint = bombTarget != null ? bombTarget.transform.position : transform.position + aimDir * stats.attackRange;
+                WeaponProjectile.SpawnBombDrop(stats, transform.position + Vector3.up * 1.55f, bombPoint, bombTarget, team);
                 return true;
             }
 
@@ -914,11 +1056,20 @@ namespace ClashRoyale.Units
 
                 // Snap aim to enemy under crosshair if within range
                 HealthComponent aimedEnemy = FindBestManualAttackTarget(aimDir, stats.attackRange + 0.5f);
+                Vector3 aimedPoint = aimedEnemy != null ? aimedEnemy.transform.position + Vector3.up * 0.8f : destination;
                 if (aimedEnemy != null)
                 {
                     if (SplashProjectile.IsSplashUnit(stats))
                     {
-                        SplashProjectile.Spawn(stats, origin, aimedEnemy.transform.position + Vector3.up * 0.8f, team);
+                        SplashProjectile.Spawn(stats, origin, aimedPoint, team);
+                    }
+                    else if (stats.unitName == "Spear Goblin")
+                    {
+                        WeaponProjectile.SpawnSpear(stats, origin, aimedPoint, aimedEnemy, team);
+                    }
+                    else if (stats.unitName == "Musketeer")
+                    {
+                        WeaponProjectile.SpawnBullet(stats, origin, aimedPoint, aimedEnemy, team);
                     }
                     else
                     {
@@ -930,6 +1081,14 @@ namespace ClashRoyale.Units
                 else if (SplashProjectile.IsSplashUnit(stats))
                 {
                     SplashProjectile.Spawn(stats, origin, destination, team);
+                }
+                else if (stats.unitName == "Spear Goblin")
+                {
+                    WeaponProjectile.SpawnSpear(stats, origin, destination, null, team);
+                }
+                else if (stats.unitName == "Musketeer")
+                {
+                    WeaponProjectile.SpawnBullet(stats, origin, destination, null, team);
                 }
                 else
                 {
@@ -1223,6 +1382,13 @@ namespace ClashRoyale.Units
                 }
                 transform.position = land;
 
+                if (_iceExplosionOnLand)
+                {
+                    _iceExplosionOnLand = false;
+                    ExecuteIceSpiritExplosion(land);
+                    if (!IsAlive) return;
+                }
+
                 if (_jumpDealsImpactDamage && stats.spawnOrJumpDamage > 0f)
                 {
                     float r = stats.splashRadius > 0f ? stats.splashRadius : 1.5f;
@@ -1252,12 +1418,19 @@ namespace ClashRoyale.Units
 
             if (stats.isSuicideAttack)
             {
-                ExecuteIceSpiritExplosion(targetPoint);
+                if (stats.unitName == "Ice Spirit") BeginIceSpiritJump(targetPoint);
+                else ExecuteIceSpiritExplosion(targetPoint);
                 return;
             }
 
             _attackTimer = GetCurrentAttackCooldown();
             TriggerAttackFeedback();
+
+            if (stats.unitName == "Balloon")
+            {
+                WeaponProjectile.SpawnBombDrop(stats, transform.position + Vector3.up * 1.55f, targetPoint, target, team);
+                return;
+            }
 
             if (stats.IsRanged || stats.category == CardCategory.Building)
             {
@@ -1266,6 +1439,18 @@ namespace ClashRoyale.Units
                 if (stats.category != CardCategory.Building && SplashProjectile.IsSplashUnit(stats))
                 {
                     SplashProjectile.Spawn(stats, origin, targetPoint, team);
+                    return;
+                }
+
+                if (stats.unitName == "Spear Goblin")
+                {
+                    WeaponProjectile.SpawnSpear(stats, origin, targetPoint, target, team);
+                    return;
+                }
+
+                if (stats.unitName == "Musketeer")
+                {
+                    WeaponProjectile.SpawnBullet(stats, origin, targetPoint, target, team);
                     return;
                 }
 

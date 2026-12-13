@@ -12,6 +12,7 @@ namespace ClashRoyale.Units
     {
         private static readonly Dictionary<Color, Material> LitCache = new Dictionary<Color, Material>();
         private static readonly Dictionary<Color, Material> UnlitCache = new Dictionary<Color, Material>();
+        private static readonly Dictionary<Color, Material> EmissiveCache = new Dictionary<Color, Material>();
 
         // Shared palette (kept in one place so the whole roster feels consistent).
         private static readonly Color Skin = new Color(0.93f, 0.73f, 0.56f);
@@ -81,8 +82,13 @@ namespace ClashRoyale.Units
             {
                 if (mat != null) Object.Destroy(mat);
             }
+            foreach (Material mat in EmissiveCache.Values)
+            {
+                if (mat != null) Object.Destroy(mat);
+            }
             LitCache.Clear();
             UnlitCache.Clear();
+            EmissiveCache.Clear();
         }
 
         // ---------------------------------------------------------------- Knights & royals
@@ -105,10 +111,11 @@ namespace ClashRoyale.Units
             Box("MustacheL", root, new Vector3(-0.07f, 1.33f, 0.17f), new Vector3(0.11f, 0.04f, 0.04f), HairBlond, Quaternion.Euler(0f, 0f, -18f));
             Box("MustacheR", root, new Vector3(0.07f, 1.33f, 0.17f), new Vector3(0.11f, 0.04f, 0.04f), HairBlond, Quaternion.Euler(0f, 0f, 18f));
 
-            // Saber in the right hand.
-            Tube("SwordGrip", root, new Vector3(0.38f, 0.92f, 0.12f), 0.06f, 0.18f, Wood);
-            Box("SwordGuard", root, new Vector3(0.38f, 1.02f, 0.12f), new Vector3(0.22f, 0.05f, 0.07f), Gold);
-            Box("SwordBlade", root, new Vector3(0.38f, 1.34f, 0.12f), new Vector3(0.07f, 0.58f, 0.035f), Steel, Quaternion.Euler(-8f, 0f, 0f));
+            // Saber in the right hand (grouped so it can swing).
+            Transform knightSword = Empty("WeaponGroup", root, new Vector3(0.38f, 0.92f, 0.12f));
+            Tube("SwordGrip", knightSword, Vector3.zero, 0.06f, 0.18f, Wood);
+            Box("SwordGuard", knightSword, new Vector3(0f, 0.10f, 0f), new Vector3(0.22f, 0.05f, 0.07f), Gold);
+            Box("SwordBlade", knightSword, new Vector3(0f, 0.42f, 0f), new Vector3(0.07f, 0.58f, 0.035f), Steel, Quaternion.Euler(-8f, 0f, 0f));
         }
 
         private static void BuildMusketeer(Transform root, Color team)
@@ -246,11 +253,12 @@ namespace ClashRoyale.Units
             Box("Beard", root, new Vector3(0f, 1.58f, 0.13f), new Vector3(0.2f, 0.12f, 0.08f), Black);
             Ball("Earring", root, new Vector3(-0.16f, 1.64f, 0f), Vector3.one * 0.05f, Gold, null, false);
 
-            // Hammer raised in the right hand.
-            Tube("HammerHandle", root, new Vector3(0.38f, 1.45f, 0.12f), 0.055f, 0.6f, Wood, Quaternion.Euler(0f, 0f, -12f));
-            Box("HammerHead", root, new Vector3(0.45f, 1.78f, 0.1f), new Vector3(0.3f, 0.24f, 0.24f), SteelDark, Quaternion.Euler(0f, 0f, -12f));
-            Box("HammerBandL", root, new Vector3(0.33f, 1.78f, 0.1f), new Vector3(0.05f, 0.26f, 0.26f), Gold, Quaternion.Euler(0f, 0f, -12f));
-            Box("HammerBandR", root, new Vector3(0.57f, 1.78f, 0.1f), new Vector3(0.05f, 0.26f, 0.26f), Gold, Quaternion.Euler(0f, 0f, -12f));
+            // War hammer raised in the right hand (grouped so it can strike overhead).
+            Transform hammer = Empty("WeaponGroup", root, new Vector3(0.34f, 1.18f, 0.12f));
+            Tube("HammerHandle", hammer, new Vector3(0.04f, 0.27f, 0f), 0.055f, 0.6f, Wood, Quaternion.Euler(0f, 0f, -12f));
+            Box("HammerHead", hammer, new Vector3(0.11f, 0.60f, -0.02f), new Vector3(0.3f, 0.24f, 0.24f), SteelDark, Quaternion.Euler(0f, 0f, -12f));
+            Box("HammerBandL", hammer, new Vector3(-0.01f, 0.60f, -0.02f), new Vector3(0.05f, 0.26f, 0.26f), Gold, Quaternion.Euler(0f, 0f, -12f));
+            Box("HammerBandR", hammer, new Vector3(0.23f, 0.60f, -0.02f), new Vector3(0.05f, 0.26f, 0.26f), Gold, Quaternion.Euler(0f, 0f, -12f));
         }
 
         private static void BuildPekka(Transform root, Color team)
@@ -270,10 +278,12 @@ namespace ClashRoyale.Units
             Tube("HornL", root, new Vector3(-0.24f, 1.84f, 0f), 0.07f, 0.32f, team, Quaternion.Euler(0f, 0f, 32f));
             Tube("HornR", root, new Vector3(0.24f, 1.84f, 0f), 0.07f, 0.32f, team, Quaternion.Euler(0f, 0f, -32f));
 
-            // Huge two-handed sword.
-            Tube("SwordGrip", root, new Vector3(0.16f, 1.0f, 0.28f), 0.08f, 0.3f, WoodDark, Quaternion.Euler(0f, 0f, -18f));
-            Box("SwordGuard", root, new Vector3(0.2f, 1.18f, 0.28f), new Vector3(0.42f, 0.08f, 0.1f), Gold, Quaternion.Euler(0f, 0f, -18f));
-            Box("SwordBlade", root, new Vector3(0.29f, 1.7f, 0.28f), new Vector3(0.14f, 0.95f, 0.05f), Steel, Quaternion.Euler(0f, 0f, -18f));
+            // Huge two-handed sword with a glowing purple-pink blade (grouped so it can chop overhead).
+            Transform pekkaSword = Empty("WeaponGroup", root, new Vector3(0.16f, 1.00f, 0.28f));
+            pekkaSword.localRotation = Quaternion.Euler(0f, 0f, -18f);
+            Tube("SwordGrip", pekkaSword, Vector3.zero, 0.08f, 0.30f, WoodDark);
+            Box("SwordGuard", pekkaSword, new Vector3(0f, 0.18f, 0f), new Vector3(0.42f, 0.08f, 0.10f), Gold);
+            Box("SwordBlade", pekkaSword, new Vector3(0f, 0.70f, 0f), new Vector3(0.14f, 0.95f, 0.05f), new Color(0.85f, 0.35f, 0.95f), null, true, true);
         }
 
         private static void BuildMegaKnight(Transform root, Color team)
@@ -285,11 +295,16 @@ namespace ClashRoyale.Units
             Box("Belt", root, new Vector3(0f, 0.7f, 0f), new Vector3(0.72f, 0.1f, 0.48f), SteelDark);
             Ball("PauldronL", root, new Vector3(-0.44f, 1.3f, 0f), Vector3.one * 0.4f, SteelDark);
             Ball("PauldronR", root, new Vector3(0.44f, 1.3f, 0f), Vector3.one * 0.4f, SteelDark);
-            Arms(root, Iron, SteelDark, 0.4f, 1.04f, 0.28f);
+            // Both arms+maces grouped at the shoulders so they can slam together (and raise on jump).
+            Transform megaArmL = Empty("ArmGroupL", root, new Vector3(-0.44f, 1.30f, 0f));
+            Pill("ArmL", megaArmL, new Vector3(0.04f, -0.26f, 0f), 0.16f, 0.56f, Iron, Quaternion.Euler(0f, 0f, 8f));
+            Ball("HandL", megaArmL, new Vector3(0.02f, -0.54f, 0.02f), Vector3.one * 0.20f, SteelDark);
+            Mace(megaArmL, new Vector3(-0.06f, -0.62f, 0.06f));
 
-            // Arm maces.
-            Mace(root, new Vector3(-0.5f, 0.7f, 0.06f));
-            Mace(root, new Vector3(0.5f, 0.7f, 0.06f));
+            Transform megaArmR = Empty("ArmGroupR", root, new Vector3(0.44f, 1.30f, 0f));
+            Pill("ArmR", megaArmR, new Vector3(-0.04f, -0.26f, 0f), 0.16f, 0.56f, Iron, Quaternion.Euler(0f, 0f, -8f));
+            Ball("HandR", megaArmR, new Vector3(-0.02f, -0.54f, 0.02f), Vector3.one * 0.20f, SteelDark);
+            Mace(megaArmR, new Vector3(0.06f, -0.62f, 0.06f));
 
             Ball("Head", root, new Vector3(0f, 1.66f, 0f), new Vector3(0.5f, 0.44f, 0.48f), SteelDark);
             Box("Visor", root, new Vector3(0f, 1.62f, 0.23f), new Vector3(0.38f, 0.11f, 0.06f), Iron);
@@ -304,11 +319,11 @@ namespace ClashRoyale.Units
         private static void Mace(Transform root, Vector3 handPos)
         {
             Tube("MaceHandle", root, handPos + new Vector3(0f, -0.18f, 0f), 0.06f, 0.28f, WoodDark);
-            Ball("MaceHead", root, handPos, Vector3.one * 0.27f, Iron);
-            Box("MaceSpikeU", root, handPos + new Vector3(0f, 0.16f, 0f), new Vector3(0.07f, 0.12f, 0.07f), SteelDark);
-            Box("MaceSpikeD", root, handPos + new Vector3(0f, -0.16f, 0f), new Vector3(0.07f, 0.12f, 0.07f), SteelDark);
-            Box("MaceSpikeL", root, handPos + new Vector3(-0.16f, 0f, 0f), new Vector3(0.12f, 0.07f, 0.07f), SteelDark);
-            Box("MaceSpikeR", root, handPos + new Vector3(0.16f, 0f, 0f), new Vector3(0.12f, 0.07f, 0.07f), SteelDark);
+            Ball("MaceHead", root, handPos, Vector3.one * 0.34f, Iron);
+            Box("MaceSpikeU", root, handPos + new Vector3(0f, 0.20f, 0f), new Vector3(0.07f, 0.16f, 0.07f), SteelDark);
+            Box("MaceSpikeD", root, handPos + new Vector3(0f, -0.20f, 0f), new Vector3(0.07f, 0.16f, 0.07f), SteelDark);
+            Box("MaceSpikeL", root, handPos + new Vector3(-0.20f, 0f, 0f), new Vector3(0.16f, 0.07f, 0.07f), SteelDark);
+            Box("MaceSpikeR", root, handPos + new Vector3(0.20f, 0f, 0f), new Vector3(0.16f, 0.07f, 0.07f), SteelDark);
         }
 
         // ---------------------------------------------------------------- Ice & air
@@ -324,8 +339,8 @@ namespace ClashRoyale.Units
             Ball("CoalNose", root, new Vector3(0f, 1.25f, 0.22f), Vector3.one * 0.08f, Black);
             Ball("ArmL", root, new Vector3(-0.44f, 0.95f, 0f), new Vector3(0.26f, 0.55f, 0.26f), Snow);
             Ball("ArmR", root, new Vector3(0.44f, 0.95f, 0f), new Vector3(0.26f, 0.55f, 0.26f), Snow);
-            Ball("HandL", root, new Vector3(-0.46f, 0.62f, 0.05f), Vector3.one * 0.24f, IceDeep);
-            Ball("HandR", root, new Vector3(0.46f, 0.62f, 0.05f), Vector3.one * 0.24f, IceDeep);
+            Box("FistL", root, new Vector3(-0.46f, 0.62f, 0.05f), Vector3.one * 0.27f, new Color(0.78f, 0.92f, 1f));
+            Box("FistR", root, new Vector3(0.46f, 0.62f, 0.05f), Vector3.one * 0.27f, new Color(0.78f, 0.92f, 1f));
 
             // Ice crystals and coal spine.
             Box("CrystalL", root, new Vector3(-0.18f, 1.58f, 0f), new Vector3(0.08f, 0.28f, 0.08f), IceDeep, Quaternion.Euler(0f, 0f, 18f));
@@ -400,9 +415,10 @@ namespace ClashRoyale.Units
             Box("BrowL", root, new Vector3(-0.09f, 1.07f, 0.15f), new Vector3(0.09f, 0.03f, 0.03f), GoblinDark, Quaternion.Euler(0f, 0f, -12f));
             Box("BrowR", root, new Vector3(0.09f, 1.07f, 0.15f), new Vector3(0.09f, 0.03f, 0.03f), GoblinDark, Quaternion.Euler(0f, 0f, 12f));
 
-            // Dagger.
-            Tube("DaggerGrip", root, new Vector3(0.25f, 0.58f, 0.1f), 0.045f, 0.14f, WoodDark);
-            Box("DaggerBlade", root, new Vector3(0.25f, 0.78f, 0.1f), new Vector3(0.05f, 0.24f, 0.03f), Steel);
+            // Dagger (grouped so it can stab).
+            Transform dagger = Empty("WeaponGroup", root, new Vector3(0.25f, 0.58f, 0.10f));
+            Tube("DaggerGrip", dagger, Vector3.zero, 0.045f, 0.14f, WoodDark);
+            Box("DaggerBlade", dagger, new Vector3(0f, 0.20f, 0f), new Vector3(0.04f, 0.24f, 0.025f), new Color(0.60f, 0.80f, 0.65f));
         }
 
         private static void BuildSpearGoblin(Transform root, Color team)
@@ -449,8 +465,10 @@ namespace ClashRoyale.Units
             Ball("EyeR", root, new Vector3(0.07f, 0.92f, 0.13f), Vector3.one * 0.065f, Black, null, false);
             Box("Scar", root, new Vector3(-0.07f, 1.01f, 0.13f), new Vector3(0.09f, 0.02f, 0.02f), WoodDark, Quaternion.Euler(0f, 0f, -20f));
 
-            Tube("SwordGrip", root, new Vector3(0.2f, 0.55f, 0.06f), 0.04f, 0.12f, WoodDark);
-            Box("SwordBlade", root, new Vector3(0.2f, 0.72f, 0.06f), new Vector3(0.045f, 0.24f, 0.025f), Steel);
+            // Short sword (grouped so it can stab).
+            Transform skelSword = Empty("WeaponGroup", root, new Vector3(0.2f, 0.55f, 0.06f));
+            Tube("SwordGrip", skelSword, Vector3.zero, 0.04f, 0.12f, WoodDark);
+            Box("SwordBlade", skelSword, new Vector3(0f, 0.17f, 0f), new Vector3(0.045f, 0.24f, 0.025f), Steel);
         }
 
         private static void BuildBarbarian(Transform root, Color team, bool elite)
@@ -480,10 +498,11 @@ namespace ClashRoyale.Units
                 Box("Hair", root, new Vector3(0f, 1.55f, -0.12f), new Vector3(0.3f, 0.2f, 0.16f), HairBrown);
             }
 
-            // Big sword.
-            Tube("SwordGrip", root, new Vector3(0.38f, 0.92f, 0.12f), 0.06f, 0.2f, WoodDark);
-            Box("SwordGuard", root, new Vector3(0.38f, 1.03f, 0.12f), new Vector3(0.3f, 0.06f, 0.08f), Gold);
-            Box("SwordBlade", root, new Vector3(0.38f, 1.45f, 0.12f), new Vector3(0.11f, 0.72f, 0.045f), Steel, Quaternion.Euler(-6f, 0f, 0f));
+            // Big sword (grouped so it can chop).
+            Transform barbSword = Empty("WeaponGroup", root, new Vector3(0.38f, 0.92f, 0.12f));
+            Tube("SwordGrip", barbSword, Vector3.zero, 0.06f, 0.2f, WoodDark);
+            Box("SwordGuard", barbSword, new Vector3(0f, 0.11f, 0f), new Vector3(0.3f, 0.06f, 0.08f), Gold);
+            Box("SwordBlade", barbSword, new Vector3(0f, 0.53f, 0f), new Vector3(0.11f, 0.72f, 0.045f), Steel, Quaternion.Euler(-6f, 0f, 0f));
         }
 
         // ---------------------------------------------------------------- Shared body helpers
@@ -521,9 +540,18 @@ namespace ClashRoyale.Units
 
         // ---------------------------------------------------------------- Primitive helpers
 
-        private static GameObject Box(string name, Transform parent, Vector3 pos, Vector3 size, Color color, Quaternion? rot = null, bool shadow = true)
+        private static Transform Empty(string name, Transform parent, Vector3 pos, float rotY = 0f)
         {
-            return Part(PrimitiveType.Cube, name, parent, pos, size, color, rot, shadow, false);
+            GameObject go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = pos;
+            go.transform.localRotation = Quaternion.Euler(0f, rotY, 0f);
+            return go.transform;
+        }
+
+        private static GameObject Box(string name, Transform parent, Vector3 pos, Vector3 size, Color color, Quaternion? rot = null, bool shadow = true, bool emissive = false)
+        {
+            return Part(PrimitiveType.Cube, name, parent, pos, size, color, rot, shadow, false, emissive);
         }
 
         private static GameObject Ball(string name, Transform parent, Vector3 pos, Vector3 scale, Color color, Quaternion? rot = null, bool shadow = true, bool unlit = false)
@@ -555,7 +583,8 @@ namespace ClashRoyale.Units
             Color color,
             Quaternion? rot,
             bool shadow,
-            bool unlit)
+            bool unlit,
+            bool emissive = false)
         {
             GameObject go = GameObject.CreatePrimitive(type);
             go.name = name;
@@ -571,7 +600,7 @@ namespace ClashRoyale.Units
             Renderer renderer = go.GetComponent<Renderer>();
             if (renderer != null)
             {
-                renderer.sharedMaterial = GetMaterial(color, unlit);
+                renderer.sharedMaterial = GetMaterial(color, unlit, emissive);
                 renderer.shadowCastingMode = shadow
                     ? UnityEngine.Rendering.ShadowCastingMode.On
                     : UnityEngine.Rendering.ShadowCastingMode.Off;
@@ -580,8 +609,21 @@ namespace ClashRoyale.Units
             return go;
         }
 
-        private static Material GetMaterial(Color color, bool unlit)
+        private static Material GetMaterial(Color color, bool unlit, bool emissive = false)
         {
+            if (emissive)
+            {
+                if (EmissiveCache.TryGetValue(color, out Material cachedEmissive) && cachedEmissive != null) return cachedEmissive;
+
+                Material emissiveMaterial = new Material(Shader.Find("Standard"));
+                emissiveMaterial.color = color;
+                emissiveMaterial.SetFloat("_Glossiness", 0.2f);
+                emissiveMaterial.EnableKeyword("_EMISSION");
+                emissiveMaterial.SetColor("_EmissionColor", new Color(color.r * 1.4f, color.g * 1.4f, color.b * 1.4f, 1f));
+                EmissiveCache[color] = emissiveMaterial;
+                return emissiveMaterial;
+            }
+
             Dictionary<Color, Material> cache = unlit ? UnlitCache : LitCache;
             if (cache.TryGetValue(color, out Material cached) && cached != null)
             {
