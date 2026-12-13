@@ -480,15 +480,14 @@ namespace ClashRoyale.Player
         }
 
         /// <summary>
-        /// One Mega Knight arm in first person: a thick plated forearm angling up from the
-        /// bottom corner of the screen, ending in a huge riveted iron-ball fist. Built
-        /// inside its own VmArmL / VmArmR group at the fist position.
+        /// One Mega Knight fist in first person: just a big riveted iron-ball fist, no
+        /// forearm. Built inside its own VmArmL / VmArmR group so the two fists can
+        /// spread on the windup and converge on the slam.
         /// </summary>
         private static void BuildViewModelMegaArm(Transform root, int side)
         {
             Color steel = new Color(0.62f, 0.66f, 0.74f);
             Color steelDark = new Color(0.33f, 0.37f, 0.45f);
-            Color iron = new Color(0.25f, 0.26f, 0.30f);
             string tag = side < 0 ? "L" : "R";
 
             GameObject group = new GameObject("VmArm" + tag);
@@ -496,23 +495,15 @@ namespace ClashRoyale.Player
             group.transform.localPosition = new Vector3(0.30f * side, 0f, 0f);
             Transform arm = group.transform;
 
-            // Thick forearm dropping diagonally out of the bottom corner.
-            VmPart(PrimitiveType.Cylinder, "VmForearm" + tag, arm, new Vector3(0.16f * side, -0.42f, -0.06f),
-                new Vector3(0.30f, 0.42f, 0.30f), iron, Quaternion.Euler(0f, 0f, -24f * side));
-            VmPart(PrimitiveType.Sphere, "VmElbow" + tag, arm, new Vector3(0.2f * side, -0.55f, -0.06f),
-                Vector3.one * 0.28f, steelDark);
-            // Steel wrist band, then the fist: a big iron ball with a knuckle plate.
-            VmPart(PrimitiveType.Cylinder, "VmWrist" + tag, arm, new Vector3(0.03f * side, -0.18f, 0f),
-                new Vector3(0.30f, 0.07f, 0.30f), steelDark);
-            VmPart(PrimitiveType.Sphere, "VmFist" + tag, arm, Vector3.zero, Vector3.one * 0.42f, steelDark);
-            VmPart(PrimitiveType.Cube, "VmKnuckle" + tag, arm, new Vector3(0f, 0.04f, 0.19f),
-                new Vector3(0.26f, 0.22f, 0.06f), steel, Quaternion.Euler(-12f, 0f, 0f));
-            VmPart(PrimitiveType.Cube, "VmKnuckleLow" + tag, arm, new Vector3(0f, -0.1f, 0.17f),
-                new Vector3(0.22f, 0.08f, 0.05f), steel);
-            VmPart(PrimitiveType.Cube, "VmRivetIn" + tag, arm, new Vector3(-0.17f * side, -0.02f, 0.12f),
-                Vector3.one * 0.06f, steel);
-            VmPart(PrimitiveType.Cube, "VmRivetOut" + tag, arm, new Vector3(0.17f * side, -0.02f, 0.12f),
-                Vector3.one * 0.06f, steel);
+            VmPart(PrimitiveType.Sphere, "VmFist" + tag, arm, Vector3.zero, Vector3.one * 0.52f, steelDark);
+            VmPart(PrimitiveType.Cube, "VmKnuckle" + tag, arm, new Vector3(0f, 0.05f, 0.23f),
+                new Vector3(0.32f, 0.27f, 0.06f), steel, Quaternion.Euler(-12f, 0f, 0f));
+            VmPart(PrimitiveType.Cube, "VmKnuckleLow" + tag, arm, new Vector3(0f, -0.12f, 0.21f),
+                new Vector3(0.27f, 0.10f, 0.05f), steel);
+            VmPart(PrimitiveType.Cube, "VmRivetIn" + tag, arm, new Vector3(-0.21f * side, -0.02f, 0.14f),
+                Vector3.one * 0.07f, steel);
+            VmPart(PrimitiveType.Cube, "VmRivetOut" + tag, arm, new Vector3(0.21f * side, -0.02f, 0.14f),
+                Vector3.one * 0.07f, steel);
         }
 
         private static GameObject VmPart(

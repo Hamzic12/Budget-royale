@@ -585,10 +585,11 @@ namespace ClashRoyale.Units
                 }
                 else
                 {
-                    // Overhead hammer smash: both iron fists rise behind the head on the
-                    // long windup, then drive straight down in front of the body.
-                    armX = -158f * wind - 20f * strike;
-                    armZ = 20f * wind;
+                    // Overhead hammer smash: the whole straight arms rotate as one piece around
+                    // the shoulders - fists rise behind the head on the long windup, then the
+                    // arm axis drives down-forward into the ground in front of the body.
+                    armX = -160f * wind - 38f * strike;
+                    armZ = 10f * wind;
                     bodyPitch += -14f * wind + 23f * strike;
                     bodyLunge += 0.13f * strike;
                     bodyRise = 0.07f * wind;

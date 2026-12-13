@@ -310,28 +310,29 @@ namespace ClashRoyale.Units
         }
 
         /// <summary>
-        /// Mega Knight's arm: heavy plated upper arm and forearm, ending in a huge riveted
-        /// iron ball fist (boxing-glove shaped, but solid steel). Built inside an
-        /// ArmGroupL / ArmGroupR pivot at the shoulder.
+        /// Mega Knight's arm: one thick straight arm hanging from the shoulder (slightly
+        /// outward), with a plated bracer around the forearm and wrist, and the huge iron
+        /// ball fist sitting at the very end of the arm, down low. Built inside an
+        /// ArmGroupL / ArmGroupR pivot at the shoulder so the whole arm swings as one piece.
         /// </summary>
         private static void MegaFistArm(Transform root, int side, Color team)
         {
             string tag = side < 0 ? "L" : "R";
             Transform arm = Empty("ArmGroup" + tag, root, new Vector3(0.5f * side, 1.32f, 0f));
+            float x = 0.04f * side; // arm axis, straight down and very slightly outward
 
-            Pill("UpperArm" + tag, arm, new Vector3(-0.02f * side, -0.13f, 0f), 0.30f, 0.30f, Iron,
-                Quaternion.Euler(0f, 0f, 9f * side));
-            Ball("Elbow" + tag, arm, new Vector3(-0.05f * side, -0.31f, 0.01f), Vector3.one * 0.34f, SteelDark);
-            Pill("Forearm" + tag, arm, new Vector3(-0.06f * side, -0.48f, 0.02f), 0.36f, 0.30f, Iron,
-                Quaternion.Euler(0f, 0f, -5f * side));
+            // One continuous thick arm from shoulder to wrist (no segmented pieces).
+            Pill("Arm" + tag, arm, new Vector3(x, -0.32f, 0f), 0.32f, 0.68f, Iron);
+            // Plated bracer sleeve around the lower forearm.
+            Tube("Bracer" + tag, arm, new Vector3(x, -0.50f, 0f), 0.40f, 0.24f, SteelDark);
 
-            // Team-coloured wrist wrap, then the fist itself.
-            Tube("Wrist" + tag, arm, new Vector3(-0.07f * side, -0.61f, 0.03f), 0.36f, 0.07f, team);
-            Ball("Fist" + tag, arm, new Vector3(-0.07f * side, -0.76f, 0.05f), Vector3.one * 0.48f, SteelDark);
-            Box("Knuckle" + tag, arm, new Vector3(-0.07f * side, -0.72f, 0.27f), new Vector3(0.30f, 0.26f, 0.06f), Steel);
-            Box("KnuckleLow" + tag, arm, new Vector3(-0.07f * side, -0.88f, 0.24f), new Vector3(0.26f, 0.10f, 0.05f), Steel);
-            Box("RivetIn" + tag, arm, new Vector3(0.13f * side, -0.78f, 0.10f), Vector3.one * 0.07f, Steel);
-            Box("RivetOut" + tag, arm, new Vector3(-0.27f * side, -0.78f, 0.10f), Vector3.one * 0.07f, Steel);
+            // Team-coloured wrist wrap, then the fist ball at the bottom end of the arm.
+            Tube("Wrist" + tag, arm, new Vector3(x, -0.66f, 0.01f), 0.38f, 0.08f, team);
+            Ball("Fist" + tag, arm, new Vector3(x, -0.84f, 0.03f), Vector3.one * 0.48f, SteelDark);
+            Box("Knuckle" + tag, arm, new Vector3(x, -0.80f, 0.25f), new Vector3(0.32f, 0.26f, 0.06f), Steel);
+            Box("KnuckleLow" + tag, arm, new Vector3(x, -0.97f, 0.22f), new Vector3(0.27f, 0.10f, 0.05f), Steel);
+            Box("RivetIn" + tag, arm, new Vector3(x - 0.20f * side, -0.86f, 0.10f), Vector3.one * 0.07f, Steel);
+            Box("RivetOut" + tag, arm, new Vector3(x + 0.20f * side, -0.86f, 0.10f), Vector3.one * 0.07f, Steel);
         }
 
         // ---------------------------------------------------------------- Ice & air
