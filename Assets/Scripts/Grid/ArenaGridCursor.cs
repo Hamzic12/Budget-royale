@@ -357,7 +357,23 @@ namespace ClashRoyale.Grid
             }
             else
             {
-                TroopVisuals.Build(card, activeTeam, _ghostRoot.transform);
+                if (card.spawnCount > 1)
+                {
+                    // Hover shows the whole gang in the same triangle formation used on spawn
+                    // (0.55 tile spacing; ghost root is scaled by visualScale, so counter-scale).
+                    float inv = 1f / Mathf.Max(0.01f, card.visualScale);
+                    for (int i = 0; i < card.spawnCount; i++)
+                    {
+                        GameObject sub = new GameObject($"GhostTroop{i}");
+                        sub.transform.SetParent(_ghostRoot.transform, false);
+                        sub.transform.localPosition = UnitSpawner.GetFormationOffset(i, card.spawnCount, activeTeam) * inv;
+                        TroopVisuals.Build(card, activeTeam, sub.transform);
+                    }
+                }
+                else
+                {
+                    TroopVisuals.Build(card, activeTeam, _ghostRoot.transform);
+                }
             }
 
             // Mega Knight: preview his spawn/jump smash radius under the ghost so the player

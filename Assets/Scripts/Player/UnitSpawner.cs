@@ -126,17 +126,41 @@ namespace ClashRoyale.Player
             deckManager.ConsumeSelectedCard();
         }
 
+        /// <summary>
+        /// Formation offset for multi-troop spawns (hover ghost uses the same layout):
+        /// pairs stand side by side, trios form a triangle pointing at the enemy - all with
+        /// 0.55 tile spacing between neighbours. Index 0 is the front/left slot.
+        /// </summary>
+        public static Vector3 GetFormationOffset(int index, int count, TeamSide team)
+        {
+            const float spacing = 0.55f;
+            float fwd = team == TeamSide.Player ? 1f : -1f;
+            if (count == 2)
+            {
+                return new Vector3(index == 0 ? -spacing * 0.5f : spacing * 0.5f, 0f, 0f);
+            }
+            if (count == 3)
+            {
+                float frontZ = spacing * 0.577f;  // centroid of an equilateral triangle
+                float backZ = -spacing * 0.289f;
+                if (index == 0) return new Vector3(0f, 0f, frontZ * fwd);
+                if (index == 1) return new Vector3(-spacing * 0.5f, 0f, backZ * fwd);
+                return new Vector3(spacing * 0.5f, 0f, backZ * fwd);
+            }
+            if (count > 1)
+            {
+                float angle = (index / (float)count) * Mathf.PI * 2f;
+                return new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle)) * spacing;
+            }
+            return Vector3.zero;
+        }
+
         private System.Collections.Generic.List<UnitController> SpawnGroup(UnitStats stats, int count, Vector3 center, TeamSide team, float ringOffset)
         {
             var spawnedList = new System.Collections.Generic.List<UnitController>();
             for (int i = 0; i < count; i++)
             {
-                Vector3 offset = Vector3.zero;
-                if (count > 1)
-                {
-                    float angle = (i / (float)count) * Mathf.PI * 2f + ringOffset;
-                    offset = new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle)) * 0.65f;
-                }
+                Vector3 offset = GetFormationOffset(i, count, team);
 
                 Vector3 pos = center + offset;
                 if (!stats.isFlying && stats.category != CardCategory.Building &&
