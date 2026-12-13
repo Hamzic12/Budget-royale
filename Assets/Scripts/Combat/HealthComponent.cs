@@ -98,7 +98,8 @@ namespace ClashRoyale.Combat
             GameObject lblGo = new GameObject("HpLabel");
             lblGo.transform.SetParent(_barRoot, false);
             lblGo.transform.localPosition = new Vector3(0f, 0.34f, 0f);
-            lblGo.transform.localScale = Vector3.one * 0.015f;
+            // Squashed 20% vertically: at matched X/Y scale the digits rendered stretched tall.
+            lblGo.transform.localScale = new Vector3(0.015f, 0.012f, 0.015f);
 
             Canvas c = lblGo.AddComponent<Canvas>();
             c.renderMode = RenderMode.WorldSpace;

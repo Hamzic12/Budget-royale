@@ -185,8 +185,8 @@ namespace ClashRoyale.UI
             var scoreRt = scoreText != null ? scoreText.transform.parent as RectTransform : null;
             float dropX = scoreRt != null ? scoreRt.anchoredPosition.x : -235f;
             float dropY = scoreRt != null
-                ? scoreRt.anchoredPosition.y - scoreRt.sizeDelta.y * 0.5f - 8f - 27f
-                : -89f;
+                ? scoreRt.anchoredPosition.y - scoreRt.sizeDelta.y * 0.5f - 8f - 31f
+                : -93f;
             dropRt.anchoredPosition = new Vector2(dropX, dropY);
 
             // Pink droplet: rotated square (diamond) with a little tip on top.
@@ -232,6 +232,9 @@ namespace ClashRoyale.UI
             _elixirDropText.color = Color.white;
             _elixirDropText.raycastTarget = false;
             _elixirDropText.text = "1x";
+
+            // Whole droplet (body, tip and label) 12% bigger.
+            drop.transform.localScale = Vector3.one * 1.12f;
         }
 
         private void OnEnable()
