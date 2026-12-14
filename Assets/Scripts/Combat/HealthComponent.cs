@@ -98,8 +98,8 @@ namespace ClashRoyale.Combat
             GameObject lblGo = new GameObject("HpLabel");
             lblGo.transform.SetParent(_barRoot, false);
             lblGo.transform.localPosition = new Vector3(0f, 0.34f, 0f);
-            // Squashed 20% vertically: at matched X/Y scale the digits rendered stretched tall.
-            lblGo.transform.localScale = new Vector3(0.015f, 0.012f, 0.015f);
+            // Squashed vertically (twice by 20%): at matched X/Y scale the digits rendered stretched tall.
+            lblGo.transform.localScale = new Vector3(0.015f, 0.0096f, 0.015f);
 
             Canvas c = lblGo.AddComponent<Canvas>();
             c.renderMode = RenderMode.WorldSpace;
@@ -115,9 +115,9 @@ namespace ClashRoyale.Combat
             _hpLabel.alignment = TextAnchor.MiddleCenter;
             _hpLabel.color = Color.white;
 
-            Shadow shadow = lblGo.AddComponent<Shadow>();
-            shadow.effectColor = new Color(0f, 0f, 0f, 0.55f);
-            shadow.effectDistance = new Vector2(1.5f, -1.5f);
+            Outline outline = lblGo.AddComponent<Outline>();
+            outline.effectColor = new Color(0f, 0f, 0f, 0.85f);
+            outline.effectDistance = new Vector2(2.5f, -2.5f);
         }
 
         public void SetHealthBarVisible(bool visible)
