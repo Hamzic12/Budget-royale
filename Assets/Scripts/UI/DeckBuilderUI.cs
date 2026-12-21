@@ -36,6 +36,11 @@ namespace ClashRoyale.UI
         [SerializeField] private Sprite cardSprite;
 
         private readonly List<UnitStats> _workingDeck = new List<UnitStats>();
+        // Catalog filter/sort: cost filter (-1 = all) and elixir sort direction.
+        private int _costFilter = -1;
+        private bool _sortAscending = true;
+        private Text _costFilterText;
+        private Text _sortText;
         private Font _uiFont;
         private bool _pausedGame;
         private float _previousTimeScale = 1f;
@@ -67,6 +72,70 @@ namespace ClashRoyale.UI
             if (windowRoot != null)
             {
                 windowRoot.SetActive(false);
+            }
+
+            CreateCatalogFilterControls();
+        }
+
+        /// <summary>
+        /// Runtime-built controls next to the catalog header: a cost filter button
+        /// (cycles All -> 1 -> 2 -> ... -> 7) and a sort direction toggle whose
+        /// arrow flips between ascending and descending elixir cost.
+        /// </summary>
+        private void CreateCatalogFilterControls()
+        {
+            Transform panel = windowRoot != null ? windowRoot.transform.Find("Panel") : null;
+            if (panel == null) return;
+
+            CreateCatalogButton(panel, new Vector2(185f, -222f), new Vector2(150f, 28f), CycleCostFilter, out _costFilterText);
+            CreateCatalogButton(panel, new Vector2(345f, -222f), new Vector2(120f, 28f), ToggleSortDirection, out _sortText);
+            UpdateFilterLabels();
+        }
+
+        private void CreateCatalogButton(Transform parent, Vector2 anchoredPos, Vector2 size, Action onClick, out Text label)
+        {
+            GameObject go = new GameObject("CatalogFilterButton", typeof(RectTransform), typeof(Image), typeof(Button));
+            go.transform.SetParent(parent, false);
+            var rt = go.GetComponent<RectTransform>();
+            rt.anchorMin = new Vector2(0.5f, 1f);
+            rt.anchorMax = new Vector2(0.5f, 1f);
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.anchoredPosition = anchoredPos;
+            rt.sizeDelta = size;
+            Image img = go.GetComponent<Image>();
+            img.color = new Color(0.16f, 0.2f, 0.3f, 1f);
+            Button btn = go.GetComponent<Button>();
+            btn.onClick.AddListener(() => onClick());
+            label = null;
+            AddLabel(go.transform, "", 13, TextAnchor.MiddleCenter, Vector2.zero, Vector2.one);
+            label = go.GetComponentInChildren<Text>();
+        }
+
+        private void CycleCostFilter()
+        {
+            int[] steps = { -1, 1, 2, 3, 4, 5, 6, 7 };
+            int idx = System.Array.IndexOf(steps, _costFilter);
+            _costFilter = steps[(idx + 1) % steps.Length];
+            UpdateFilterLabels();
+            RefreshUI();
+        }
+
+        private void ToggleSortDirection()
+        {
+            _sortAscending = !_sortAscending;
+            UpdateFilterLabels();
+            RefreshUI();
+        }
+
+        private void UpdateFilterLabels()
+        {
+            if (_costFilterText != null)
+            {
+                _costFilterText.text = _costFilter < 0 ? "Cost: All" : $"Cost: {_costFilter}";
+            }
+            if (_sortText != null)
+            {
+                _sortText.text = _sortAscending ? "^ Asc" : "v Desc";
             }
         }
 
@@ -222,7 +291,22 @@ namespace ClashRoyale.UI
             RebuildCardList(activeDeckContainer, _workingDeck, true);
             if (cardDatabase != null)
             {
-                RebuildCardList(catalogContainer, cardDatabase.allCards, false);
+                // Catalog filtered by elixir cost and sorted in the chosen direction.
+                var catalog = new List<UnitStats>();
+                foreach (UnitStats card in cardDatabase.allCards)
+                {
+                    if (card == null) continue;
+                    if (_costFilter >= 0 && card.elixirCost != _costFilter) continue;
+                    catalog.Add(card);
+                }
+                catalog.Sort((a, b) =>
+                {
+                    int byCost = _sortAscending
+                        ? a.elixirCost.CompareTo(b.elixirCost)
+                        : b.elixirCost.CompareTo(a.elixirCost);
+                    return byCost != 0 ? byCost : string.Compare(a.unitName, b.unitName, StringComparison.Ordinal);
+                });
+                RebuildCardList(catalogContainer, catalog, false);
             }
         }
 
