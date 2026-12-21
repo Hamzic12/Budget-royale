@@ -349,7 +349,7 @@ namespace ClashRoyale.Player
             {
                 // Ranged viewmodels sit a bit more centred / higher than the melee weapon.
                 _viewModelBasePos = unitName == "Princess"
-                    ? new Vector3(0.30f, -0.42f, 1.05f)
+                    ? new Vector3(0.38f, -0.40f, 0.92f)
                     : unitName == "Wizard"
                         ? new Vector3(0.48f, -0.46f, 0.88f)
                         : unitName == "Musketeer"
@@ -655,13 +655,7 @@ namespace ClashRoyale.Player
                     // right toward the straight string, arrow nocked on the grip pointing
                     // straight ahead (+Z, where the shots go).
                     GameObject fbxBow = FbxModels.Instantiate("weapons/Weapon_Princess_Bow", root, TeamSide.Player);
-                    if (fbxBow != null)
-                    {
-                        fbxBow.transform.localPosition = new Vector3(-0.16f, -0.04f, 0.10f);
-                        fbxBow.transform.localScale *= 0.8f;
-                        // Aim the nocked arrow straight down the view centre.
-                        fbxBow.transform.localRotation = Quaternion.Euler(0f, 20f, 0f) * fbxBow.transform.localRotation;
-                    }
+                    if (fbxBow != null) { fbxBow.transform.localPosition = new Vector3(-0.10f, 0f, 0.02f); }
                     else
                     {
                     VmPart(PrimitiveType.Cube, "VmBowGrip", root, new Vector3(-0.10f, 0f, 0.02f), new Vector3(0.055f, 0.22f, 0.06f), wood);
