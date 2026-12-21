@@ -370,7 +370,7 @@ namespace ClashRoyale.Combat
             GameObject go = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
             go.name = "StringBendSegment";
             Collider col = go.GetComponent<Collider>();
-            if (col != null) Destroy(col);
+            if (col != null) DestroyImmediate(col);
             go.transform.SetParent(bow, false);
             Renderer rend = go.GetComponent<Renderer>();
             if (rend != null)
