@@ -505,9 +505,12 @@ namespace ClashRoyale.Player
                     figure8Roll - _strafeTilt + 5f * wind - 7f * strike);
 
                 // Fists spread wide while raised, then converge together on the slam.
-                float spread = 0.09f * wind - 0.13f * strike;
-                if (_vmArmL != null) _vmArmL.localPosition = new Vector3(-0.30f - spread, 0.05f * wind - 0.03f * strike, 0f);
-                if (_vmArmR != null) _vmArmR.localPosition = new Vector3(0.30f + spread, 0.05f * wind - 0.03f * strike, 0f);
+                // During the Mega Knight jump both hands stay raised overhead until landing
+                // (jumpRaise fades back to 0 exactly as JumpProgress reaches 1).
+                float spread = 0.09f * wind - 0.13f * strike + jumpRaise * 0.10f;
+                float armY = 0.05f * wind - 0.03f * strike + jumpRaise * 0.38f;
+                if (_vmArmL != null) _vmArmL.localPosition = new Vector3(-0.58f - spread, armY, 0f);
+                if (_vmArmR != null) _vmArmR.localPosition = new Vector3(0.58f + spread, armY, 0f);
             }
             else if (_viewModelUnitName == "Princess" || _viewModelUnitName == "Wizard" || _viewModelUnitName == "Witch" || _viewModelUnitName == "Musketeer")
             {
@@ -619,7 +622,10 @@ namespace ClashRoyale.Player
                     VmPart(PrimitiveType.Cube, "VmBowString", root, new Vector3(0.17f, 0f, -0.01f), new Vector3(0.014f, 1.02f, 0.014f), bone);
                     VmPart(PrimitiveType.Sphere, "VmBowHand", root, new Vector3(-0.10f, 0f, -0.06f), Vector3.one * 0.16f, skin);
                     }
-                    // Nocked arrow (own group so it can draw back and release).
+                    // Nocked arrow (own group so it can draw back and release). Skipped when
+                    // the FBX bow already carries an arrow - two arrows looked wrong.
+                    if (fbxBow == null)
+                    {
                     GameObject arrowGroup = new GameObject("VmArrow");
                     arrowGroup.transform.SetParent(root, false);
                     arrowGroup.transform.localPosition = new Vector3(-0.06f, 0f, 0.02f);
@@ -627,6 +633,7 @@ namespace ClashRoyale.Player
                     VmPart(PrimitiveType.Sphere, "VmArrowTip", arrowGroup.transform, new Vector3(0f, 0f, 0.50f), new Vector3(0.05f, 0.05f, 0.16f), steel);
                     VmPart(PrimitiveType.Cube, "VmFletchV", arrowGroup.transform, new Vector3(0f, 0f, -0.14f), new Vector3(0.02f, 0.12f, 0.10f), accent);
                     VmPart(PrimitiveType.Cube, "VmFletchH", arrowGroup.transform, new Vector3(0f, 0f, -0.14f), new Vector3(0.12f, 0.02f, 0.10f), accent);
+                    }
                     break;
                 case "Wizard":
                     // Sleeved hand thrust forward with an open palm facing the target - the
@@ -728,7 +735,8 @@ namespace ClashRoyale.Player
 
             GameObject group = new GameObject("VmArm" + tag);
             group.transform.SetParent(root, false);
-            group.transform.localPosition = new Vector3(0.30f * side, 0f, 0f);
+            // Fists sit well apart so the two maces read as separate weapons.
+            group.transform.localPosition = new Vector3(0.58f * side, 0f, 0f);
             Transform arm = group.transform;
 
             if (FbxModels.Instantiate("weapons/Weapon_MegaKnight_Mace", arm, TeamSide.Player) != null) return;

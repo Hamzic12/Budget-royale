@@ -60,7 +60,9 @@ namespace ClashRoyale.Combat
             go.transform.position = origin;
 
             Vector3 travel = end - origin;
-            if (travel.sqrMagnitude > 0.001f)
+            // Princess arrows orient themselves along their ballistic curve in Update,
+            // so the root stays unrotated for them.
+            if (kind != Kind.PrincessArrows && travel.sqrMagnitude > 0.001f)
             {
                 go.transform.rotation = Quaternion.LookRotation(travel.normalized);
                 // No muzzle flash for casters/arrows: the glowing projectile itself is the
@@ -105,15 +107,23 @@ namespace ClashRoyale.Combat
 
             if (_kind == Kind.PrincessArrows)
             {
-                Vector3 pos = Vector3.Lerp(_start, _end, t);
-                pos.y += Mathf.Sin(t * Mathf.PI) * _peakHeight;
-                transform.position = pos;
-
+                // Each arrow flies its own parabola and pitches along the curve:
+                // steep launch, flat over the apex, diving into the ground.
                 if (_arrows != null)
                 {
                     for (int i = 0; i < _arrows.Length; i++)
                     {
-                        _arrows[i].localPosition = Vector3.Lerp(_arrowStartOffsets[i], _arrowLandOffsets[i], t);
+                        Vector3 a = _start + _arrowStartOffsets[i];
+                        Vector3 b = _end + _arrowLandOffsets[i];
+                        Vector3 pos = PrincessArrowPoint(a, b, t);
+                        Vector3 ahead = PrincessArrowPoint(a, b, Mathf.Min(1f, t + 0.03f));
+                        Vector3 behind = PrincessArrowPoint(a, b, Mathf.Max(0f, t - 0.03f));
+                        _arrows[i].position = pos;
+                        Vector3 dir = ahead - behind;
+                        if (dir.sqrMagnitude > 0.000001f)
+                        {
+                            _arrows[i].rotation = Quaternion.LookRotation(dir.normalized);
+                        }
                     }
                 }
             }
@@ -175,21 +185,30 @@ namespace ClashRoyale.Combat
             Part(PrimitiveType.Sphere, "WitchOrbit2", root, new Vector3(-0.30f, -0.15f, -0.10f), Vector3.one * 0.10f, new Color(0.62f, 0.30f, 0.95f));
         }
 
+        private Vector3 PrincessArrowPoint(Vector3 a, Vector3 b, float t)
+        {
+            Vector3 p = Vector3.Lerp(a, b, t);
+            p.y += Mathf.Sin(t * Mathf.PI) * _peakHeight;
+            return p;
+        }
+
         private void BuildPrincessArrows(Transform root)
         {
-            _arrows = new Transform[4];
-            _arrowStartOffsets = new Vector3[4];
-            _arrowLandOffsets = new Vector3[4];
+            // Five arrows: one dead-centre plus one at each corner of the splash area.
+            _arrows = new Transform[5];
+            _arrowStartOffsets = new Vector3[5];
+            _arrowLandOffsets = new Vector3[5];
 
             Vector3[] landOffsets =
             {
+                Vector3.zero,
                 new Vector3(0.9f, 0f, 0.9f),
                 new Vector3(-0.9f, 0f, 0.9f),
                 new Vector3(0.9f, 0f, -0.9f),
                 new Vector3(-0.9f, 0f, -0.9f)
             };
 
-            for (int i = 0; i < 4; i++)
+            for (int i = 0; i < landOffsets.Length; i++)
             {
                 Vector3 startOffset = landOffsets[i] * 0.08f;
                 _arrowStartOffsets[i] = startOffset;

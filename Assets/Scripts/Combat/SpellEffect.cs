@@ -238,10 +238,14 @@ namespace ClashRoyale.Combat
 
             SpellEffect fx = go.AddComponent<SpellEffect>();
 
-            if (FbxModels.Instantiate("TheLog", go.transform, team) != null)
+            GameObject fbxLog = FbxModels.Instantiate("TheLog", go.transform, team);
+            if (fbxLog != null)
             {
-                // FBX log already lies across X with its centre ~0.45 above the ground;
-                // rolls around world X while travelling (see RollingLog update).
+                // Centre the mesh on the roll axis: zero the exporter's baked root
+                // offset and lift the whole log by its radius, so rolling rotates
+                // around the log's own centre instead of orbiting underground.
+                fbxLog.transform.localPosition = Vector3.zero;
+                go.transform.position = startPos + Vector3.up * 0.45f;
                 fx._fbxLog = true;
             }
             else
