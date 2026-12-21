@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using ClashRoyale.Grid;
+using ClashRoyale.Units;
 using UnityEngine;
 
 namespace ClashRoyale.Combat
@@ -65,12 +66,24 @@ namespace ClashRoyale.Combat
 
             if (isKingTower)
             {
-                BuildKing(model, teamColor, forward, out turretHead, out kingCannonVisual, out firePoint);
+                BuildKing(model, team, teamColor, forward, out turretHead, out kingCannonVisual, out firePoint);
             }
             else
             {
                 BuildPrincess(model, teamColor, forward, out turretHead, out firePoint);
             }
+        }
+
+        private static Transform FindDeep(Transform root, string targetName)
+        {
+            if (root == null) return null;
+            if (root.name == targetName) return root;
+            foreach (Transform child in root)
+            {
+                Transform found = FindDeep(child, targetName);
+                if (found != null) return found;
+            }
+            return null;
         }
 
         private static float InverseScale(float value)
@@ -222,6 +235,7 @@ namespace ClashRoyale.Combat
 
         private static void BuildKing(
             Transform model,
+            TeamSide team,
             Color teamColor,
             float forward,
             out Transform turretHead,
@@ -282,8 +296,10 @@ namespace ClashRoyale.Combat
                 }
             }
 
-            // Sleeping/waiting King behind the cannon position.
+            // Sleeping/waiting King behind the cannon position (Blender FBX seated king).
             Transform king = Empty("KingFigure", model, new Vector3(0f, 2.73f, -forward * 0.42f), forward < 0f ? 180f : 0f);
+            if (FbxModels.Instantiate("King", king, team) == null)
+            {
             Tube("KingRobe", king, new Vector3(0f, 0.35f, 0f), 0.78f, 0.70f, teamColor);
             Box("KingTorso", king, new Vector3(0f, 0.92f, 0f), new Vector3(0.64f, 0.55f, 0.42f), StoneDark);
             Box("KingChestTrim", king, new Vector3(0f, 1.05f, 0.22f), new Vector3(0.46f, 0.14f, 0.05f), teamColor);
@@ -304,11 +320,24 @@ namespace ClashRoyale.Combat
             Box("KingCrownPointM", king, new Vector3(0f, 1.86f, 0f), new Vector3(0.07f, 0.22f, 0.07f), Gold);
             Box("KingCrownPointR", king, new Vector3(0.14f, 1.82f, 0f), new Vector3(0.07f, 0.18f, 0.07f), Gold);
             Ball("KingCrownGem", king, new Vector3(0f, 1.66f, 0.24f), Vector3.one * 0.09f, teamColor, null, false, true);
+            }
 
             // Cannon that appears/aims only after the King Tower wakes up.
             Transform cannon = Empty("KingCannon", model, new Vector3(0f, 2.73f, forward * 1.02f), forward < 0f ? 180f : 0f);
             turretHead = cannon;
             kingCannonVisual = cannon.gameObject;
+
+            GameObject kingCannonFbx = FbxModels.Instantiate("KingTowerCannon", cannon, team);
+            if (kingCannonFbx != null)
+            {
+                // Authored ~1.0 wide; scale up to the primitive cannon's platform presence.
+                kingCannonFbx.transform.localScale *= 2.2f;
+                Transform fbxTurret = FindDeep(kingCannonFbx.transform, "Turret");
+                if (fbxTurret != null) turretHead = fbxTurret;
+                firePoint = Empty("FirePoint", cannon, new Vector3(0f, 0.50f, 1.28f), 0f);
+            }
+            else
+            {
 
             Box("KingCannonCarriage", cannon, new Vector3(0f, 0.22f, 0f), new Vector3(0.66f, 0.30f, 0.90f), Iron);
             Box("KingCannonTop", cannon, new Vector3(0f, 0.42f, 0.05f), new Vector3(0.50f, 0.18f, 0.62f), StoneDark);
@@ -320,6 +349,7 @@ namespace ClashRoyale.Combat
             Ball("KingCannonBreech", cannon, new Vector3(0f, 0.48f, -0.08f), Vector3.one * 0.18f, StoneDark);
 
             firePoint = Empty("FirePoint", cannon, new Vector3(0f, 0.50f, 1.28f), 0f);
+            }
             kingCannonVisual.SetActive(false);
         }
 

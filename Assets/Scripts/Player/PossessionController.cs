@@ -581,11 +581,13 @@ namespace ClashRoyale.Player
             switch (unitName)
             {
                 case "Hog Rider":
+                    if (FbxModels.Instantiate("weapons/Weapon_HogRider_Hammer", root, TeamSide.Player) != null) break;
                     VmPart(PrimitiveType.Cylinder, "VmHandle", root, Vector3.zero, new Vector3(0.06f, 0.30f, 0.06f), wood);
                     VmPart(PrimitiveType.Cube, "VmHammerHead", root, new Vector3(0f, 0.22f, 0f), new Vector3(0.34f, 0.26f, 0.26f), iron);
                     VmPart(PrimitiveType.Cylinder, "VmHammerBand", root, new Vector3(0f, 0.22f, 0f), new Vector3(0.30f, 0.08f, 0.30f), gold, Quaternion.Euler(90f, 0f, 0f));
                     break;
                 case "P.E.K.K.A":
+                    if (FbxModels.Instantiate("weapons/Weapon_PEKKA_Broadsword", root, TeamSide.Player) != null) break;
                     // Same huge sword as third person: dark grip, gold guard, long glowing
                     // black-pink blade - twisted as a whole so the edge faces forward.
                     Transform pekkaVm = VmSwordGroup(root);
@@ -604,6 +606,10 @@ namespace ClashRoyale.Player
                     // Readable FP bow in screen profile: grip bulges to the left, limbs curve
                     // right toward the straight string, arrow nocked on the grip pointing
                     // straight ahead (+Z, where the shots go).
+                    GameObject fbxBow = FbxModels.Instantiate("weapons/Weapon_Princess_Bow", root, TeamSide.Player);
+                    if (fbxBow != null) { fbxBow.transform.localPosition = new Vector3(-0.10f, 0f, 0.02f); }
+                    else
+                    {
                     VmPart(PrimitiveType.Cube, "VmBowGrip", root, new Vector3(-0.10f, 0f, 0.02f), new Vector3(0.055f, 0.22f, 0.06f), wood);
                     VmPart(PrimitiveType.Cube, "VmBowWrap", root, new Vector3(-0.10f, 0f, 0.02f), new Vector3(0.07f, 0.09f, 0.075f), gold);
                     VmPart(PrimitiveType.Cube, "VmBowMidU", root, new Vector3(-0.06f, 0.20f, 0.01f), new Vector3(0.045f, 0.34f, 0.05f), wood, Quaternion.Euler(0f, 0f, -24f));
@@ -612,6 +618,7 @@ namespace ClashRoyale.Player
                     VmPart(PrimitiveType.Cube, "VmBowTipD", root, new Vector3(0.06f, -0.42f, 0f), new Vector3(0.04f, 0.28f, 0.04f), wood, Quaternion.Euler(0f, 0f, 52f));
                     VmPart(PrimitiveType.Cube, "VmBowString", root, new Vector3(0.17f, 0f, -0.01f), new Vector3(0.014f, 1.02f, 0.014f), bone);
                     VmPart(PrimitiveType.Sphere, "VmBowHand", root, new Vector3(-0.10f, 0f, -0.06f), Vector3.one * 0.16f, skin);
+                    }
                     // Nocked arrow (own group so it can draw back and release).
                     GameObject arrowGroup = new GameObject("VmArrow");
                     arrowGroup.transform.SetParent(root, false);
@@ -631,8 +638,15 @@ namespace ClashRoyale.Player
                     VmPart(PrimitiveType.Cylinder, "VmFinger3", root, new Vector3(0.04f, 0.18f, 0.21f), new Vector3(0.055f, 0.17f, 0.055f), skin, Quaternion.Euler(70f, 0f, 0f));
                     VmPart(PrimitiveType.Cylinder, "VmFinger4", root, new Vector3(0.12f, 0.17f, 0.20f), new Vector3(0.055f, 0.15f, 0.055f), skin, Quaternion.Euler(70f, 0f, 0f));
                     VmPart(PrimitiveType.Sphere, "VmThumb", root, new Vector3(-0.19f, 0.10f, 0.14f), Vector3.one * 0.10f, skin);
+                    GameObject wizardOrb = FbxModels.Instantiate("WizardOrb", root, TeamSide.Player);
+                    if (wizardOrb != null)
+                    {
+                        wizardOrb.transform.localPosition = new Vector3(0f, 0.12f, 0.32f);
+                        wizardOrb.transform.localScale *= 1.6f;
+                    }
                     break;
                 case "Witch":
+                    if (FbxModels.Instantiate("weapons/Weapon_Witch_Staff", root, TeamSide.Player) != null) break;
                     // Staff thrust forward, ram-skull on top with its face pointing ahead (+Z);
                     // the glowing orb in front of the skull is where the projectiles come from.
                     VmPart(PrimitiveType.Cylinder, "VmStaff", root, new Vector3(0.08f, -0.08f, 0.05f), new Vector3(0.055f, 0.55f, 0.055f), wood, Quaternion.Euler(18f, 0f, 0f));
@@ -650,19 +664,25 @@ namespace ClashRoyale.Player
                     // Same blunderbuss as the third-person model: thick barrel tilted slightly
                     // up, short chunky stock hanging below the breech, wide gold muzzle band.
                     // Right hand on the stock grip, left hand under the barrel.
+                    GameObject fbxMusket = FbxModels.Instantiate("weapons/Weapon_Musketeer_Musket", root, TeamSide.Player);
+                    if (fbxMusket == null)
+                    {
                     VmPart(PrimitiveType.Cylinder, "VmBarrel", root, new Vector3(0f, 0.03f, 0.28f), new Vector3(0.09f, 0.48f, 0.09f), iron, Quaternion.Euler(75f, 0f, 0f));
                     VmPart(PrimitiveType.Cylinder, "VmMuzzleBand", root, new Vector3(0f, 0.11f, 0.59f), new Vector3(0.12f, 0.06f, 0.12f), gold, Quaternion.Euler(75f, 0f, 0f));
                     VmPart(PrimitiveType.Cube, "VmStock", root, new Vector3(0f, -0.14f, -0.10f), new Vector3(0.13f, 0.30f, 0.18f), wood, Quaternion.Euler(-22f, 0f, 0f));
                     VmPart(PrimitiveType.Cube, "VmGrip", root, new Vector3(0f, -0.24f, -0.16f), new Vector3(0.07f, 0.16f, 0.09f), wood, Quaternion.Euler(25f, 0f, 0f));
+                    }
                     VmPart(PrimitiveType.Sphere, "VmHandR", root, new Vector3(0.01f, -0.22f, -0.14f), Vector3.one * 0.15f, skin);
                     VmPart(PrimitiveType.Sphere, "VmHandL", root, new Vector3(0f, -0.07f, 0.34f), Vector3.one * 0.16f, skin);
                     break;
                 case "Goblin":
                 case "Goblin Gang":
+                    if (FbxModels.Instantiate("weapons/Weapon_Goblin_Dagger", root, TeamSide.Player) != null) break;
                     VmPart(PrimitiveType.Cylinder, "VmGrip", root, Vector3.zero, new Vector3(0.05f, 0.12f, 0.05f), wood);
                     VmPart(PrimitiveType.Cube, "VmBlade", root, new Vector3(0f, 0.22f, 0f), new Vector3(0.06f, 0.30f, 0.025f), steel);
                     break;
                 case "Spear Goblin":
+                    if (FbxModels.Instantiate("weapons/Weapon_SpearGoblin_Spear", root, TeamSide.Player) != null) break;
                     VmPart(PrimitiveType.Cylinder, "VmShaft", root, Vector3.zero, new Vector3(0.05f, 0.55f, 0.05f), wood);
                     VmPart(PrimitiveType.Sphere, "VmTip", root, new Vector3(0f, 0.62f, 0f), new Vector3(0.09f, 0.22f, 0.09f), steel);
                     break;
@@ -673,11 +693,20 @@ namespace ClashRoyale.Player
                     BuildViewModelIceGauntletArm(root, 1);
                     break;
                 case "Balloon":
+                    if (FbxModels.Instantiate("weapons/Weapon_Balloon_Bomb", root, TeamSide.Player) != null) break;
                     VmPart(PrimitiveType.Sphere, "VmBomb", root, new Vector3(0f, 0.08f, 0f), Vector3.one * 0.30f, new Color(0.10f, 0.10f, 0.12f));
                     VmPart(PrimitiveType.Cylinder, "VmFuse", root, new Vector3(0.05f, 0.28f, 0f), new Vector3(0.04f, 0.10f, 0.04f), wood, Quaternion.Euler(0f, 0f, -35f));
                     break;
                 default:
                     // Standard sword (Knight etc.): whole weapon twisted so the edge faces forward.
+                    string swordFile = unitName switch
+                    {
+                        "Knight" => "weapons/Weapon_Knight_Sword",
+                        "Skeletons" => "weapons/Weapon_Skeleton_ShortSword",
+                        "Elite Barbarians" => "weapons/Weapon_EliteBarb_Sword",
+                        _ => null,
+                    };
+                    if (swordFile != null && FbxModels.Instantiate(swordFile, root, TeamSide.Player) != null) break;
                     Transform swordVm = VmSwordGroup(root);
                     VmPart(PrimitiveType.Cylinder, "VmGrip", swordVm, Vector3.zero, new Vector3(0.06f, 0.14f, 0.06f), wood);
                     VmPart(PrimitiveType.Cube, "VmGuard", swordVm, new Vector3(0f, 0.12f, 0f), new Vector3(0.24f, 0.045f, 0.07f), gold);
@@ -701,6 +730,8 @@ namespace ClashRoyale.Player
             group.transform.SetParent(root, false);
             group.transform.localPosition = new Vector3(0.30f * side, 0f, 0f);
             Transform arm = group.transform;
+
+            if (FbxModels.Instantiate("weapons/Weapon_MegaKnight_Mace", arm, TeamSide.Player) != null) return;
 
             VmPart(PrimitiveType.Sphere, "VmFist" + tag, arm, Vector3.zero, Vector3.one * 0.52f, steelDark);
             VmPart(PrimitiveType.Cube, "VmKnuckle" + tag, arm, new Vector3(0f, 0.05f, 0.23f),
@@ -729,6 +760,8 @@ namespace ClashRoyale.Player
             group.transform.SetParent(root, false);
             group.transform.localPosition = new Vector3(0.30f * side, 0f, 0f);
             Transform arm = group.transform;
+
+            if (FbxModels.Instantiate("weapons/Weapon_IceGolem_Fist", arm, TeamSide.Player) != null) return;
 
             VmPart(PrimitiveType.Cylinder, "VmWrist" + tag, arm, new Vector3(0f, -0.22f, -0.02f),
                 new Vector3(0.30f, 0.10f, 0.30f), iceDeep);

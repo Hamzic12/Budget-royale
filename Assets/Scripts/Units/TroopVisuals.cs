@@ -41,9 +41,14 @@ namespace ClashRoyale.Units
         private static readonly Color PinkGlow = new Color(1.00f, 0.32f, 0.72f);
         private static readonly Color CyanGlow = new Color(0.35f, 0.90f, 1.00f);
 
-        public static void Build(UnitStats stats, TeamSide team, Transform root)
+        /// <returns>True when the Blender FBX model was used (authored size, no visualScale).</returns>
+        public static bool Build(UnitStats stats, TeamSide team, Transform root)
         {
-            if (stats == null || root == null) return;
+            if (stats == null || root == null) return false;
+
+            // Blender FBX models first (same node names the animator drives); the
+            // primitive builds below remain as fallback for anything unmapped.
+            if (FbxModels.TryBuildTroop(stats, team, root)) return true;
 
             Color teamColor = team == TeamSide.Player
                 ? new Color(0.18f, 0.48f, 0.96f)
@@ -70,6 +75,8 @@ namespace ClashRoyale.Units
                 case "Elite Barbarians": BuildBarbarian(root, teamColor, true); break;
                 default: BuildBarbarian(root, teamColor, false); break;
             }
+
+            return false;
         }
 
         public static void ClearMaterialCaches()

@@ -61,9 +61,10 @@ namespace ClashRoyale.Player
             Vector3 hitPoint = ray.GetPoint(enter);
             if (!arenaGrid.TryWorldToGrid(hitPoint, out Vector2Int coords)) return;
 
-            // Same Clash Royale clamp as the placement ghost: troops/buildings deploy at the
-            // nearest deployable tile (own side, or an unlocked pocket), not the raw mouse tile.
-            if (!card.canDeployAnywhere && card.category != CardCategory.Spell)
+            // Same Clash Royale clamp as the placement ghost: troops/buildings (and the
+            // Log, which follows troop placement rules) deploy at the nearest deployable
+            // tile (own side, or an unlocked pocket), not the raw mouse tile.
+            if (!card.canDeployAnywhere && (card.category != CardCategory.Spell || card.isLineKnockbackSpell))
             {
                 int fp = card.category == CardCategory.Building ? card.footprintTiles : 1;
                 coords = arenaGrid.ClampToDeployableCoords(coords, TeamSide.Player, fp);
@@ -76,7 +77,9 @@ namespace ClashRoyale.Player
             }
             else if (card.category == CardCategory.Spell)
             {
-                validPlacement = arenaGrid.CanCastOwnSideSpell(coords, TeamSide.Player);
+                validPlacement = card.isLineKnockbackSpell
+                    ? arenaGrid.CanDeployAt(coords, TeamSide.Player)
+                    : arenaGrid.CanCastOwnSideSpell(coords, TeamSide.Player);
             }
             else if (card.category == CardCategory.Building)
             {
