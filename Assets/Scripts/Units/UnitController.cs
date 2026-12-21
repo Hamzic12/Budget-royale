@@ -56,6 +56,7 @@ namespace ClashRoyale.Units
         private bool _pendingSlamQueued;
         private HealthComponent _pendingHitTarget;
         private float _pendingHitTimer;
+        private float _pendingHitWindup;
         private bool _pendingHitQueued;
         private float _periodicSpawnTimer;
         private Vector3 _manualMoveInput;
@@ -1567,7 +1568,7 @@ namespace ClashRoyale.Units
             float lockedUnitDist = _lockedUnit != null ? CalcUnitDistance(_lockedUnit) : float.MaxValue;
             float lockedTowerDist = _lockedTower != null ? FlatDistance(transform.position, _lockedTower.GetClosestPoint(transform.position)) : float.MaxValue;
 
-            if (_lockedUnit != null && lockedUnitDist <= stats.attackRange)
+            if (_lockedUnit != null && lockedUnitDist <= GetMeleeEngageRange(_lockedUnit))
             {
                 EngageLockedUnit(_lockedUnit, lockedUnitDist);
                 return;
@@ -1584,7 +1585,9 @@ namespace ClashRoyale.Units
             // Candidate scores (lower wins); ties keep the current lock.
             UnitController bestUnit = null;
             float bestUnitScore = float.MaxValue;
-            if (_lockedUnit != null && _lockedUnit.IsAlive) { bestUnit = _lockedUnit; bestUnitScore = lockedUnitDist; }
+            // A lock on a unit that has run away beyond sight range expires: stop chasing
+            // it across the arena and fall back to the nearest tower / anything in sight.
+            if (_lockedUnit != null && _lockedUnit.IsAlive && lockedUnitDist <= sight) { bestUnit = _lockedUnit; bestUnitScore = lockedUnitDist; }
             if (nearestUnit != null && unitScore < bestUnitScore - 0.01f) { bestUnit = nearestUnit; bestUnitScore = unitScore; }
 
             TowerController bestTower = null;
@@ -1631,6 +1634,21 @@ namespace ClashRoyale.Units
             return dist;
         }
 
+        /// <summary>
+        /// Distance (in CalcUnitDistance terms) at which an attack on this target may start.
+        /// Soft collision keeps centres at least a radii-sum apart, so a big troop with a
+        /// short range (P.E.K.K.A / Mega Knight: radius 0.75, range 1.2) could never reach
+        /// a Knight-sized target (sum 1.25) while it kept moving. Buildings already use
+        /// edge distance via CalcUnitDistance, so they keep the plain attack range.
+        /// </summary>
+        private float GetMeleeEngageRange(UnitController target)
+        {
+            float range = stats.attackRange;
+            if (target == null || target.Stats == null) return range;
+            if (target.Stats.category == CardCategory.Building) return range;
+            return Mathf.Max(range, CollisionRadius + target.CollisionRadius + 0.15f);
+        }
+
         private void EngageLockedUnit(UnitController target, float dist)
         {
             Vector3 enemyPos = target.transform.position;
@@ -1654,7 +1672,7 @@ namespace ClashRoyale.Units
                 return;
             }
 
-            float effectiveRange = stats.attackRange;
+            float effectiveRange = GetMeleeEngageRange(target);
 
             if (dist <= effectiveRange)
             {
@@ -2280,6 +2298,7 @@ namespace ClashRoyale.Units
             _pendingHitQueued = true;
             float impactFraction = ProceduralAnim.AnticipationPortion + ProceduralAnim.StrikePortion;
             _pendingHitTimer = Mathf.Max(0.05f, _attackAnimDuration * impactFraction);
+            _pendingHitWindup = _pendingHitTimer;
         }
 
         private void UpdatePendingHit()
@@ -2306,7 +2325,30 @@ namespace ClashRoyale.Units
             }
             if (!inRange)
             {
-                inRange = FlatDistance(transform.position, target.transform.position) <= stats.attackRange + 0.75f;
+                // Use the same edge distance as engaging (CalcUnitDistance): raw centre
+                // distance made every hit on a footprint-building (Cannon) whiff, since
+                // the attacker stands a footprint+radius away from its centre. The limit
+                // also covers how far the target itself can walk during the windup, so a
+                // moving target does not dodge every swing of a slow melee attacker.
+                UnitController targetUnit = null;
+                for (int i = 0; i < ActiveUnits.Count; i++)
+                {
+                    if (ActiveUnits[i] != null && ActiveUnits[i].Health == target) { targetUnit = ActiveUnits[i]; break; }
+                }
+
+                if (targetUnit != null)
+                {
+                    float limit = GetMeleeEngageRange(targetUnit) + 0.75f;
+                    if (targetUnit.Stats != null && !targetUnit.IsFrozen)
+                    {
+                        limit += targetUnit.Stats.movementSpeed * _pendingHitWindup;
+                    }
+                    inRange = CalcUnitDistance(targetUnit) <= limit;
+                }
+                else
+                {
+                    inRange = FlatDistance(transform.position, target.transform.position) <= stats.attackRange + 0.75f;
+                }
             }
 
             if (inRange) target.TakeDamage(stats.damage);
