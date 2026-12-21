@@ -113,6 +113,8 @@ namespace ClashRoyale.Combat
             GameObject go = new GameObject("Projectile_Arrow");
             go.transform.position = origin;
 
+            if (FbxModels.Instantiate("FlamingArrow", go.transform, team) != null) return go;
+
             Color teamColor = team == TeamSide.Player
                 ? new Color(0.18f, 0.48f, 0.96f)
                 : new Color(0.90f, 0.22f, 0.22f);

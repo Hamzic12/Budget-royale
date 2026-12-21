@@ -43,6 +43,13 @@ namespace ClashRoyale.Combat
 
         private static void BuildModel(Transform root)
         {
+            GameObject bomb = FbxModels.Instantiate("Bomb", root, TeamSide.Player);
+            if (bomb != null)
+            {
+                bomb.transform.localScale *= 1.7f;
+                return;
+            }
+
             // Round black bomb body with a cap, fuse and a glowing spark tip.
             Part(PrimitiveType.Sphere, "BombBody", root, Vector3.zero, new Vector3(0.58f, 0.54f, 0.58f), BombColor);
             Part(PrimitiveType.Cylinder, "BombCap", root, new Vector3(0f, 0.28f, 0f), new Vector3(0.22f, 0.07f, 0.22f), CapColor);

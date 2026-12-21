@@ -68,6 +68,9 @@ namespace ClashRoyale.Units
         private UnitStats _troopVisualStats;
         private TeamSide _troopVisualTeam;
         private GameObject _troopModelRoot;
+        // True when the current troop model came from the Blender FBX set (authored
+        // size, weapon rest pose kept, no visualScale multiplier).
+        private bool _isFbxModel;
         private GameObject _placeholderBodyGo;
         private GameObject _placeholderVisorGo;
 
@@ -408,7 +411,7 @@ namespace ClashRoyale.Units
             _buildingModelRoot = model;
 
             float footprintWorld = Mathf.Max(1, stats.footprintTiles) * _tileSize;
-            BuildingVisuals.BuildCannon(model.transform, footprintWorld, out _aimPivot, out Renderer carriageRenderer);
+            BuildingVisuals.BuildCannon(model.transform, footprintWorld, team, out _aimPivot, out Renderer carriageRenderer);
 
             // Tint the carriage with the team colour and drop the troop visor reference.
             if (carriageRenderer != null) bodyRenderer = carriageRenderer;
@@ -438,7 +441,7 @@ namespace ClashRoyale.Units
             model.transform.SetParent(visualRoot, false);
             _troopModelRoot = model;
 
-            TroopVisuals.Build(stats, team, model.transform);
+            _isFbxModel = TroopVisuals.Build(stats, team, model.transform);
             CacheAnimParts(model.transform);
             _spawnAnimTimer = 0.28f;
 
@@ -466,7 +469,8 @@ namespace ClashRoyale.Units
                 _headBaseRot = _headPart.localRotation;
             }
 
-            _weaponGroup = FindDeep(modelRoot, "WeaponGroup");
+            // FBX models name the grip node "Weapon" (under ArmR); primitives use "WeaponGroup".
+            _weaponGroup = FindDeep(modelRoot, "WeaponGroup") ?? FindDeep(modelRoot, "Weapon");
             if (_weaponGroup != null)
             {
                 _weaponBaseRot = _weaponGroup.localRotation;
@@ -474,6 +478,12 @@ namespace ClashRoyale.Units
             }
             _megaArmL = FindDeep(modelRoot, "ArmGroupL");
             _megaArmR = FindDeep(modelRoot, "ArmGroupR");
+            // FBX Mega Knight swings from ArmL/ArmR shoulder pivots (WeaponL/R maces under them).
+            if (stats != null && stats.unitName == "Mega Knight")
+            {
+                if (_megaArmL == null) _megaArmL = FindDeep(modelRoot, "ArmL");
+                if (_megaArmR == null) _megaArmR = FindDeep(modelRoot, "ArmR");
+            }
             if (_megaArmL != null) _megaArmLBaseRot = _megaArmL.localRotation;
             if (_megaArmR != null) _megaArmRBaseRot = _megaArmR.localRotation;
         }
@@ -684,8 +694,13 @@ namespace ClashRoyale.Units
                     weaponEuler = new Vector3(-100f * wind + 75f * strike, 0f, 0f);
                 }
 
-                _weaponGroup.localPosition = weaponPos;
-                _weaponGroup.localRotation = _weaponBaseRot * Quaternion.Euler(weaponEuler);
+                // FBX weapons keep their authored grip/rest pose; the shoulder swing
+                // (attackArmX below) carries them. Primitive weapons get the wrist snap.
+                if (!_isFbxModel)
+                {
+                    _weaponGroup.localPosition = weaponPos;
+                    _weaponGroup.localRotation = _weaponBaseRot * Quaternion.Euler(weaponEuler);
+                }
             }
             else
             {
@@ -800,12 +815,31 @@ namespace ClashRoyale.Units
         {
             if (visualRoot != null && stats != null)
             {
-                visualRoot.localScale = Vector3.one * stats.visualScale;
+                // FBX models are authored at final size - no visualScale multiplier.
+                bool fbxBuilding = stats.category == CardCategory.Building && FbxModels.HasModel("Cannon");
+                bool useFbxScale = _isFbxModel || fbxBuilding;
+                visualRoot.localScale = Vector3.one * (useFbxScale ? 1f : stats.visualScale);
                 float baseY = stats.isFlying ? 1.35f : 0f;
                 visualRoot.localPosition = new Vector3(0f, baseY, 0f);
                 if (_health != null)
                 {
-                    _health.SetBarHeight(1.8f * stats.visualScale + baseY);
+                    GameObject fbxRoot = _isFbxModel ? _troopModelRoot : _buildingModelRoot;
+                    if (useFbxScale && fbxRoot != null)
+                    {
+                        // Bar sits just above the authored model's actual top.
+                        float topY = transform.position.y;
+                        bool foundTop = false;
+                        foreach (Renderer r in fbxRoot.GetComponentsInChildren<Renderer>(true))
+                        {
+                            if (r == null || !r.enabled) continue;
+                            if (r.bounds.max.y > topY) { topY = r.bounds.max.y; foundTop = true; }
+                        }
+                        _health.SetBarHeight(foundTop ? (topY - transform.position.y) + 0.25f : 1.8f + baseY);
+                    }
+                    else
+                    {
+                        _health.SetBarHeight(1.8f * stats.visualScale + baseY);
+                    }
                 }
                 if (_possessPromptRoot != null)
                 {
@@ -1889,7 +1923,7 @@ namespace ClashRoyale.Units
         /// </summary>
         private Vector3 GetWeaponMuzzle()
         {
-            float s = stats != null ? Mathf.Clamp(stats.visualScale, 0.7f, 1.8f) : 1f;
+            float s = _isFbxModel ? 1f : (stats != null ? Mathf.Clamp(stats.visualScale, 0.7f, 1.8f) : 1f);
             Vector3 forward = transform.forward;
             forward.y = 0f;
             forward = forward.sqrMagnitude > 0.001f ? forward.normalized : Vector3.forward;

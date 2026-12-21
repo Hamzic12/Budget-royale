@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using ClashRoyale.Grid;
 using UnityEngine;
 
 namespace ClashRoyale.Units
@@ -19,15 +20,39 @@ namespace ClashRoyale.Units
         private static readonly Color MuzzleColor = new Color(0.13f, 0.13f, 0.15f);
         private static readonly Color BrassColor = new Color(0.85f, 0.65f, 0.25f);
 
+        private static Transform FindDeep(Transform root, string targetName)
+        {
+            if (root == null) return null;
+            if (root.name == targetName) return root;
+            foreach (Transform child in root)
+            {
+                Transform found = FindDeep(child, targetName);
+                if (found != null) return found;
+            }
+            return null;
+        }
+
         /// <summary>
         /// Builds a Cannon model sized to <paramref name="footprintWorldSize"/> world units.
         /// Returns the rotating turret pivot and the renderer used for team tinting.
+        /// Uses the Blender FBX Cannon (Root -> Base -> Turret -> Barrel) when available.
         /// </summary>
-        public static void BuildCannon(Transform visualRoot, float footprintWorldSize, out Transform turret, out Renderer carriageRenderer)
+        public static void BuildCannon(Transform visualRoot, float footprintWorldSize, TeamSide team, out Transform turret, out Renderer carriageRenderer)
         {
             turret = null;
             carriageRenderer = null;
             if (visualRoot == null) return;
+
+            GameObject fbx = FbxModels.Instantiate("Cannon", visualRoot, team);
+            if (fbx != null)
+            {
+                // Authored ~0.92 wide; scale to the building footprint (world size kept
+                // exact even under scaled ghost roots via the parent counter-scale).
+                float parentScale = Mathf.Max(0.01f, Mathf.Abs(visualRoot.lossyScale.x));
+                fbx.transform.localScale = Vector3.one * (footprintWorldSize * 0.8f / parentScale);
+                turret = FindDeep(fbx.transform, "Turret");
+                return;
+            }
 
             // Dimensions below are authored for a 2x2 footprint (2 world units).
             float u = Mathf.Max(0.5f, footprintWorldSize) * 0.5f;

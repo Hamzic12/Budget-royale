@@ -1,4 +1,4 @@
-using ClashRoyale.Combat;
+using System.Collections.Generic;
 using ClashRoyale.Core;
 using ClashRoyale.Player;
 using ClashRoyale.Units;
@@ -21,6 +21,8 @@ namespace ClashRoyale.UI
             public Text nameText;
             public Text costText;
             public Text statsText;
+            // Created at runtime when the scene slot has none; shows the card icon sprite.
+            public Image iconImage;
         }
 
         [Header("References")]
@@ -33,6 +35,49 @@ namespace ClashRoyale.UI
         [Header("Next Card Preview")]
         [SerializeField] private Text nextCardNameText;
         [SerializeField] private Text nextCardCostText;
+
+        private Image _nextCardIcon;
+
+        private static readonly Dictionary<string, string> IconFiles = new Dictionary<string, string>
+        {
+            { "Knight", "Knight" }, { "Musketeer", "Musketeer" }, { "Princess", "Princess" },
+            { "Wizard", "Wizard" }, { "Witch", "Witch" }, { "Hog Rider", "HogRider" },
+            { "P.E.K.K.A", "PEKKA" }, { "Mega Knight", "MegaKnight" }, { "Ice Golem", "IceGolem" },
+            { "Ice Spirit", "IceSpirit" }, { "Balloon", "Balloon" }, { "Goblin", "Goblins" },
+            { "Goblin Gang", "GoblinGang" }, { "Spear Goblin", "SpearGoblins" },
+            { "Skeletons", "Skeletons" }, { "Elite Barbarians", "EliteBarbarians" },
+            { "Cannon", "Cannon" }, { "The Log", "TheLog" }, { "Fireball", "Fireball" },
+            { "Rocket", "Rocket" }, { "Rage", "Rage" }, { "Goblin Barrel", "GoblinBarrel" },
+        };
+
+        private static readonly Dictionary<string, Sprite> IconCache = new Dictionary<string, Sprite>();
+
+        private static Sprite LoadCardIcon(UnitStats card)
+        {
+            if (card == null || !IconFiles.TryGetValue(card.unitName, out string file)) return null;
+            if (IconCache.TryGetValue(file, out Sprite cached)) return cached;
+            Sprite sprite = Resources.Load<Sprite>($"CardIcons/Icon_{file}");
+            IconCache[file] = sprite;
+            return sprite;
+        }
+
+        private static Image EnsureIconImage(Transform parent, Image existing)
+        {
+            if (existing != null) return existing;
+            if (parent == null) return null;
+
+            GameObject go = new GameObject("CardIcon", typeof(RectTransform), typeof(Image));
+            go.transform.SetParent(parent, false);
+            var rt = go.GetComponent<RectTransform>();
+            rt.anchorMin = new Vector2(0.07f, 0.08f);
+            rt.anchorMax = new Vector2(0.93f, 0.96f);
+            rt.offsetMin = Vector2.zero;
+            rt.offsetMax = Vector2.zero;
+            Image img = go.GetComponent<Image>();
+            img.preserveAspect = true;
+            img.raycastTarget = false;
+            return img;
+        }
 
         private void Awake()
         {
@@ -49,6 +94,24 @@ namespace ClashRoyale.UI
                 if (slots[i] != null) ConfigureNameText(slots[i].nameText);
             }
             ConfigureNameText(nextCardNameText);
+
+            // Cards show only their icon (plus the elixir cost number): the word/HP/DMG
+            // texts are retired. Icons are created at runtime so no scene wiring is needed.
+            for (int i = 0; i < slots.Length; i++)
+            {
+                CardSlotElements view = slots[i];
+                if (view == null) continue;
+                if (view.nameText != null) view.nameText.gameObject.SetActive(false);
+                if (view.statsText != null) view.statsText.gameObject.SetActive(false);
+                Transform iconParent = view.background != null ? view.background.transform
+                    : (view.button != null ? view.button.transform : null);
+                view.iconImage = EnsureIconImage(iconParent, view.iconImage);
+            }
+            if (nextCardNameText != null) nextCardNameText.gameObject.SetActive(false);
+            if (nextCardCostText != null)
+            {
+                _nextCardIcon = EnsureIconImage(nextCardCostText.transform.parent, _nextCardIcon);
+            }
         }
 
         private static void ConfigureNameText(Text text)
@@ -126,33 +189,19 @@ namespace ClashRoyale.UI
                 bool isSelected = deckManager.SelectedSlotIndex == i;
                 bool affordable = hasCard && (matchManager == null || matchManager.CanAfford(card.elixirCost));
 
-                if (view.nameText != null)
-                {
-                    view.nameText.text = hasCard ? card.unitName : "-";
-                }
-
                 if (view.costText != null)
                 {
                     view.costText.text = hasCard ? card.elixirCost.ToString() : "";
                 }
 
-                if (view.statsText != null)
+                if (view.iconImage != null)
                 {
-                    // Spells have no health pool (maxHealth is a dummy 1) - never show "HP 1" for them.
-                    if (!hasCard)
+                    Sprite icon = hasCard ? LoadCardIcon(card) : null;
+                    view.iconImage.sprite = icon;
+                    view.iconImage.enabled = icon != null;
+                    if (icon != null)
                     {
-                        view.statsText.text = "";
-                    }
-                    else if (card.category == CardCategory.Spell)
-                    {
-                        // Spells hit crown towers for a reduced share of their damage - show both numbers.
-                        view.statsText.text = card.damage > 0f
-                            ? $"DMG {(int)card.damage}\nTWR DMG {(int)(card.damage * SimpleProjectile.SpellTowerDamageMultiplier)}"
-                            : "";
-                    }
-                    else
-                    {
-                        view.statsText.text = $"HP {(int)card.maxHealth}\nDMG {(int)card.damage}";
+                        view.iconImage.color = affordable ? Color.white : new Color(0.45f, 0.45f, 0.45f, 0.85f);
                     }
                 }
 
@@ -169,13 +218,15 @@ namespace ClashRoyale.UI
             }
 
             UnitStats next = deckManager.NextCard;
-            if (nextCardNameText != null)
-            {
-                nextCardNameText.text = next != null ? next.unitName : "-";
-            }
             if (nextCardCostText != null)
             {
                 nextCardCostText.text = next != null ? next.elixirCost.ToString() : "";
+            }
+            if (_nextCardIcon != null)
+            {
+                Sprite icon = next != null ? LoadCardIcon(next) : null;
+                _nextCardIcon.sprite = icon;
+                _nextCardIcon.enabled = icon != null;
             }
         }
     }

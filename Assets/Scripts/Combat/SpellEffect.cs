@@ -27,6 +27,7 @@ namespace ClashRoyale.Combat
         private UnitStats _spawnUnit;
         private int _spawnCount;
         private UnitController _spawnPrefab;
+        private bool _fbxLog;
         private readonly HashSet<HealthComponent> _hitOnce = new HashSet<HealthComponent>();
 
         public static void Cast(UnitStats spellStats, Vector3 targetWorldPos, TeamSide casterTeam, UnitController unitPrefab)
@@ -87,8 +88,8 @@ namespace ClashRoyale.Combat
                 go.transform.rotation = Quaternion.LookRotation(travel.normalized);
             }
 
-            if (isRocket) BuildRocketModel(go.transform);
-            else BuildFireballModel(go.transform);
+            if (isRocket) BuildRocketModel(go.transform, team);
+            else BuildFireballModel(go.transform, team);
 
             SpellEffect fx = go.AddComponent<SpellEffect>();
             fx._mode = Mode.Impact;
@@ -101,16 +102,20 @@ namespace ClashRoyale.Combat
             fx._timer = 0f;
         }
 
-        private static void BuildFireballModel(Transform root)
+        private static void BuildFireballModel(Transform root, TeamSide team)
         {
+            if (FbxModels.Instantiate("Fireball", root, team) != null) return;
+
             SpellPart(PrimitiveType.Sphere, "FlameOuter", root, Vector3.zero, new Vector3(0.95f, 0.95f, 1.35f), new Color(1f, 0.45f, 0.12f));
             SpellPart(PrimitiveType.Sphere, "FlameCore", root, new Vector3(0f, 0f, 0.28f), Vector3.one * 0.60f, new Color(1f, 0.82f, 0.25f));
             SpellPart(PrimitiveType.Sphere, "FlameTail", root, new Vector3(0f, 0f, -0.75f), new Vector3(0.62f, 0.62f, 1.50f), new Color(0.92f, 0.30f, 0.08f));
             SpellPart(PrimitiveType.Sphere, "FlameTip", root, new Vector3(0f, 0f, 0.62f), Vector3.one * 0.30f, new Color(1f, 0.95f, 0.65f));
         }
 
-        private static void BuildRocketModel(Transform root)
+        private static void BuildRocketModel(Transform root, TeamSide team)
         {
+            if (FbxModels.Instantiate("Rocket", root, team) != null) return;
+
             Color silver = new Color(0.82f, 0.84f, 0.88f);
             Color red = new Color(0.85f, 0.20f, 0.18f);
 
@@ -187,6 +192,13 @@ namespace ClashRoyale.Combat
 
         private static void BuildBarrelModel(Transform root)
         {
+            GameObject fbxBarrel = FbxModels.Instantiate("GoblinBarrel", root, TeamSide.Player);
+            if (fbxBarrel != null)
+            {
+                fbxBarrel.transform.localScale *= 1.25f;
+                return;
+            }
+
             Color wood = new Color(0.55f, 0.33f, 0.15f);
             Color band = new Color(0.20f, 0.15f, 0.10f);
 
@@ -198,6 +210,13 @@ namespace ClashRoyale.Combat
 
         private static void BuildRageFlaskModel(Transform root)
         {
+            GameObject fbxFlask = FbxModels.Instantiate("Rage", root, TeamSide.Player);
+            if (fbxFlask != null)
+            {
+                fbxFlask.transform.localScale *= 1.6f;
+                return;
+            }
+
             Color liquid = new Color(0.95f, 0.30f, 0.75f);
             Color liquidLight = new Color(1f, 0.55f, 0.85f);
             Color glass = new Color(0.75f, 0.95f, 1f);
@@ -214,16 +233,28 @@ namespace ClashRoyale.Combat
 
         private static void SpawnLog(UnitStats stats, Vector3 startPos, TeamSide team)
         {
-            GameObject go = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-            go.name = "Spell_TheLog";
-            DestroyImmediate(go.GetComponent<Collider>());
-            go.transform.position = startPos + Vector3.up * 0.35f;
-            go.transform.rotation = Quaternion.Euler(0f, 0f, 90f);
-            go.transform.localScale = new Vector3(0.55f, 1.75f, 0.55f);
-
-            ApplyColor(go.GetComponent<Renderer>(), new Color(0.52f, 0.30f, 0.12f));
+            GameObject go = new GameObject("Spell_TheLog");
+            go.transform.position = startPos + Vector3.up * 0.13f;
 
             SpellEffect fx = go.AddComponent<SpellEffect>();
+
+            if (FbxModels.Instantiate("TheLog", go.transform, team) != null)
+            {
+                // FBX log already lies across X with its centre ~0.45 above the ground;
+                // rolls around world X while travelling (see RollingLog update).
+                fx._fbxLog = true;
+            }
+            else
+            {
+                GameObject prim = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                prim.name = "LogPrimitive";
+                DestroyImmediate(prim.GetComponent<Collider>());
+                prim.transform.SetParent(go.transform, false);
+                prim.transform.localRotation = Quaternion.Euler(0f, 0f, 90f);
+                prim.transform.localScale = new Vector3(0.55f, 1.75f, 0.55f);
+                prim.transform.localPosition = Vector3.up * 0.22f;
+                ApplyColor(prim.GetComponent<Renderer>(), new Color(0.52f, 0.30f, 0.12f));
+            }
             fx._mode = Mode.RollingLog;
             fx._stats = stats;
             fx._team = team;
@@ -287,6 +318,7 @@ namespace ClashRoyale.Combat
                 float speed = _stats.lineLength / _duration;
                 float step = speed * Time.deltaTime;
                 transform.position += new Vector3(0f, 0f, dirZ * step);
+                if (_fbxLog) transform.Rotate(Vector3.right, dirZ * (step / 0.45f) * Mathf.Rad2Deg, Space.Self);
                 _traveled += step;
 
                 ApplyLogSweep(dirZ);

@@ -182,6 +182,8 @@ namespace ClashRoyale.Combat
 
         private static void BuildSpearModel(Transform root, TeamSide team)
         {
+            if (FbxModels.Instantiate("Spear", root, team) != null) return;
+
             Color teamColor = team == TeamSide.Player
                 ? new Color(0.18f, 0.48f, 0.96f)
                 : new Color(0.90f, 0.22f, 0.22f);
@@ -204,6 +206,13 @@ namespace ClashRoyale.Combat
 
         private static void BuildBombModel(Transform root)
         {
+            GameObject bomb = FbxModels.Instantiate("Bomb", root, TeamSide.Player);
+            if (bomb != null)
+            {
+                bomb.transform.localScale *= 1.1f;
+                return;
+            }
+
             Part(PrimitiveType.Sphere, "BombBody", root, Vector3.zero,
                 new Vector3(0.36f, 0.34f, 0.36f), new Color(0.10f, 0.10f, 0.12f));
             Part(PrimitiveType.Cylinder, "BombCap", root, new Vector3(0f, 0.18f, 0f),

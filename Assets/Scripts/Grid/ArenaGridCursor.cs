@@ -83,9 +83,12 @@ namespace ClashRoyale.Grid
                     // Clash Royale style deployment preview: troops/buildings can only hover
                     // on deployable tiles. Outside the zone the ghost clamps to the nearest
                     // deployable tile, sliding along the boundary with the mouse's X axis -
-                    // and into an unlocked pocket when one is open on that lane.
+                    // and into an unlocked pocket when one is open on that lane. The Log
+                    // (line spell) follows the same troop rules; other spells hover free
+                    // and only turn invalid outside the caster's own half.
                     Vector2Int deployCoords = coords;
-                    if (hoveredCard != null && !hoveredCard.canDeployAnywhere && hoveredCard.category != CardCategory.Spell)
+                    if (hoveredCard != null && !hoveredCard.canDeployAnywhere &&
+                        (hoveredCard.category != CardCategory.Spell || hoveredCard.isLineKnockbackSpell))
                     {
                         deployCoords = arenaGrid.ClampToDeployableCoords(coords, activeTeam, footprint);
                     }
@@ -107,7 +110,9 @@ namespace ClashRoyale.Grid
                         if (hoveredCard.canDeployAnywhere)
                             valid = true;
                         else if (hoveredCard.category == CardCategory.Spell)
-                            valid = arenaGrid.CanCastOwnSideSpell(coords, activeTeam);
+                            valid = hoveredCard.isLineKnockbackSpell
+                                ? arenaGrid.CanDeployAt(deployCoords, activeTeam)
+                                : arenaGrid.CanCastOwnSideSpell(coords, activeTeam);
                         else if (hoveredCard.category == CardCategory.Building)
                             valid = arenaGrid.CanDeployFootprint(deployCoords, activeTeam, hoveredCard.footprintTiles);
                         else
@@ -122,7 +127,7 @@ namespace ClashRoyale.Grid
                         _runtimeMaterial.color = valid ? validColor : invalidColor;
                     }
 
-                    UpdateSpellPreview(coords, valid);
+                    UpdateSpellPreview(hoveredCard != null && hoveredCard.isLineKnockbackSpell ? deployCoords : coords, valid);
                     UpdatePlacementGhost(hoveredCard, worldCenter, valid);
                     return;
                 }
@@ -200,7 +205,7 @@ namespace ClashRoyale.Grid
             bool shouldShow = card != null
                 && arenaGrid != null
                 && !card.canDeployAnywhere
-                && card.category != CardCategory.Spell;
+                && (card.category != CardCategory.Spell || card.isLineKnockbackSpell);
 
             if (!shouldShow || _forbiddenRenderer == null)
             {
@@ -353,7 +358,7 @@ namespace ClashRoyale.Grid
             if (card.category == CardCategory.Building)
             {
                 float footprintWorld = Mathf.Max(1, card.footprintTiles) * arenaGrid.TileSize;
-                BuildingVisuals.BuildCannon(_ghostRoot.transform, footprintWorld, out _, out _);
+                BuildingVisuals.BuildCannon(_ghostRoot.transform, footprintWorld, activeTeam, out _, out _);
             }
             else
             {

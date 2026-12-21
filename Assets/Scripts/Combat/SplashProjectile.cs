@@ -79,11 +79,11 @@ namespace ClashRoyale.Combat
             switch (kind)
             {
                 case Kind.Wizard:
-                    BuildWizardModel(go.transform);
+                    BuildWizardModel(go.transform, team);
                     proj._duration = Mathf.Clamp(dist / 18f, 0.25f, 1f);
                     break;
                 case Kind.Witch:
-                    BuildWitchModel(go.transform);
+                    BuildWitchModel(go.transform, team);
                     proj._duration = Mathf.Clamp(dist / 16f, 0.25f, 1f);
                     break;
                 default:
@@ -145,15 +145,29 @@ namespace ClashRoyale.Combat
 
         // ---------------------------------------------------------------- Models (primitives only)
 
-        private static void BuildWizardModel(Transform root)
+        private static void BuildWizardModel(Transform root, TeamSide team)
         {
+            GameObject orb = FbxModels.Instantiate("WizardOrb", root, team);
+            if (orb != null)
+            {
+                orb.transform.localScale *= 2.4f;
+                return;
+            }
+
             Part(PrimitiveType.Sphere, "FireballOuter", root, Vector3.zero, Vector3.one * 0.62f, new Color(1f, 0.48f, 0.12f));
             Part(PrimitiveType.Sphere, "FireballCore", root, new Vector3(0f, 0f, 0.15f), Vector3.one * 0.38f, new Color(1f, 0.85f, 0.30f));
             Part(PrimitiveType.Sphere, "FireballTail", root, new Vector3(0f, 0f, -0.36f), Vector3.one * 0.44f, new Color(0.92f, 0.30f, 0.08f));
         }
 
-        private static void BuildWitchModel(Transform root)
+        private static void BuildWitchModel(Transform root, TeamSide team)
         {
+            GameObject orb = FbxModels.Instantiate("WitchOrb", root, team);
+            if (orb != null)
+            {
+                orb.transform.localScale *= 2.0f;
+                return;
+            }
+
             Part(PrimitiveType.Sphere, "WitchBoltOuter", root, Vector3.zero, Vector3.one * 0.44f, new Color(0.62f, 0.30f, 0.95f));
             Part(PrimitiveType.Sphere, "WitchBoltCore", root, new Vector3(0f, 0f, 0.10f), Vector3.one * 0.26f, new Color(0.85f, 0.60f, 1f));
             Part(PrimitiveType.Sphere, "WitchBoltTail", root, new Vector3(0f, 0f, -0.28f), Vector3.one * 0.30f, new Color(0.40f, 0.18f, 0.70f));
@@ -186,12 +200,15 @@ namespace ClashRoyale.Combat
                 arrow.transform.localPosition = startOffset;
                 _arrows[i] = arrow.transform;
 
-                Part(PrimitiveType.Cylinder, "ArrowShaft", arrow.transform, Vector3.zero,
-                    new Vector3(0.05f, 0.45f, 0.05f), new Color(1f, 0.75f, 0.25f), Quaternion.Euler(90f, 0f, 0f));
-                Part(PrimitiveType.Sphere, "ArrowTip", arrow.transform, new Vector3(0f, 0f, 0.50f),
-                    new Vector3(0.09f, 0.09f, 0.18f), new Color(0.95f, 0.45f, 0.15f));
-                Part(PrimitiveType.Cube, "ArrowFletch", arrow.transform, new Vector3(0f, 0f, -0.42f),
-                    new Vector3(0.16f, 0.02f, 0.20f), new Color(0.90f, 0.55f, 0.15f));
+                if (FbxModels.Instantiate("FlamingArrow", arrow.transform, _team) == null)
+                {
+                    Part(PrimitiveType.Cylinder, "ArrowShaft", arrow.transform, Vector3.zero,
+                        new Vector3(0.05f, 0.45f, 0.05f), new Color(1f, 0.75f, 0.25f), Quaternion.Euler(90f, 0f, 0f));
+                    Part(PrimitiveType.Sphere, "ArrowTip", arrow.transform, new Vector3(0f, 0f, 0.50f),
+                        new Vector3(0.09f, 0.09f, 0.18f), new Color(0.95f, 0.45f, 0.15f));
+                    Part(PrimitiveType.Cube, "ArrowFletch", arrow.transform, new Vector3(0f, 0f, -0.42f),
+                        new Vector3(0.16f, 0.02f, 0.20f), new Color(0.90f, 0.55f, 0.15f));
+                }
             }
         }
 
