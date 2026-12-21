@@ -36,8 +36,8 @@ namespace ClashRoyale.UI
         [SerializeField] private Sprite cardSprite;
 
         private readonly List<UnitStats> _workingDeck = new List<UnitStats>();
-        // Catalog filter/sort: cost filter (-1 = all) and elixir sort direction.
-        private int _costFilter = -1;
+        // Catalog filter/sort: category filter (null = all) and elixir sort direction.
+        private CardCategory? _categoryFilter;
         private bool _sortAscending = true;
         private Text _costFilterText;
         private Text _sortText;
@@ -78,8 +78,8 @@ namespace ClashRoyale.UI
         }
 
         /// <summary>
-        /// Runtime-built controls next to the catalog header: a cost filter button
-        /// (cycles All -> 1 -> 2 -> ... -> 7) and a sort direction toggle whose
+        /// Runtime-built controls next to the catalog header: a type filter button
+        /// (cycles All -> Troop -> Spell -> Building) and a cost sort toggle whose
         /// arrow flips between ascending and descending elixir cost.
         /// </summary>
         private void CreateCatalogFilterControls()
@@ -113,9 +113,9 @@ namespace ClashRoyale.UI
 
         private void CycleCostFilter()
         {
-            int[] steps = { -1, 1, 2, 3, 4, 5, 6, 7 };
-            int idx = System.Array.IndexOf(steps, _costFilter);
-            _costFilter = steps[(idx + 1) % steps.Length];
+            var steps = new CardCategory?[] { null, CardCategory.Troop, CardCategory.Spell, CardCategory.Building };
+            int idx = System.Array.IndexOf(steps, _categoryFilter);
+            _categoryFilter = steps[(idx + 1) % steps.Length];
             UpdateFilterLabels();
             RefreshUI();
         }
@@ -131,11 +131,11 @@ namespace ClashRoyale.UI
         {
             if (_costFilterText != null)
             {
-                _costFilterText.text = _costFilter < 0 ? "Cost: All" : $"Cost: {_costFilter}";
+                _costFilterText.text = !_categoryFilter.HasValue ? "Type: All" : $"Type: {_categoryFilter.Value}";
             }
             if (_sortText != null)
             {
-                _sortText.text = _sortAscending ? "^ Asc" : "v Desc";
+                _sortText.text = _sortAscending ? "Cost: ^" : "Cost: v";
             }
         }
 
@@ -291,12 +291,12 @@ namespace ClashRoyale.UI
             RebuildCardList(activeDeckContainer, _workingDeck, true);
             if (cardDatabase != null)
             {
-                // Catalog filtered by elixir cost and sorted in the chosen direction.
+                // Catalog filtered by category and sorted by elixir cost in the chosen direction.
                 var catalog = new List<UnitStats>();
                 foreach (UnitStats card in cardDatabase.allCards)
                 {
                     if (card == null) continue;
-                    if (_costFilter >= 0 && card.elixirCost != _costFilter) continue;
+                    if (_categoryFilter.HasValue && card.category != _categoryFilter.Value) continue;
                     catalog.Add(card);
                 }
                 catalog.Sort((a, b) =>
