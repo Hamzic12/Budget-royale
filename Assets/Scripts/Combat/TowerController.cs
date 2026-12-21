@@ -48,6 +48,13 @@ namespace ClashRoyale.Combat
         private Transform _princessFigure;
         private Transform _princessBow;
         private Transform _princessArrow;
+        private Transform _princessArrowTip;
+        private Vector3 _arrowTipBasePos;
+        private Transform _princessBowString;
+        private Transform _bowTipU;
+        private Transform _bowTipD;
+        private Transform _stringSegTop;
+        private Transform _stringSegBot;
         private Vector3 _bowBasePos;
         private Vector3 _arrowBasePos;
         private float _princessBaseY;
@@ -119,6 +126,17 @@ namespace ClashRoyale.Combat
                         _bowBasePos = _princessBow.localPosition;
                         _princessArrow = _princessBow.Find("PrincessArrow");
                         if (_princessArrow != null) _arrowBasePos = _princessArrow.localPosition;
+                        _princessArrowTip = _princessBow.Find("PrincessArrowTip");
+                        if (_princessArrowTip != null) _arrowTipBasePos = _princessArrowTip.localPosition;
+                        _princessBowString = _princessBow.Find("BowString");
+                        _bowTipU = _princessBow.Find("BowTipU");
+                        _bowTipD = _princessBow.Find("BowTipD");
+
+                        if (_stringSegTop == null)
+                        {
+                            _stringSegTop = CreateTowerStringSegment(_princessBow);
+                            _stringSegBot = CreateTowerStringSegment(_princessBow);
+                        }
                     }
                 }
             }
@@ -347,6 +365,34 @@ namespace ClashRoyale.Combat
             }
         }
 
+        private static Transform CreateTowerStringSegment(Transform bow)
+        {
+            GameObject go = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            go.name = "StringBendSegment";
+            Collider col = go.GetComponent<Collider>();
+            if (col != null) Destroy(col);
+            go.transform.SetParent(bow, false);
+            Renderer rend = go.GetComponent<Renderer>();
+            if (rend != null)
+            {
+                var mat = new Material(Shader.Find("Standard"));
+                mat.color = new Color(0.90f, 0.88f, 0.77f);
+                rend.sharedMaterial = mat;
+                rend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
+            go.SetActive(false);
+            return go.transform;
+        }
+
+        private static void SetLocalStringSegment(Transform seg, Vector3 a, Vector3 b)
+        {
+            seg.localPosition = (a + b) * 0.5f;
+            Vector3 dir = b - a;
+            float len = Mathf.Max(0.001f, dir.magnitude);
+            seg.localRotation = Quaternion.FromToRotation(Vector3.up, dir / len);
+            seg.localScale = new Vector3(0.03f, len, 0.03f);
+        }
+
         private void AnimateArcherTower()
         {
             if (isKingTower || _princessFigure == null || !IsAlive || IsFrozen) return;
@@ -374,10 +420,35 @@ namespace ClashRoyale.Combat
             {
                 _princessBow.localPosition = _bowBasePos + new Vector3(0f, 0f, d * 0.16f);
             }
+            bool arrowVisible = !hasTarget || cycle >= drawStart;
             if (_princessArrow != null)
             {
-                _princessArrow.gameObject.SetActive(!hasTarget || cycle >= drawStart);
+                _princessArrow.gameObject.SetActive(arrowVisible);
                 _princessArrow.localPosition = _arrowBasePos + new Vector3(0f, 0f, -d * 0.28f);
+            }
+            if (_princessArrowTip != null)
+            {
+                // Tip moves and hides together with the shaft (it used to stay floating).
+                _princessArrowTip.gameObject.SetActive(arrowVisible);
+                _princessArrowTip.localPosition = _arrowTipBasePos + new Vector3(0f, 0f, -d * 0.28f);
+            }
+
+            // String bend: while drawing, the straight string is replaced by two
+            // segments from the limb tips to the nocked arrow tail (a real V), instead
+            // of the whole string sliding back detached from the bow.
+            if (_princessBowString != null && _stringSegTop != null && _stringSegBot != null &&
+                _bowTipU != null && _bowTipD != null && _princessArrow != null)
+            {
+                bool bent = hasTarget && d > 0.02f;
+                _princessBowString.gameObject.SetActive(!bent);
+                _stringSegTop.gameObject.SetActive(bent);
+                _stringSegBot.gameObject.SetActive(bent);
+                if (bent)
+                {
+                    Vector3 nock = new Vector3(0f, 0f, _princessArrow.localPosition.z - 0.25f);
+                    SetLocalStringSegment(_stringSegTop, _bowTipU.localPosition, nock);
+                    SetLocalStringSegment(_stringSegBot, _bowTipD.localPosition, nock);
+                }
             }
 
             _princessFigure.localPosition = new Vector3(0f, _princessBaseY + bob, -recoil);

@@ -69,14 +69,17 @@ namespace ClashRoyale.UI
 
                 if (menuButton == null)
                 {
-                    // The banner only authors one button - clone it underneath as "Back to Menu".
+                    // The banner only authors one button - clone it beside the restart
+                    // button as "Back to Menu", both centred inside the banner area.
                     GameObject clone = Instantiate(restartButton.gameObject, restartButton.transform.parent);
                     clone.name = "BackToMenuButton";
                     var cloneRt = clone.GetComponent<RectTransform>();
                     var restartRt = restartButton.GetComponent<RectTransform>();
                     if (cloneRt != null && restartRt != null)
                     {
-                        cloneRt.anchoredPosition = restartRt.anchoredPosition + new Vector2(0f, -64f);
+                        float step = restartRt.sizeDelta.x + 16f;
+                        restartRt.anchoredPosition -= new Vector2(step * 0.5f, 0f);
+                        cloneRt.anchoredPosition = restartRt.anchoredPosition + new Vector2(step, 0f);
                     }
                     Text cloneText = clone.GetComponentInChildren<Text>(true);
                     if (cloneText != null) cloneText.text = "Back to Menu";

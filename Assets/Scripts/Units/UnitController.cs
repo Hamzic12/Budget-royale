@@ -144,6 +144,10 @@ namespace ClashRoyale.Units
         private readonly System.Collections.Generic.List<Vector3> _princessArrowBasePos = new System.Collections.Generic.List<Vector3>();
         private Transform _bowStringPart;
         private Vector3 _bowStringBasePos;
+        private Transform _bowSegTop;
+        private Transform _bowSegBot;
+        private Transform _stringSegTop;
+        private Transform _stringSegBot;
         private bool _iceExplosionOnLand;
 
         public UnitStats Stats => stats;
@@ -505,6 +509,17 @@ namespace ClashRoyale.Units
                         _bowStringPart = t;
                         _bowStringBasePos = t.localPosition;
                     }
+                    else if (t.name == "BowSeg_0") _bowSegTop = t;
+                    else if (t.name == "BowSeg_5") _bowSegBot = t;
+                }
+
+                if (_bowSegTop != null && _bowSegBot != null && _stringSegTop == null)
+                {
+                    Material stringMat = null;
+                    Renderer stringRend = _bowStringPart != null ? _bowStringPart.GetComponent<Renderer>() : null;
+                    if (stringRend != null) stringMat = stringRend.sharedMaterial;
+                    _stringSegTop = CreateStringSegment(_weaponGroup, stringMat);
+                    _stringSegBot = CreateStringSegment(_weaponGroup, stringMat);
                 }
             }
             // FBX Mega Knight swings from ArmL/ArmR shoulder pivots (WeaponL/R maces under them).
@@ -517,6 +532,32 @@ namespace ClashRoyale.Units
             if (_megaArmR != null) _megaArmRBaseRot = _megaArmR.localRotation;
         }
 
+        private static Transform CreateStringSegment(Transform parent, Material mat)
+        {
+            GameObject go = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            go.name = "StringBendSegment";
+            Collider col = go.GetComponent<Collider>();
+            if (col != null) Destroy(col);
+            go.transform.SetParent(parent, false);
+            Renderer rend = go.GetComponent<Renderer>();
+            if (rend != null)
+            {
+                if (mat != null) rend.sharedMaterial = mat;
+                rend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
+            go.SetActive(false);
+            return go.transform;
+        }
+
+        private static void SetWorldStringSegment(Transform seg, Vector3 a, Vector3 b)
+        {
+            seg.position = (a + b) * 0.5f;
+            Vector3 dir = b - a;
+            float len = Mathf.Max(0.001f, dir.magnitude);
+            seg.rotation = Quaternion.FromToRotation(Vector3.up, dir / len);
+            seg.localScale = new Vector3(0.02f, len, 0.02f);
+        }
+
         private void ClearAnimParts()
         {
             _legL = null;
@@ -527,6 +568,11 @@ namespace ClashRoyale.Units
             _weaponGroup = null;
             _megaArmL = null;
             _megaArmR = null;
+            _bowSegTop = null;
+            _bowSegBot = null;
+            _stringSegTop = null;
+            _stringSegBot = null;
+            _bowStringPart = null;
         }
 
         private static Transform FindDeep(Transform root, string targetName)
@@ -819,6 +865,23 @@ namespace ClashRoyale.Units
                     {
                         _bowStringPart.localPosition = new Vector3(_bowStringBasePos.x, _bowStringBasePos.y + d * 0.22f, _bowStringBasePos.z);
                     }
+
+                    // String bend: while drawing, two segments run from the limb tips
+                    // to the nocked arrow tail (a real V) instead of the straight
+                    // string sliding back detached from the bow.
+                    bool bent = d > 0.02f;
+                    if (_bowStringPart != null) _bowStringPart.gameObject.SetActive(!bent);
+                    if (_stringSegTop != null && _stringSegBot != null)
+                    {
+                        _stringSegTop.gameObject.SetActive(bent);
+                        _stringSegBot.gameObject.SetActive(bent);
+                        if (bent && _bowSegTop != null && _bowSegBot != null && _bowStringPart != null)
+                        {
+                            Vector3 nock = _bowStringPart.position;
+                            SetWorldStringSegment(_stringSegTop, _bowSegTop.position, nock);
+                            SetWorldStringSegment(_stringSegBot, _bowSegBot.position, nock);
+                        }
+                    }
                 }
                 else if (hasTarget)
                 {
@@ -829,7 +892,9 @@ namespace ClashRoyale.Units
                         _princessArrowParts[i].gameObject.SetActive(true);
                         _princessArrowParts[i].localPosition = _princessArrowBasePos[i];
                     }
-                    if (_bowStringPart != null) _bowStringPart.localPosition = _bowStringBasePos;
+                    if (_bowStringPart != null) { _bowStringPart.localPosition = _bowStringBasePos; _bowStringPart.gameObject.SetActive(true); }
+                    if (_stringSegTop != null) _stringSegTop.gameObject.SetActive(false);
+                    if (_stringSegBot != null) _stringSegBot.gameObject.SetActive(false);
                 }
                 else
                 {
@@ -838,7 +903,9 @@ namespace ClashRoyale.Units
                         _princessArrowParts[i].gameObject.SetActive(true);
                         _princessArrowParts[i].localPosition = _princessArrowBasePos[i];
                     }
-                    if (_bowStringPart != null) _bowStringPart.localPosition = _bowStringBasePos;
+                    if (_bowStringPart != null) { _bowStringPart.localPosition = _bowStringBasePos; _bowStringPart.gameObject.SetActive(true); }
+                    if (_stringSegTop != null) _stringSegTop.gameObject.SetActive(false);
+                    if (_stringSegBot != null) _stringSegBot.gameObject.SetActive(false);
                 }
             }
 
