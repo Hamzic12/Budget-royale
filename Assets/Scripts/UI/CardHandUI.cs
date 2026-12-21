@@ -61,6 +61,15 @@ namespace ClashRoyale.UI
             return sprite;
         }
 
+        /// <summary>Moves the cost text (or its badge ancestor under the slot root) to the front.</summary>
+        private static void BringToFrontWithinSlot(Transform costTransform, Transform slotRoot)
+        {
+            if (costTransform == null) return;
+            Transform node = costTransform;
+            while (node.parent != null && node.parent != slotRoot) node = node.parent;
+            node.SetAsLastSibling();
+        }
+
         private static Image EnsureIconImage(Transform parent, Image existing)
         {
             if (existing != null) return existing;
@@ -69,13 +78,19 @@ namespace ClashRoyale.UI
             GameObject go = new GameObject("CardIcon", typeof(RectTransform), typeof(Image));
             go.transform.SetParent(parent, false);
             var rt = go.GetComponent<RectTransform>();
-            rt.anchorMin = new Vector2(0.07f, 0.08f);
-            rt.anchorMax = new Vector2(0.93f, 0.96f);
+            // Full-bleed: the icon fills the whole card field.
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
             rt.offsetMin = Vector2.zero;
             rt.offsetMax = Vector2.zero;
             Image img = go.GetComponent<Image>();
-            img.preserveAspect = true;
+            // Fill the whole field edge-to-edge (background behind the icon is exactly
+            // the icon's rect, so the two always match in size).
+            img.preserveAspect = false;
             img.raycastTarget = false;
+            // Icon goes to the very back of its parent so the elixir cost always
+            // renders on top of it, whatever the slot hierarchy looks like.
+            go.transform.SetSiblingIndex(0);
             return img;
         }
 
@@ -108,9 +123,56 @@ namespace ClashRoyale.UI
                 view.iconImage = EnsureIconImage(iconParent, view.iconImage);
             }
             if (nextCardNameText != null) nextCardNameText.gameObject.SetActive(false);
+            if (nextCardNameText != null)
+            {
+                // Parent to the preview panel itself (not the tiny cost badge).
+                _nextCardIcon = EnsureIconImage(nextCardNameText.transform.parent, _nextCardIcon);
+            }
+
+            // Elixir cost sits ON TOP of the icon: bring the cost badge above the icon
+            // in sibling order and make the number big and readable.
+            RectTransform handBadgeTemplate = null;
+            for (int i = 0; i < slots.Length; i++)
+            {
+                CardSlotElements view = slots[i];
+                if (view == null) continue;
+                if (view.costText != null)
+                {
+                    BringToFrontWithinSlot(view.costText.transform, view.button != null ? view.button.transform : null);
+                    if (view.costText.fontSize > 0)
+                    {
+                        view.costText.fontSize = Mathf.RoundToInt(view.costText.fontSize * 1.7f);
+                    }
+
+                    // Bigger badge to match the bigger number (top-left corner badges only).
+                    var badge = view.costText.transform.parent as RectTransform;
+                    if (badge != null && badge.anchorMin == new Vector2(0f, 1f) && badge.anchorMax == new Vector2(0f, 1f))
+                    {
+                        badge.sizeDelta = new Vector2(26f, 26f);
+                        badge.anchoredPosition = new Vector2(13f, -13f);
+                        if (handBadgeTemplate == null) handBadgeTemplate = badge;
+                    }
+                }
+            }
             if (nextCardCostText != null)
             {
-                _nextCardIcon = EnsureIconImage(nextCardCostText.transform.parent, _nextCardIcon);
+                BringToFrontWithinSlot(nextCardCostText.transform, nextCardNameText != null ? nextCardNameText.transform.parent : null);
+                if (nextCardCostText.fontSize > 0)
+                {
+                    nextCardCostText.fontSize = Mathf.RoundToInt(nextCardCostText.fontSize * 1.7f);
+                }
+
+                // Next-card cost badge goes to the SAME place as the hand cards' badges
+                // (top-left corner), not bottom-centre of the preview.
+                var nextBadge = nextCardCostText.transform.parent as RectTransform;
+                if (nextBadge != null && handBadgeTemplate != null)
+                {
+                    nextBadge.anchorMin = handBadgeTemplate.anchorMin;
+                    nextBadge.anchorMax = handBadgeTemplate.anchorMax;
+                    nextBadge.pivot = handBadgeTemplate.pivot;
+                    nextBadge.anchoredPosition = handBadgeTemplate.anchoredPosition;
+                    nextBadge.sizeDelta = handBadgeTemplate.sizeDelta;
+                }
             }
         }
 

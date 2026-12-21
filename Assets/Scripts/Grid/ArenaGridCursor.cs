@@ -33,6 +33,9 @@ namespace ClashRoyale.Grid
         private Material _spellRadiusMaterial;
         private Renderer _logPreviewRenderer;
         private Material _logPreviewMaterial;
+        private GameObject _logGhost;
+        private readonly List<Material> _logGhostMaterials = new List<Material>();
+        private readonly List<Color> _logGhostBaseColors = new List<Color>();
         private Renderer _forbiddenRenderer;
         private Material _forbiddenMaterial;
         private Mesh _forbiddenMesh;
@@ -169,11 +172,28 @@ namespace ClashRoyale.Grid
             Vector3 center = arenaGrid.GridToWorld(coords, 0.16f);
             if (isLog)
             {
+                _spellRadiusRenderer.enabled = false;
+
+                // Log preview like troop ghosts: the actual log model at the clamped
+                // cast origin (semi-transparent, reddened when the spot is invalid),
+                // drawn on top of the flat path rectangle below showing how far it rolls.
+                if (_logGhost != null && _logGhostMaterials.Count > 0)
+                {
+                    _logGhost.transform.position = arenaGrid.GridToWorld(coords, 0.45f);
+                    _logGhost.SetActive(true);
+                    for (int i = 0; i < _logGhostMaterials.Count; i++)
+                    {
+                        Color baseColor = _logGhostBaseColors[i];
+                        _logGhostMaterials[i].color = valid
+                            ? baseColor
+                            : Color.Lerp(baseColor, new Color(0.95f, 0.2f, 0.2f, 1f), 0.55f);
+                    }
+                }
+
                 float dirZ = activeTeam == TeamSide.Player ? 1f : -1f;
                 center += Vector3.forward * (dirZ * depth * 0.5f);
 
-                // The Log sweeps a rectangle, so its preview is a flat box, not the round spell disc.
-                _spellRadiusRenderer.enabled = false;
+                // Flat rectangle showing the roll path (how far the Log travels).
                 if (_logPreviewRenderer != null)
                 {
                     _logPreviewRenderer.enabled = true;
@@ -188,6 +208,7 @@ namespace ClashRoyale.Grid
             }
 
             if (_logPreviewRenderer != null) _logPreviewRenderer.enabled = false;
+            if (_logGhost != null) _logGhost.SetActive(false);
 
             _spellRadiusRenderer.enabled = true;
             _spellRadiusRenderer.transform.position = center;
@@ -484,6 +505,11 @@ namespace ClashRoyale.Grid
             {
                 _logPreviewRenderer.enabled = false;
             }
+
+            if (_logGhost != null)
+            {
+                _logGhost.SetActive(false);
+            }
         }
 
         private void CreateCursorQuad()
@@ -526,6 +552,28 @@ namespace ClashRoyale.Grid
             _logPreviewRenderer.sharedMaterial = _logPreviewMaterial;
             _logPreviewRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             _logPreviewRenderer.enabled = false;
+
+            // Ghost log model shown while hovering with the Log selected (troop-style preview).
+            _logGhost = new GameObject("LogGhostPreview");
+            _logGhost.transform.SetParent(transform, false);
+            GameObject logInst = FbxModels.Instantiate("TheLog", _logGhost.transform, activeTeam);
+            if (logInst != null)
+            {
+                logInst.transform.localPosition = Vector3.zero;
+                foreach (Renderer r in logInst.GetComponentsInChildren<Renderer>(true))
+                {
+                    if (r == null || r.sharedMaterial == null) continue;
+                    Material mat = new Material(r.sharedMaterial);
+                    SetupTransparentMaterial(mat);
+                    mat.renderQueue = 3200;
+                    mat.color = new Color(mat.color.r, mat.color.g, mat.color.b, 0.8f);
+                    r.sharedMaterial = mat;
+                    r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    _logGhostMaterials.Add(mat);
+                    _logGhostBaseColors.Add(mat.color);
+                }
+            }
+            _logGhost.SetActive(false);
         }
 
         private void CreateForbiddenDeploymentOverlay()
@@ -563,6 +611,12 @@ namespace ClashRoyale.Grid
 
         private void OnDestroy()
         {
+            foreach (Material mat in _logGhostMaterials)
+            {
+                if (mat != null) Destroy(mat);
+            }
+            _logGhostMaterials.Clear();
+            _logGhostBaseColors.Clear();
             if (_runtimeMaterial != null)
             {
                 Destroy(_runtimeMaterial);

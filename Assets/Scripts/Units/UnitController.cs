@@ -139,6 +139,11 @@ namespace ClashRoyale.Units
         private Transform _megaArmR;
         private Quaternion _megaArmLBaseRot;
         private Quaternion _megaArmRBaseRot;
+        // Princess troop bow cycle: arrow parts + string under the Weapon node.
+        private readonly System.Collections.Generic.List<Transform> _princessArrowParts = new System.Collections.Generic.List<Transform>();
+        private readonly System.Collections.Generic.List<Vector3> _princessArrowBasePos = new System.Collections.Generic.List<Vector3>();
+        private Transform _bowStringPart;
+        private Vector3 _bowStringBasePos;
         private bool _iceExplosionOnLand;
 
         public UnitStats Stats => stats;
@@ -478,6 +483,28 @@ namespace ClashRoyale.Units
             }
             _megaArmL = FindDeep(modelRoot, "ArmGroupL");
             _megaArmR = FindDeep(modelRoot, "ArmGroupR");
+
+            // Princess FBX bow: cache the arrow parts + string so the draw cycle can
+            // hide/pull them (arrow gone after firing, returns nocked for the draw).
+            _princessArrowParts.Clear();
+            _princessArrowBasePos.Clear();
+            _bowStringPart = null;
+            if (stats != null && stats.unitName == "Princess" && _weaponGroup != null)
+            {
+                foreach (Transform t in _weaponGroup.GetComponentsInChildren<Transform>(true))
+                {
+                    if (t.name == "ArrowShaft" || t.name == "ArrowFlame")
+                    {
+                        _princessArrowParts.Add(t);
+                        _princessArrowBasePos.Add(t.localPosition);
+                    }
+                    else if (t.name == "BowString")
+                    {
+                        _bowStringPart = t;
+                        _bowStringBasePos = t.localPosition;
+                    }
+                }
+            }
             // FBX Mega Knight swings from ArmL/ArmR shoulder pivots (WeaponL/R maces under them).
             if (stats != null && stats.unitName == "Mega Knight")
             {
@@ -742,6 +769,50 @@ namespace ClashRoyale.Units
                         float rightX = attackUsesArm ? attackArmX : armSwing;
                         _armR.localRotation = _armRBaseRot * Quaternion.Euler(rightX, 0f, -inward);
                     }
+                }
+            }
+
+            // Princess troop bow cycle (same timing as the Princess Tower): the arrow is
+            // gone right after firing; in the last stretch of the cooldown it returns
+            // nocked while the bow arm raises and draws, releasing when ready again.
+            if (stats.unitName == "Princess" && _armR != null && _princessArrowParts.Count > 0)
+            {
+                bool engaged = false;
+                if (_lockedUnit != null && _lockedUnit.IsAlive &&
+                    CalcUnitDistance(_lockedUnit) <= stats.attackRange + 0.15f) engaged = true;
+                else if (_lockedTower != null && _lockedTower.IsAlive &&
+                    FlatDistance(transform.position, _lockedTower.GetClosestPoint(transform.position)) <= stats.attackRange + 0.15f) engaged = true;
+
+                if (engaged)
+                {
+                    float cooldown = Mathf.Max(0.1f, GetCurrentAttackCooldown());
+                    float cycle = 1f - Mathf.Clamp01(_attackTimer / cooldown);
+                    const float drawStart = 0.6f;
+                    float drawAmt = Mathf.SmoothStep(drawStart, 1f, cycle);
+                    float d = drawAmt * drawAmt * (3f - 2f * drawAmt);
+
+                    _armR.localRotation = _armRBaseRot * Quaternion.Euler(-95f * d, 0f, 0f);
+                    bool arrowVisible = cycle >= drawStart;
+                    for (int i = 0; i < _princessArrowParts.Count; i++)
+                    {
+                        Transform part = _princessArrowParts[i];
+                        part.gameObject.SetActive(arrowVisible);
+                        Vector3 bp = _princessArrowBasePos[i];
+                        part.localPosition = new Vector3(bp.x, bp.y, bp.z - d * 0.22f);
+                    }
+                    if (_bowStringPart != null)
+                    {
+                        _bowStringPart.localPosition = new Vector3(_bowStringBasePos.x, _bowStringBasePos.y, _bowStringBasePos.z - d * 0.22f);
+                    }
+                }
+                else
+                {
+                    for (int i = 0; i < _princessArrowParts.Count; i++)
+                    {
+                        _princessArrowParts[i].gameObject.SetActive(true);
+                        _princessArrowParts[i].localPosition = _princessArrowBasePos[i];
+                    }
+                    if (_bowStringPart != null) _bowStringPart.localPosition = _bowStringBasePos;
                 }
             }
 

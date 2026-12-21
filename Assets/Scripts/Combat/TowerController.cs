@@ -359,22 +359,24 @@ namespace ClashRoyale.Combat
                 recoil = Mathf.Clamp01(_archerRecoilTimer / 0.18f) * 0.06f;
             }
 
-            // Wind-up: while a target is in range she draws the bow over the shot cooldown,
-            // arrow pulled back and a slight forward lean; releasing snaps back to zero.
-            float targetDraw = _archerHasTarget && !IsFrozen
-                ? 1f - Mathf.Clamp01(_attackTimer / Mathf.Max(0.1f, hitSpeed))
-                : 0f;
-            float drawSpeed = targetDraw > _archerDraw ? 7f : 14f;
-            _archerDraw = Mathf.Lerp(_archerDraw, targetDraw, Mathf.Clamp01(Time.deltaTime * drawSpeed));
+            // Shot cycle straight from the attack cooldown: right after firing the arrow
+            // is gone while she recovers; in the last stretch of the cooldown the arrow
+            // returns (nocked) and she draws the bow fully, releasing exactly when the
+            // next shot is ready. No smoothing lag - timing follows hitSpeed exactly.
+            float cycle = 1f - Mathf.Clamp01(_attackTimer / Mathf.Max(0.1f, hitSpeed));
+            const float drawStart = 0.6f;
+            bool hasTarget = _archerHasTarget && !IsFrozen;
+            _archerDraw = hasTarget ? Mathf.SmoothStep(drawStart, 1f, cycle) : 0f;
             float d = _archerDraw * _archerDraw * (3f - 2f * _archerDraw);
 
             if (_princessBow != null)
             {
-                _princessBow.localPosition = _bowBasePos + new Vector3(0f, 0f, d * 0.10f);
+                _princessBow.localPosition = _bowBasePos + new Vector3(0f, 0f, d * 0.16f);
             }
             if (_princessArrow != null)
             {
-                _princessArrow.localPosition = _arrowBasePos + new Vector3(0f, 0f, -d * 0.20f);
+                _princessArrow.gameObject.SetActive(!hasTarget || cycle >= drawStart);
+                _princessArrow.localPosition = _arrowBasePos + new Vector3(0f, 0f, -d * 0.28f);
             }
 
             _princessFigure.localPosition = new Vector3(0f, _princessBaseY + bob, -recoil);
