@@ -111,11 +111,9 @@ namespace ClashRoyale.Player
         {
             if (slotIndex < 0 || slotIndex >= HandSize || _hand[slotIndex] == null) return;
 
-            if (SelectedSlotIndex == slotIndex)
-            {
-                ClearSelection();
-                return;
-            }
+            // Clicking the already-selected card does NOT unselect it: selection only
+            // ends by playing the card, picking another one, or an explicit cancel (RMB/Esc).
+            if (SelectedSlotIndex == slotIndex) return;
 
             // Selecting a card detaches from any possessed unit so the player can place immediately
             if (possessionController != null && possessionController.IsPossessing)
