@@ -13,9 +13,12 @@ namespace ClashRoyale.Combat
         [SerializeField] private TeamSide team = TeamSide.Player;
         [SerializeField] private float maxHealth = 100f;
         [SerializeField] private float barHeightOffset = 1.65f;
+        private float _barOffsetX;
+        private float _barOffsetZ;
         [SerializeField] private float barWidth = 1.1f;
 
         private Transform _barRoot;
+        private Transform _barBg;
         private Transform _barFill;
         private Renderer _fillRenderer;
         private Text _nameLabel;
@@ -82,10 +85,20 @@ namespace ClashRoyale.Combat
         }
 
         /// <summary>Opt-in numeric HP readout above the bar (towers only; troops keep plain bars).</summary>
+        // Taller bar when the HP number sits inside it (towers), plain bar otherwise.
+        private float BgHeight => _showHpNumber ? 0.32f : 0.18f;
+        private float FillHeight => _showHpNumber ? 0.24f : 0.12f;
+
         public void SetShowHpNumber(bool show)
         {
             _showHpNumber = show;
             if (show) EnsureHpLabel();
+            if (_barBg != null)
+            {
+                Vector3 s = _barBg.localScale;
+                s.y = BgHeight;
+                _barBg.localScale = s;
+            }
             RefreshHealthBar();
         }
 
@@ -97,9 +110,10 @@ namespace ClashRoyale.Combat
 
             GameObject lblGo = new GameObject("HpLabel");
             lblGo.transform.SetParent(_barRoot, false);
-            lblGo.transform.localPosition = new Vector3(0f, 0.34f, 0f);
-            // Squashed vertically (twice by 20%): at matched X/Y scale the digits rendered stretched tall.
-            lblGo.transform.localScale = new Vector3(0.015f, 0.0096f, 0.015f);
+            // Inside the bar (slightly toward the camera so it never z-fights the fill).
+            lblGo.transform.localPosition = new Vector3(0f, 0.01f, -0.04f);
+            // Squashed vertically so the digits fit inside the bar height with margin.
+            lblGo.transform.localScale = new Vector3(0.015f, 0.005f, 0.015f);
 
             Canvas c = lblGo.AddComponent<Canvas>();
             c.renderMode = RenderMode.WorldSpace;
@@ -110,7 +124,7 @@ namespace ClashRoyale.Combat
 
             _hpLabel = lblGo.AddComponent<Text>();
             _hpLabel.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            _hpLabel.fontSize = 36;
+            _hpLabel.fontSize = 32;
             _hpLabel.fontStyle = FontStyle.Bold;
             _hpLabel.alignment = TextAnchor.MiddleCenter;
             _hpLabel.color = Color.white;
@@ -133,7 +147,19 @@ namespace ClashRoyale.Combat
             barHeightOffset = offset;
             if (_barRoot != null)
             {
-                _barRoot.localPosition = new Vector3(0f, barHeightOffset, 0f);
+                _barRoot.localPosition = new Vector3(_barOffsetX, barHeightOffset, _barOffsetZ);
+            }
+        }
+
+        /// <summary>Full local offset of the bar root (e.g. in front of a tower instead of above it).</summary>
+        public void SetBarOffset(Vector3 localOffset)
+        {
+            _barOffsetX = localOffset.x;
+            _barOffsetZ = localOffset.z;
+            barHeightOffset = localOffset.y;
+            if (_barRoot != null)
+            {
+                _barRoot.localPosition = localOffset;
             }
         }
 
@@ -176,14 +202,15 @@ namespace ClashRoyale.Combat
 
             GameObject root = new GameObject("HealthBar");
             root.transform.SetParent(transform, false);
-            root.transform.localPosition = new Vector3(0f, barHeightOffset, 0f);
+            root.transform.localPosition = new Vector3(_barOffsetX, barHeightOffset, _barOffsetZ);
             _barRoot = root.transform;
 
             GameObject bg = GameObject.CreatePrimitive(PrimitiveType.Quad);
             bg.name = "BG";
             DestroyImmediate(bg.GetComponent<Collider>());
             bg.transform.SetParent(_barRoot, false);
-            bg.transform.localScale = new Vector3(barWidth + 0.08f, 0.18f, 1f);
+            bg.transform.localScale = new Vector3(barWidth + 0.08f, BgHeight, 1f);
+            _barBg = bg.transform;
             SetUnlitColor(bg.GetComponent<Renderer>(), new Color(0.08f, 0.08f, 0.08f, 0.85f));
 
             GameObject fill = GameObject.CreatePrimitive(PrimitiveType.Quad);
@@ -191,7 +218,7 @@ namespace ClashRoyale.Combat
             DestroyImmediate(fill.GetComponent<Collider>());
             fill.transform.SetParent(_barRoot, false);
             fill.transform.localPosition = new Vector3(0f, 0f, -0.01f);
-            fill.transform.localScale = new Vector3(barWidth, 0.12f, 1f);
+            fill.transform.localScale = new Vector3(barWidth, FillHeight, 1f);
             _barFill = fill.transform;
             _fillRenderer = fill.GetComponent<Renderer>();
             UpdateFillColor();
@@ -210,7 +237,7 @@ namespace ClashRoyale.Combat
         {
             if (_barFill == null) return;
             float ratio = maxHealth > 0f ? Mathf.Clamp01(CurrentHealth / maxHealth) : 0f;
-            _barFill.localScale = new Vector3(barWidth * ratio, 0.12f, 1f);
+            _barFill.localScale = new Vector3(barWidth * ratio, FillHeight, 1f);
             _barFill.localPosition = new Vector3(-(1f - ratio) * barWidth * 0.5f, 0f, -0.01f);
 
             if (_showHpNumber)
