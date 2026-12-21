@@ -560,6 +560,9 @@ namespace ClashRoyale.Grid
             if (logInst != null)
             {
                 logInst.transform.localPosition = Vector3.zero;
+                // Same stretched width as the placed Log (its 3.7-tile sweep area).
+                Vector3 ls = logInst.transform.localScale;
+                logInst.transform.localScale = new Vector3(ls.x * 2.32f, ls.y, ls.z);
                 foreach (Renderer r in logInst.GetComponentsInChildren<Renderer>(true))
                 {
                     if (r == null || r.sharedMaterial == null) continue;

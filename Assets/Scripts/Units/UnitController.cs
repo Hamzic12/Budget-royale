@@ -170,6 +170,8 @@ namespace ClashRoyale.Units
         public bool IsJumping => _isJumping;
         public float JumpProgress => _isJumping ? Mathf.Clamp01(_jumpDuration > 0f ? _jumpElapsed / _jumpDuration : 1f) : 0f;
         public float AttackAnimationDuration => _attackAnimDuration;
+        /// <summary>0 right after firing → 1 when the next attack is ready (attack-cooldown driven).</summary>
+        public float AttackCycle01 => 1f - Mathf.Clamp01(_attackTimer / Mathf.Max(0.1f, GetCurrentAttackCooldown()));
         private float AttackWeight => stats != null ? Mathf.Clamp01((stats.EffectiveMass - 1f) / 14f) : 0.35f;
         private bool IsMegaKnight => stats != null && stats.unitName == "Mega Knight";
         private bool IsFastWalker => stats != null && (stats.unitName == "Hog Rider" || stats.unitName == "Goblin"
@@ -772,38 +774,62 @@ namespace ClashRoyale.Units
                 }
             }
 
-            // Princess troop bow cycle (same timing as the Princess Tower): the arrow is
-            // gone right after firing; in the last stretch of the cooldown it returns
-            // nocked while the bow arm raises and draws, releasing when ready again.
+            // Princess troop bow handling (same timing as the Princess Tower): while she
+            // has a target in sight the bow is held raised forward (never swinging like
+            // a sword while walking). Engaged in range, the shot cycle runs off the
+            // attack cooldown: arrow gone right after firing, returns nocked in the
+            // last stretch while arrow+string draw back, releasing when ready again.
+            // NOTE: in the FBX hierarchy the arrow runs along Weapon-local -Y (world
+            // forward), so drawing back is local +Y - not Z.
             if (stats.unitName == "Princess" && _armR != null && _princessArrowParts.Count > 0)
             {
                 bool engaged = false;
-                if (_lockedUnit != null && _lockedUnit.IsAlive &&
-                    CalcUnitDistance(_lockedUnit) <= stats.attackRange + 0.15f) engaged = true;
-                else if (_lockedTower != null && _lockedTower.IsAlive &&
-                    FlatDistance(transform.position, _lockedTower.GetClosestPoint(transform.position)) <= stats.attackRange + 0.15f) engaged = true;
+                bool hasTarget = false;
+                if (_lockedUnit != null && _lockedUnit.IsAlive)
+                {
+                    hasTarget = true;
+                    engaged = CalcUnitDistance(_lockedUnit) <= stats.attackRange + 0.15f;
+                }
+                else if (_lockedTower != null && _lockedTower.IsAlive)
+                {
+                    hasTarget = true;
+                    engaged = FlatDistance(transform.position, _lockedTower.GetClosestPoint(transform.position)) <= stats.attackRange + 0.15f;
+                }
 
                 if (engaged)
                 {
                     float cooldown = Mathf.Max(0.1f, GetCurrentAttackCooldown());
                     float cycle = 1f - Mathf.Clamp01(_attackTimer / cooldown);
                     const float drawStart = 0.6f;
-                    float drawAmt = Mathf.SmoothStep(drawStart, 1f, cycle);
-                    float d = drawAmt * drawAmt * (3f - 2f * drawAmt);
+                    float drawT = Mathf.Clamp01((cycle - drawStart) / (1f - drawStart));
+                    float d = drawT * drawT * (3f - 2f * drawT);
 
-                    _armR.localRotation = _armRBaseRot * Quaternion.Euler(-95f * d, 0f, 0f);
+                    // Bow held forward the whole engagement, raising further as she draws.
+                    float aim = 0.55f + 0.45f * d;
+                    _armR.localRotation = _armRBaseRot * Quaternion.Euler(-95f * aim, 0f, 0f);
                     bool arrowVisible = cycle >= drawStart;
                     for (int i = 0; i < _princessArrowParts.Count; i++)
                     {
                         Transform part = _princessArrowParts[i];
                         part.gameObject.SetActive(arrowVisible);
                         Vector3 bp = _princessArrowBasePos[i];
-                        part.localPosition = new Vector3(bp.x, bp.y, bp.z - d * 0.22f);
+                        part.localPosition = new Vector3(bp.x, bp.y + d * 0.22f, bp.z);
                     }
                     if (_bowStringPart != null)
                     {
-                        _bowStringPart.localPosition = new Vector3(_bowStringBasePos.x, _bowStringBasePos.y, _bowStringBasePos.z - d * 0.22f);
+                        _bowStringPart.localPosition = new Vector3(_bowStringBasePos.x, _bowStringBasePos.y + d * 0.22f, _bowStringBasePos.z);
                     }
+                }
+                else if (hasTarget)
+                {
+                    // Approaching a target: bow held forward and steady, arrow nocked.
+                    _armR.localRotation = _armRBaseRot * Quaternion.Euler(-95f * 0.55f, 0f, 0f);
+                    for (int i = 0; i < _princessArrowParts.Count; i++)
+                    {
+                        _princessArrowParts[i].gameObject.SetActive(true);
+                        _princessArrowParts[i].localPosition = _princessArrowBasePos[i];
+                    }
+                    if (_bowStringPart != null) _bowStringPart.localPosition = _bowStringBasePos;
                 }
                 else
                 {

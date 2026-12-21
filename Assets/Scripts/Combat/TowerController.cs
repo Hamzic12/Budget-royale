@@ -366,8 +366,9 @@ namespace ClashRoyale.Combat
             float cycle = 1f - Mathf.Clamp01(_attackTimer / Mathf.Max(0.1f, hitSpeed));
             const float drawStart = 0.6f;
             bool hasTarget = _archerHasTarget && !IsFrozen;
-            _archerDraw = hasTarget ? Mathf.SmoothStep(drawStart, 1f, cycle) : 0f;
-            float d = _archerDraw * _archerDraw * (3f - 2f * _archerDraw);
+            float drawT = Mathf.Clamp01((cycle - drawStart) / (1f - drawStart));
+            _archerDraw = hasTarget ? drawT * drawT * (3f - 2f * drawT) : 0f;
+            float d = _archerDraw;
 
             if (_princessBow != null)
             {
