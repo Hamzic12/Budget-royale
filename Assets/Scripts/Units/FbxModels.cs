@@ -68,6 +68,7 @@ namespace ClashRoyale.Units
             if (prefab == null || parent == null) return null;
 
             GameObject inst = Object.Instantiate(prefab, parent, false);
+            inst.name = prefab.name; // strip "(Clone)" so node-name lookups (Find) work
             float parentScale = Mathf.Max(0.01f, Mathf.Abs(parent.lossyScale.x));
             inst.transform.localScale = Vector3.one / parentScale;
 

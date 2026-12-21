@@ -800,7 +800,7 @@ namespace ClashRoyale.Units
                     weaponEuler = new Vector3(-100f * wind + 75f * strike, 0f, 0f);
                 }
 
-                if (_isFbxModel && (name == "Goblin" || name == "Goblin Gang" || name == "Skeletons"))
+                if (_isFbxModel && (name == "Goblin" || name == "Goblin Gang"))
                 {
                     // Stab, don't swing: cock back on the windup, then thrust the arm
                     // and the dagger straight forward on the strike frame.

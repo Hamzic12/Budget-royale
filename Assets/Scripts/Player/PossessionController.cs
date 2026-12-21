@@ -48,6 +48,15 @@ namespace ClashRoyale.Player
         private readonly System.Collections.Generic.List<Vector3> _fpArrowBasePos = new System.Collections.Generic.List<Vector3>();
         private Transform _fpBowString;
         private Vector3 _fpBowStringBasePos;
+        private Transform _fpBowSegTop;
+        private Transform _fpBowSegBot;
+        private Transform _fpStringSegTop;
+        private Transform _fpStringSegBot;
+        private Transform _fpShaft;
+        private Transform _fpFlame;
+        // FP held items that vanish on attack and return when ready (spear/bomb/orb).
+        private readonly System.Collections.Generic.List<Transform> _fpHeldParts = new System.Collections.Generic.List<Transform>();
+        private Transform _fpWizardOrb;
         private Transform _vmCastOrb;
         private float _vmCastOrbBaseScale = 1f;
         private string _viewModelUnitName;
@@ -331,7 +340,7 @@ namespace ClashRoyale.Player
             if (unit == null || mainCamera == null) return;
 
             string unitName = unit.Stats != null ? unit.Stats.unitName : null;
-            bool isRangedViewModel = unitName == "Princess" || unitName == "Wizard" || unitName == "Witch" || unitName == "Musketeer";
+            bool isRangedViewModel = unitName == "Princess" || unitName == "Wizard" || unitName == "Witch" || unitName == "Musketeer" || unitName == "Spear Goblin";
             if (!unit.IsMeleeUnit && !isRangedViewModel) return;
 
             _viewModelUnitName = unitName;
@@ -379,6 +388,14 @@ namespace ClashRoyale.Player
             _fpArrowParts.Clear();
             _fpArrowBasePos.Clear();
             _fpBowString = null;
+            _fpBowSegTop = null;
+            _fpBowSegBot = null;
+            _fpStringSegTop = null;
+            _fpStringSegBot = null;
+            _fpShaft = null;
+            _fpFlame = null;
+            _fpHeldParts.Clear();
+            _fpWizardOrb = null;
             if (unitName == "Princess")
             {
                 foreach (Transform t in root.GetComponentsInChildren<Transform>(true))
@@ -387,13 +404,41 @@ namespace ClashRoyale.Player
                     {
                         _fpArrowParts.Add(t);
                         _fpArrowBasePos.Add(t.localPosition);
+                        if (t.name == "ArrowShaft") _fpShaft = t;
+                        else _fpFlame = t;
                     }
                     else if (t.name == "BowString")
                     {
                         _fpBowString = t;
                         _fpBowStringBasePos = t.localPosition;
                     }
+                    else if (t.name == "BowSeg_0") _fpBowSegTop = t;
+                    else if (t.name == "BowSeg_5") _fpBowSegBot = t;
                 }
+
+                if (_fpBowSegTop != null && _fpBowSegBot != null && _fpBowString != null)
+                {
+                    Material stringMat = null;
+                    Renderer stringRend = _fpBowString.GetComponent<Renderer>();
+                    if (stringRend != null) stringMat = stringRend.sharedMaterial;
+                    _fpStringSegTop = CreateFpStringSegment(_fpBowString.parent, stringMat);
+                    _fpStringSegBot = CreateFpStringSegment(_fpBowString.parent, stringMat);
+                }
+            }
+            else if (unitName == "Spear Goblin")
+            {
+                // Whole FBX spear instance (its internal node names differ from the troop model).
+                Transform inst = root.transform.Find("Weapon_SpearGoblin_Spear");
+                if (inst != null) _fpHeldParts.Add(inst);
+            }
+            else if (unitName == "Balloon")
+            {
+                Transform inst = root.transform.Find("Weapon_Balloon_Bomb");
+                if (inst != null) _fpHeldParts.Add(inst);
+            }
+            else if (unitName == "Wizard")
+            {
+                _fpWizardOrb = root.transform.Find("WizardOrb");
             }
             _vmCastOrb = root.transform.Find("VmOrb");
             _vmCastOrbBaseScale = _vmCastOrb != null ? _vmCastOrb.localScale.x : 1f;
@@ -424,6 +469,11 @@ namespace ClashRoyale.Player
             _vmArmR = null;
             _vmArrow = null;
             _vmCastOrb = null;
+            _fpHeldParts.Clear();
+            _fpWizardOrb = null;
+            _fpBowString = null;
+            _fpStringSegTop = null;
+            _fpStringSegBot = null;
             _viewModelUnitName = null;
             _viewModelBasePos = ViewModelBasePos;
             _viewModelBasePitch = -18f;
@@ -514,6 +564,18 @@ namespace ClashRoyale.Player
                 jumpRaise = Mathf.Sin(PossessedUnit.JumpProgress * Mathf.PI);
             }
 
+            // Held items vanish right after the attack and return when the next one is
+            // coming (spear thrown / bomb dropped / wizard orb cast), same cycle as 3P.
+            if (PossessedUnit != null && (_fpHeldParts.Count > 0 || _fpWizardOrb != null))
+            {
+                bool heldVisible = PossessedUnit.AttackCycle01 >= 0.6f;
+                for (int i = 0; i < _fpHeldParts.Count; i++)
+                {
+                    _fpHeldParts[i].gameObject.SetActive(heldVisible);
+                }
+                if (_fpWizardOrb != null) _fpWizardOrb.gameObject.SetActive(heldVisible);
+            }
+
             if (_viewModelTwoFists)
             {
                 // Overhead double-fist slam: the whole rig rises and pulls back on the long
@@ -582,6 +644,31 @@ namespace ClashRoyale.Player
                     {
                         _fpBowString.localPosition = new Vector3(_fpBowStringBasePos.x, _fpBowStringBasePos.y + d * 0.22f, _fpBowStringBasePos.z);
                     }
+
+                    // String bend: two segments from the limb tips to the arrow tail
+                    // (the triangle apex) while drawing, instead of the straight
+                    // string sliding back detached from the bow.
+                    bool bent = arrowVisible && d > 0.02f;
+                    if (_fpBowString != null) _fpBowString.gameObject.SetActive(!bent);
+                    if (_fpStringSegTop != null && _fpStringSegBot != null)
+                    {
+                        _fpStringSegTop.gameObject.SetActive(bent);
+                        _fpStringSegBot.gameObject.SetActive(bent);
+                        if (bent && _fpBowSegTop != null && _fpBowSegBot != null && _fpBowString != null)
+                        {
+                            Vector3 nock = _fpBowString.position;
+                            if (_fpShaft != null && _fpFlame != null)
+                            {
+                                Vector3 arrowDir = _fpFlame.position - _fpShaft.position;
+                                if (arrowDir.sqrMagnitude > 0.0001f)
+                                {
+                                    nock = _fpShaft.position - arrowDir.normalized * 0.20f;
+                                }
+                            }
+                            SetFpStringSegment(_fpStringSegTop, _fpBowSegTop.position, nock);
+                            SetFpStringSegment(_fpStringSegBot, _fpBowSegBot.position, nock);
+                        }
+                    }
                 }
                 if (!isPrincess && _vmCastOrb != null)
                 {
@@ -592,16 +679,46 @@ namespace ClashRoyale.Player
             }
             else
             {
+                // Goblins stab instead of swinging: small cock-back, then a straight
+                // forward thrust of the whole rig on the strike frame. Skeletons and
+                // every other melee unit keep the overhead chop.
+                bool goblinVm = _viewModelUnitName == "Goblin" || _viewModelUnitName == "Goblin Gang";
                 _viewModelRoot.transform.localPosition = new Vector3(
                     _viewModelBasePos.x + figure8X + _viewModelSway.x + 0.09f * wind - 0.13f * strike,
                     _viewModelBasePos.y + figure8Y + breathe + _viewModelSway.y + 0.05f * wind - 0.16f * strike + jumpRaise * 0.12f,
-                    _viewModelBasePos.z - 0.1f * wind + 0.26f * strike);
+                    _viewModelBasePos.z - (goblinVm ? 0.18f : 0.1f) * wind + (goblinVm ? 0.34f : 0.26f) * strike);
 
                 _viewModelRoot.transform.localRotation = Quaternion.Euler(
-                    _viewModelBasePitch - 32f * wind + 92f * strike - jumpRaise * 120f,
+                    _viewModelBasePitch - (goblinVm ? 8f : 32f) * wind + (goblinVm ? 18f : 92f) * strike - jumpRaise * 120f,
                     _viewModelBaseYaw + 12f * wind - 16f * strike,
                     figure8Roll - _strafeTilt + 14f * wind - 22f * strike);
             }
+        }
+
+        private static Transform CreateFpStringSegment(Transform parent, Material mat)
+        {
+            GameObject go = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            go.name = "StringBendSegment";
+            Collider col = go.GetComponent<Collider>();
+            if (col != null) DestroyImmediate(col);
+            go.transform.SetParent(parent, false);
+            Renderer rend = go.GetComponent<Renderer>();
+            if (rend != null)
+            {
+                if (mat != null) rend.sharedMaterial = mat;
+                rend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
+            go.SetActive(false);
+            return go.transform;
+        }
+
+        private static void SetFpStringSegment(Transform seg, Vector3 a, Vector3 b)
+        {
+            seg.position = (a + b) * 0.5f;
+            Vector3 dir = b - a;
+            float len = Mathf.Max(0.001f, dir.magnitude);
+            seg.rotation = Quaternion.FromToRotation(Vector3.up, dir / len);
+            seg.localScale = new Vector3(0.02f, len, 0.02f);
         }
 
         /// <summary>
