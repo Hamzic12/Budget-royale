@@ -400,12 +400,13 @@ namespace ClashRoyale.Player
             {
                 foreach (Transform t in root.GetComponentsInChildren<Transform>(true))
                 {
-                    if (t.name == "ArrowShaft" || t.name == "ArrowFlame")
+                    if (t.name == "ArrowShaft" || t.name == "ArrowFlame" || t.name.StartsWith("Fletch"))
                     {
+                        // Shaft, flame tip AND fletching move/hide together as one arrow.
                         _fpArrowParts.Add(t);
                         _fpArrowBasePos.Add(t.localPosition);
                         if (t.name == "ArrowShaft") _fpShaft = t;
-                        else _fpFlame = t;
+                        else if (t.name == "ArrowFlame") _fpFlame = t;
                     }
                     else if (t.name == "BowString")
                     {
