@@ -2053,42 +2053,28 @@ namespace ClashRoyale.Units
             bestDistance = float.MaxValue;
             bestScore = float.MaxValue;
 
-            // Attraction only applies to building-targeting troops (Hog Rider, Ice Golem, ...).
-            bool attractedByBuildings = stats.targetType == TargetType.BuildingsOnly;
-
             for (int i = 0; i < ActiveUnits.Count; i++)
             {
                 UnitController candidate = ActiveUnits[i];
                 if (candidate == null || !candidate.IsAlive || candidate.Team == team) continue;
                 if (!SimpleProjectile.CanHitUnit(stats.targetType, candidate)) continue;
 
+                // Pure physical distance, no bonuses or score weights: for buildings the
+                // edge distance (centre distance minus the building's collision radius),
+                // otherwise centre distance. The winner is simply the smallest distance
+                // within the attacker's sight range; towers compete with their own edge
+                // distance in UpdateAI, so a BuildingsOnly troop picks the truly nearest
+                // building/tower (e.g. Hog Rider sight is exactly 9.5, nothing added).
                 bool isBuilding = candidate.Stats != null && candidate.Stats.category == CardCategory.Building;
-                float edgeDistance = Mathf.Sqrt(FlatDistanceSq(transform.position, candidate.transform.position));
-                if (isBuilding)
-                {
-                    edgeDistance = Mathf.Max(0f, edgeDistance - GetFootprintRadius(candidate.Stats));
-                }
+                float edgeDistance = isBuilding
+                    ? Mathf.Max(0f, Vector3.Distance(transform.position, candidate.transform.position) - candidate.CollisionRadius)
+                    : Mathf.Sqrt(FlatDistanceSq(transform.position, candidate.transform.position));
 
-                float effectiveRange = maxRange;
-                if (isBuilding && attractedByBuildings)
-                {
-                    effectiveRange += Mathf.Max(0f, candidate.Stats.attractRangeBonus);
-                }
+                if (edgeDistance > maxRange) continue;
 
-                if (edgeDistance > effectiveRange) continue;
-
-                // The selection score can be discounted by the building's attraction, but the
-                // distance handed back to the AI stays physical so attack range checks are correct.
-                float score = edgeDistance;
-                if (isBuilding && attractedByBuildings)
+                if (edgeDistance < bestScore)
                 {
-                    float pull = Mathf.Clamp(candidate.Stats.attractStrength, 0f, 0.85f);
-                    score *= 1f - pull;
-                }
-
-                if (score < bestScore)
-                {
-                    bestScore = score;
+                    bestScore = edgeDistance;
                     bestDistance = edgeDistance;
                     best = candidate;
                 }
