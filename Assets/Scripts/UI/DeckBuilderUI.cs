@@ -279,10 +279,30 @@ namespace ClashRoyale.UI
             bImg.color = new Color(0.75f, 0.16f, 0.85f, 1f);
 
             AddLabel(badge.transform, card.elixirCost.ToString(), 11, TextAnchor.MiddleCenter, Vector2.zero, Vector2.one);
-            AddLabel(go.transform, card.unitName, 10, TextAnchor.MiddleCenter, new Vector2(0.05f, 0.15f), new Vector2(0.95f, 0.78f));
 
-            string roleTag = card.category == CardCategory.Spell ? "SPELL" : (card.category == CardCategory.Building ? "BLDG" : (card.isFlying ? "AIR" : "TROOP"));
-            AddLabel(go.transform, roleTag, 8, TextAnchor.LowerCenter, new Vector2(0.05f, 0.03f), new Vector2(0.95f, 0.25f));
+            // Icon only (no name/role text): the card art fills the tile.
+            Sprite icon = FbxModels.LoadCardIcon(card);
+            if (icon != null)
+            {
+                GameObject iconGo = new GameObject("CardIcon", typeof(RectTransform), typeof(Image));
+                iconGo.transform.SetParent(go.transform, false);
+                var irt = iconGo.GetComponent<RectTransform>();
+                irt.anchorMin = new Vector2(0.04f, 0.05f);
+                irt.anchorMax = new Vector2(0.96f, 0.96f);
+                irt.offsetMin = Vector2.zero;
+                irt.offsetMax = Vector2.zero;
+                Image img = iconGo.GetComponent<Image>();
+                img.sprite = icon;
+                img.preserveAspect = false;
+                img.raycastTarget = false;
+                img.color = dimmedInCatalog ? new Color(0.45f, 0.45f, 0.45f, 0.85f) : Color.white;
+                // Cost badge was created before the icon: keep it on top.
+                badge.transform.SetAsLastSibling();
+            }
+            else
+            {
+                AddLabel(go.transform, card.unitName, 10, TextAnchor.MiddleCenter, new Vector2(0.05f, 0.15f), new Vector2(0.95f, 0.78f));
+            }
         }
 
         private void AddLabel(Transform parent, string text, int fontSize, TextAnchor align, Vector2 anchorMin, Vector2 anchorMax)

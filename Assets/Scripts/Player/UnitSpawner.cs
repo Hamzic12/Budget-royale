@@ -106,7 +106,10 @@ namespace ClashRoyale.Player
                 return;
             }
 
-            if (!card.isFlying && !NavMesh.SamplePosition(centerWorld, out NavMeshHit navHit, 1.0f, NavMesh.AllAreas))
+            // Freed tower spots have a baked NavMesh hole - fall back to a wider sample.
+            if (!card.isFlying &&
+                !NavMesh.SamplePosition(centerWorld, out NavMeshHit navHit, 1.0f, NavMesh.AllAreas) &&
+                !NavMesh.SamplePosition(centerWorld, out navHit, 3.0f, NavMesh.AllAreas))
             {
                 return;
             }
@@ -210,7 +213,8 @@ namespace ClashRoyale.Player
             {
                 Vector3 pos = center + offsets[i];
                 if (!stats.isFlying && stats.category != CardCategory.Building &&
-                    NavMesh.SamplePosition(pos, out NavMeshHit hit, 1.5f, NavMesh.AllAreas))
+                    (NavMesh.SamplePosition(pos, out NavMeshHit hit, 1.5f, NavMesh.AllAreas) ||
+                     NavMesh.SamplePosition(pos, out hit, 3.0f, NavMesh.AllAreas)))
                 {
                     pos = hit.position;
                 }
@@ -232,7 +236,8 @@ namespace ClashRoyale.Player
 
                 Vector3 pos = center + offset;
                 if (!stats.isFlying && stats.category != CardCategory.Building &&
-                    NavMesh.SamplePosition(pos, out NavMeshHit hit, 1.5f, NavMesh.AllAreas))
+                    (NavMesh.SamplePosition(pos, out NavMeshHit hit, 1.5f, NavMesh.AllAreas) ||
+                     NavMesh.SamplePosition(pos, out hit, 3.0f, NavMesh.AllAreas)))
                 {
                     pos = hit.position;
                 }

@@ -71,6 +71,8 @@ namespace ClashRoyale.Units
         // True when the current troop model came from the Blender FBX set (authored
         // size, weapon rest pose kept, no visualScale multiplier).
         private bool _isFbxModel;
+        private bool _isFbxBuilding;
+        private Quaternion _aimPivotRestLocal = Quaternion.identity;
         private GameObject _placeholderBodyGo;
         private GameObject _placeholderVisorGo;
 
@@ -142,14 +144,8 @@ namespace ClashRoyale.Units
         // Princess troop bow cycle: arrow parts + string under the Weapon node.
         private readonly System.Collections.Generic.List<Transform> _princessArrowParts = new System.Collections.Generic.List<Transform>();
         private readonly System.Collections.Generic.List<Vector3> _princessArrowBasePos = new System.Collections.Generic.List<Vector3>();
-        private Transform _bowStringPart;
-        private Vector3 _bowStringBasePos;
-        private Transform _bowSegTop;
-        private Transform _bowSegBot;
-        private Transform _stringSegTop;
-        private Transform _stringSegBot;
-        private Transform _princessShaft;
-        private Transform _princessFlame;
+        private readonly System.Collections.Generic.List<(SkinnedMeshRenderer renderer, int index)> _drawRenderers =
+            new System.Collections.Generic.List<(SkinnedMeshRenderer, int)>();
         // Held items that vanish on attack and return when ready (spear/bomb/orbs).
         private readonly System.Collections.Generic.List<Transform> _heldItemParts = new System.Collections.Generic.List<Transform>();
         private bool _iceExplosionOnLand;
@@ -427,6 +423,8 @@ namespace ClashRoyale.Units
 
             float footprintWorld = Mathf.Max(1, stats.footprintTiles) * _tileSize;
             BuildingVisuals.BuildCannon(model.transform, footprintWorld, team, out _aimPivot, out Renderer carriageRenderer);
+            _isFbxBuilding = FbxModels.HasModel("Cannon");
+            if (_aimPivot != null) _aimPivotRestLocal = _aimPivot.localRotation;
 
             // Tint the carriage with the team colour and drop the troop visor reference.
             if (carriageRenderer != null) bodyRenderer = carriageRenderer;
@@ -494,39 +492,26 @@ namespace ClashRoyale.Units
             _megaArmL = FindDeep(modelRoot, "ArmGroupL");
             _megaArmR = FindDeep(modelRoot, "ArmGroupR");
 
-            // Princess FBX bow: cache the arrow parts + string so the draw cycle can
-            // hide/pull them (arrow gone after firing, returns nocked for the draw).
+            // Princess FBX bow: cache the arrow parts (shaft/flame/fletching under the
+            // Weapon node only - quiver arrows on the back stay put) and every "Draw"
+            // blendshape renderer for the bending string.
             _princessArrowParts.Clear();
             _princessArrowBasePos.Clear();
-            _bowStringPart = null;
+            _drawRenderers.Clear();
             if (stats != null && stats.unitName == "Princess" && _weaponGroup != null)
             {
                 foreach (Transform t in _weaponGroup.GetComponentsInChildren<Transform>(true))
                 {
-                    if (t.name == "ArrowShaft" || t.name == "ArrowFlame")
+                    if (t.name.Contains("ArrowShaft") || t.name.Contains("ArrowFlame") || t.name.Contains("Fletching"))
                     {
                         _princessArrowParts.Add(t);
                         _princessArrowBasePos.Add(t.localPosition);
                     }
-                    else if (t.name == "BowString")
-                    {
-                        _bowStringPart = t;
-                        _bowStringBasePos = t.localPosition;
-                    }
-                    else if (t.name == "BowSeg_0") _bowSegTop = t;
-                    else if (t.name == "BowSeg_5") _bowSegBot = t;
-                    if (t.name == "ArrowShaft") _princessShaft = t;
-                    if (t.name == "ArrowFlame") _princessFlame = t;
                 }
 
-                if (_bowSegTop != null && _bowSegBot != null && _stringSegTop == null)
-                {
-                    Material stringMat = null;
-                    Renderer stringRend = _bowStringPart != null ? _bowStringPart.GetComponent<Renderer>() : null;
-                    if (stringRend != null) stringMat = stringRend.sharedMaterial;
-                    _stringSegTop = CreateStringSegment(_weaponGroup, stringMat);
-                    _stringSegBot = CreateStringSegment(_weaponGroup, stringMat);
-                }
+                FbxModels.CollectDrawRenderers(modelRoot.gameObject, _drawRenderers);
+                // Authored rest pose is drawn - start at the idle draw weight.
+                FbxModels.SetDrawWeight(_drawRenderers, 0.85f);
             }
             // Held items that vanish on attack and come back when ready again:
             // Spear Goblin's spear, Balloon's bomb, Wizard's flame orbs (both hands).
@@ -560,32 +545,6 @@ namespace ClashRoyale.Units
             if (_megaArmR != null) _megaArmRBaseRot = _megaArmR.localRotation;
         }
 
-        private static Transform CreateStringSegment(Transform parent, Material mat)
-        {
-            GameObject go = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-            go.name = "StringBendSegment";
-            Collider col = go.GetComponent<Collider>();
-            if (col != null) DestroyImmediate(col);
-            go.transform.SetParent(parent, false);
-            Renderer rend = go.GetComponent<Renderer>();
-            if (rend != null)
-            {
-                if (mat != null) rend.sharedMaterial = mat;
-                rend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            }
-            go.SetActive(false);
-            return go.transform;
-        }
-
-        private static void SetWorldStringSegment(Transform seg, Vector3 a, Vector3 b)
-        {
-            seg.position = (a + b) * 0.5f;
-            Vector3 dir = b - a;
-            float len = Mathf.Max(0.001f, dir.magnitude);
-            seg.rotation = Quaternion.FromToRotation(Vector3.up, dir / len);
-            seg.localScale = new Vector3(0.02f, len, 0.02f);
-        }
-
         private void ClearAnimParts()
         {
             _legL = null;
@@ -596,13 +555,7 @@ namespace ClashRoyale.Units
             _weaponGroup = null;
             _megaArmL = null;
             _megaArmR = null;
-            _bowSegTop = null;
-            _bowSegBot = null;
-            _stringSegTop = null;
-            _stringSegBot = null;
-            _bowStringPart = null;
-            _princessShaft = null;
-            _princessFlame = null;
+            _drawRenderers.Clear();
             _heldItemParts.Clear();
         }
 
@@ -859,14 +812,13 @@ namespace ClashRoyale.Units
                 }
             }
 
-            // Princess troop bow handling (same timing as the Princess Tower): while she
-            // has a target in sight the bow is held raised forward (never swinging like
-            // a sword while walking). Engaged in range, the shot cycle runs off the
-            // attack cooldown: arrow gone right after firing, returns nocked in the
-            // last stretch while arrow+string draw back, releasing when ready again.
+            // Princess troop bow cycle via the "Draw" blendshape (UNITY_BOW_GUIDE):
+            // idle weight 0.85 (authored drawn pose), deepening to 1.0 through the
+            // draw window, snapping to 0 (straight string) on release with the arrow
+            // hidden, then re-nocking. The string mesh bends itself - tips never detach.
             // NOTE: in the FBX hierarchy the arrow runs along Weapon-local -Y (world
             // forward), so drawing back is local +Y - not Z.
-            if (stats.unitName == "Princess" && _armR != null && _princessArrowParts.Count > 0)
+            if (stats.unitName == "Princess" && _princessArrowParts.Count > 0)
             {
                 bool engaged = false;
                 bool hasTarget = false;
@@ -881,6 +833,9 @@ namespace ClashRoyale.Units
                     engaged = FlatDistance(transform.position, _lockedTower.GetClosestPoint(transform.position)) <= stats.attackRange + 0.15f;
                 }
 
+                float drawWeight = 0.85f;
+                bool arrowVisible = true;
+                float arrowPull = 0f;
                 if (engaged)
                 {
                     float cooldown = Mathf.Max(0.1f, GetCurrentAttackCooldown());
@@ -888,73 +843,32 @@ namespace ClashRoyale.Units
                     const float drawStart = 0.6f;
                     float drawT = Mathf.Clamp01((cycle - drawStart) / (1f - drawStart));
                     float d = drawT * drawT * (3f - 2f * drawT);
+                    drawWeight = cycle < drawStart ? 0f : Mathf.Lerp(0.85f, 1f, d);
+                    arrowVisible = cycle >= drawStart;
+                    // Arrow tail stays exactly on the string midpoint: the string centre
+                    // moves 0.34 m between straight (0) and full draw (1), and the arrow
+                    // is authored nocked at the 0.85 pose - only the excess pulls it back.
+                    arrowPull = Mathf.Max(0f, drawWeight - 0.85f) * 0.34f;
 
-                    // Bow held forward the whole engagement, raising further as she draws.
-                    float aim = 0.55f + 0.45f * d;
-                    _armR.localRotation = _armRBaseRot * Quaternion.Euler(-95f * aim, 0f, 0f);
-                    bool arrowVisible = cycle >= drawStart;
-                    for (int i = 0; i < _princessArrowParts.Count; i++)
-                    {
-                        Transform part = _princessArrowParts[i];
-                        part.gameObject.SetActive(arrowVisible);
-                        Vector3 bp = _princessArrowBasePos[i];
-                        part.localPosition = new Vector3(bp.x, bp.y + d * 0.22f, bp.z);
-                    }
-                    if (_bowStringPart != null)
-                    {
-                        _bowStringPart.localPosition = new Vector3(_bowStringBasePos.x, _bowStringBasePos.y + d * 0.22f, _bowStringBasePos.z);
-                    }
-
-                    // String bend: while drawing, two segments run from the limb tips
-                    // to the nocked arrow tail (a real V) instead of the straight
-                    // string sliding back detached from the bow.
-                    bool bent = d > 0.02f;
-                    if (_bowStringPart != null) _bowStringPart.gameObject.SetActive(!bent);
-                    if (_stringSegTop != null && _stringSegBot != null)
-                    {
-                        _stringSegTop.gameObject.SetActive(bent);
-                        _stringSegBot.gameObject.SetActive(bent);
-                        if (bent && _bowSegTop != null && _bowSegBot != null && _bowStringPart != null)
-                        {
-                            // Apex = the exact tail of the nocked arrow (single middle
-                            // point of the triangle), so the string can never detach.
-                            Vector3 nock = _bowStringPart.position;
-                            if (_princessShaft != null && _princessFlame != null)
-                            {
-                                Vector3 arrowDir = _princessFlame.position - _princessShaft.position;
-                                if (arrowDir.sqrMagnitude > 0.0001f)
-                                {
-                                    nock = _princessShaft.position - arrowDir.normalized * 0.28f;
-                                }
-                            }
-                            SetWorldStringSegment(_stringSegTop, _bowSegTop.position, nock);
-                            SetWorldStringSegment(_stringSegBot, _bowSegBot.position, nock);
-                        }
-                    }
+                    // Bow arm (ArmL) holds the authored pose; draw hand (ArmR) pulls
+                    // back a touch more as the draw deepens, then snaps at release.
+                    if (_armL != null) _armL.localRotation = _armLBaseRot;
+                    if (_armR != null) _armR.localRotation = _armRBaseRot * Quaternion.Euler(-12f * d, 0f, 0f);
                 }
                 else if (hasTarget)
                 {
-                    // Approaching a target: bow held forward and steady, arrow nocked.
-                    _armR.localRotation = _armRBaseRot * Quaternion.Euler(-95f * 0.55f, 0f, 0f);
-                    for (int i = 0; i < _princessArrowParts.Count; i++)
-                    {
-                        _princessArrowParts[i].gameObject.SetActive(true);
-                        _princessArrowParts[i].localPosition = _princessArrowBasePos[i];
-                    }
-                    if (_bowStringPart != null) { _bowStringPart.localPosition = _bowStringBasePos; _bowStringPart.gameObject.SetActive(true); }
-                    if (_stringSegTop != null) _stringSegTop.gameObject.SetActive(false);
-                    if (_stringSegBot != null) _stringSegBot.gameObject.SetActive(false);
+                    // Approaching: both arms hold the authored drawn pose (no sword swing).
+                    if (_armL != null) _armL.localRotation = _armLBaseRot;
+                    if (_armR != null) _armR.localRotation = _armRBaseRot;
                 }
-                else
+
+                FbxModels.SetDrawWeight(_drawRenderers, drawWeight);
+                for (int i = 0; i < _princessArrowParts.Count; i++)
                 {
-                    for (int i = 0; i < _princessArrowParts.Count; i++)
-                    {
-                        _princessArrowParts[i].gameObject.SetActive(true);
-                        _princessArrowParts[i].localPosition = _princessArrowBasePos[i];
-                    }
-                    if (_bowStringPart != null) { _bowStringPart.localPosition = _bowStringBasePos; _bowStringPart.gameObject.SetActive(true); }
-                    if (_stringSegTop != null) _stringSegTop.gameObject.SetActive(false);
-                    if (_stringSegBot != null) _stringSegBot.gameObject.SetActive(false);
+                    Transform part = _princessArrowParts[i];
+                    part.gameObject.SetActive(arrowVisible);
+                    Vector3 bp = _princessArrowBasePos[i];
+                    part.localPosition = new Vector3(bp.x, bp.y + arrowPull, bp.z);
                 }
             }
 
@@ -2228,9 +2142,11 @@ namespace ClashRoyale.Units
                     ? ProjectileVisualType.Cannonball
                     : ProjectileVisualType.MagicBolt;
 
+                // Building Cannon balls sized to its barrel (0.26 authored × 1.6 world ≈ 0.42).
                 SimpleProjectile.Spawn(
                     origin, target, stats.damage, 18f,
-                    pType, team, stats.splashRadius, stats.targetType);
+                    pType, team, stats.splashRadius, stats.targetType,
+                    pType == ProjectileVisualType.Cannonball ? 1.4f : 1f);
                 return;
             }
 
@@ -2639,7 +2555,22 @@ namespace ClashRoyale.Units
             // Cannon: keep the base fixed and rotate only the turret/barrel.
             if (stats != null && stats.category == CardCategory.Building && _aimPivot != null)
             {
-                _aimPivot.rotation = Quaternion.Slerp(_aimPivot.rotation, targetRot, Time.deltaTime * 10f);
+                if (_isFbxBuilding && _aimPivot.parent != null)
+                {
+                    // FBX turret lives under the exporter's X270 root conversion: its
+                    // authored forward is local -Y, so a world-space LookRotation tips
+                    // the barrel at the ground. Aim in LOCAL space instead, keeping the
+                    // authored rest orientation: local = Qp^-1 * Ry(yaw) * Qp * L0.
+                    float yaw = Mathf.Atan2(dir.x, dir.z) * Mathf.Rad2Deg;
+                    Quaternion parentWorld = _aimPivot.parent.rotation;
+                    Quaternion localTarget = Quaternion.Inverse(parentWorld) *
+                        Quaternion.Euler(0f, yaw, 0f) * parentWorld * _aimPivotRestLocal;
+                    _aimPivot.localRotation = Quaternion.Slerp(_aimPivot.localRotation, localTarget, Time.deltaTime * 10f);
+                }
+                else
+                {
+                    _aimPivot.rotation = Quaternion.Slerp(_aimPivot.rotation, targetRot, Time.deltaTime * 10f);
+                }
                 return;
             }
 

@@ -70,7 +70,7 @@ namespace ClashRoyale.Combat
             }
             else
             {
-                BuildPrincess(model, teamColor, forward, out turretHead, out firePoint);
+                BuildPrincess(model, team, teamColor, forward, out turretHead, out firePoint);
             }
         }
 
@@ -134,6 +134,7 @@ namespace ClashRoyale.Combat
 
         private static void BuildPrincess(
             Transform model,
+            TeamSide team,
             Color teamColor,
             float forward,
             out Transform turretHead,
@@ -194,6 +195,14 @@ namespace ClashRoyale.Combat
             turretHead = turret;
             Transform figure = Empty("PrincessFigure", turret, Vector3.zero, 0f);
 
+            GameObject fbxFigure = FbxModels.Instantiate("Tower_Princess", figure, team);
+            if (fbxFigure != null)
+            {
+                // Authored full-size figure; scale down to the primitive figure's height.
+                fbxFigure.transform.localScale *= 0.75f;
+            }
+            else
+            {
             Tube("PrincessDress", figure, new Vector3(0f, 0.25f, 0f), 0.54f, 0.50f, teamColor);
             Box("PrincessTorso", figure, new Vector3(0f, 0.62f, 0f), new Vector3(0.36f, 0.36f, 0.25f), StoneLight);
             Box("PrincessSash", figure, new Vector3(0f, 0.62f, 0.14f), new Vector3(0.10f, 0.42f, 0.03f), teamColor, Quaternion.Euler(0f, 0f, 35f));
@@ -227,6 +236,7 @@ namespace ClashRoyale.Combat
             Box("PrincessArrowTip", bow, new Vector3(0f, 0f, 0.54f), new Vector3(0.05f, 0.05f, 0.16f), StoneDark);
 
             Tube("PrincessQuiver", figure, new Vector3(0.17f, 0.66f, -0.20f), 0.10f, 0.42f, WoodDark, Quaternion.Euler(0f, 0f, -22f));
+            }
 
             firePoint = Empty("FirePoint", turret, new Vector3(-0.36f, 0.62f, 0.62f), 0f);
         }

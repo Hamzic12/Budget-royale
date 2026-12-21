@@ -44,9 +44,10 @@ namespace ClashRoyale.Combat
             ProjectileVisualType visualType,
             TeamSide team,
             float splashRadius = 0f,
-            TargetType targetType = TargetType.AirAndGround)
+            TargetType targetType = TargetType.AirAndGround,
+            float visualScale = 1f)
         {
-            GameObject go = CreateVisual(origin, visualType, team);
+            GameObject go = CreateVisual(origin, visualType, team, visualScale);
             SimpleProjectile proj = go.AddComponent<SimpleProjectile>();
             proj._target = target;
             proj._hasTargetObject = target != null;
@@ -113,7 +114,7 @@ namespace ClashRoyale.Combat
             GameObject go = new GameObject("Projectile_Arrow");
             go.transform.position = origin;
 
-            if (FbxModels.Instantiate("FlamingArrow", go.transform, team) != null) return go;
+            if (FbxModels.Instantiate("NormalArrow", go.transform, team) != null) return go;
 
             Color teamColor = team == TeamSide.Player
                 ? new Color(0.18f, 0.48f, 0.96f)
@@ -161,9 +162,22 @@ namespace ClashRoyale.Combat
             return go;
         }
 
-        private static GameObject CreateVisual(Vector3 origin, ProjectileVisualType visualType, TeamSide team)
+        private static GameObject CreateVisual(Vector3 origin, ProjectileVisualType visualType, TeamSide team, float visualScale = 1f)
         {
             if (visualType == ProjectileVisualType.Arrow) return BuildArrowVisual(origin, team);
+
+            if (visualType == ProjectileVisualType.Cannonball)
+            {
+                GameObject fbxBall = new GameObject("Projectile_Cannonball");
+                fbxBall.transform.position = origin;
+                GameObject ballInst = FbxModels.Instantiate("Cannonball", fbxBall.transform, team);
+                if (ballInst != null)
+                {
+                    ballInst.transform.localScale *= visualScale;
+                    return fbxBall;
+                }
+                Destroy(fbxBall);
+            }
 
             GameObject go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
             go.name = $"Projectile_{visualType}";

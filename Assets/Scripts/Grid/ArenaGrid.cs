@@ -36,6 +36,11 @@ namespace ClashRoyale.Grid
         private bool _enemyLeftPocketUnlocked;
         private bool _enemyRightPocketUnlocked;
 
+        // Tower footprints freed by FreeTowerFootprint: deployable by the attacker too.
+        private readonly HashSet<Vector2Int> _freedTowerTiles = new HashSet<Vector2Int>();
+        private readonly List<(TeamSide owner, int xMin, int xMax, int yMin, int yMax)> _freedTowerRects =
+            new List<(TeamSide, int, int, int, int)>();
+
         public int Width => width;
         public int Height => height;
         public float TileSize => tileSize;
@@ -156,6 +161,10 @@ namespace ClashRoyale.Grid
                 return false;
             }
 
+            // A destroyed tower's own spot is deployable (by its owner like any
+            // own-half tile, and by the attacker like an extended pocket).
+            if (_freedTowerTiles.Contains(coords)) return true;
+
             if (side == TeamSide.Player)
             {
                 if (coords.y < riverStartRow)
@@ -240,6 +249,13 @@ namespace ClashRoyale.Grid
                     rects.Add((half, width - n, riverStartRow - 4, riverStartRow - n));
             }
 
+            // Freed enemy tower spots act as extra pocket rects for the attacker.
+            foreach (var r in _freedTowerRects)
+            {
+                if (r.owner == side) continue;
+                rects.Add((r.xMin, r.xMax - (n - 1), r.yMin, r.yMax - (n - 1)));
+            }
+
             Vector2Int best = mouse;
             float bestDistSq = float.MaxValue;
             foreach (var r in rects)
@@ -307,6 +323,33 @@ namespace ClashRoyale.Grid
                     if (tile != null && tile.Occupant == occupant) tile.Occupant = null;
                 }
             }
+        }
+
+        /// <summary>
+        /// Frees a destroyed Princess Tower's footprint: its TowerSlot tiles become
+        /// plain grass again, so the spot is deployable/walkable like any own-half tile
+        /// (pocket rules still gate the enemy side). Called on tower death.
+        /// </summary>
+        public void FreeTowerFootprint(TeamSide side, LaneSide lane)
+        {
+            EnsureInitialized();
+            int xMin = int.MaxValue, xMax = int.MinValue, yMin = int.MaxValue, yMax = int.MinValue;
+            for (int x = 0; x < width; x++)
+            {
+                for (int y = 0; y < height; y++)
+                {
+                    ArenaTile tile = GetTile(new Vector2Int(x, y));
+                    if (tile == null || tile.Type != TileType.TowerSlot || tile.OwnerSide != side) continue;
+                    bool isLeft = x < width / 2;
+                    if (isLeft != (lane == LaneSide.Left)) continue;
+                    tile.SetType(TileType.Grass, side);
+                    tile.Occupant = null;
+                    _freedTowerTiles.Add(new Vector2Int(x, y));
+                    xMin = Mathf.Min(xMin, x); xMax = Mathf.Max(xMax, x);
+                    yMin = Mathf.Min(yMin, y); yMax = Mathf.Max(yMax, y);
+                }
+            }
+            if (xMax >= xMin) _freedTowerRects.Add((side, xMin, xMax, yMin, yMax));
         }
 
         public void SetPocketUnlocked(TeamSide forSide, LaneSide lane, bool unlocked)
