@@ -148,6 +148,10 @@ namespace ClashRoyale.Units
         private Transform _bowSegBot;
         private Transform _stringSegTop;
         private Transform _stringSegBot;
+        private Transform _princessShaft;
+        private Transform _princessFlame;
+        // Held items that vanish on attack and return when ready (spear/bomb/orbs).
+        private readonly System.Collections.Generic.List<Transform> _heldItemParts = new System.Collections.Generic.List<Transform>();
         private bool _iceExplosionOnLand;
 
         public UnitStats Stats => stats;
@@ -511,6 +515,8 @@ namespace ClashRoyale.Units
                     }
                     else if (t.name == "BowSeg_0") _bowSegTop = t;
                     else if (t.name == "BowSeg_5") _bowSegBot = t;
+                    if (t.name == "ArrowShaft") _princessShaft = t;
+                    if (t.name == "ArrowFlame") _princessFlame = t;
                 }
 
                 if (_bowSegTop != null && _bowSegBot != null && _stringSegTop == null)
@@ -522,6 +528,28 @@ namespace ClashRoyale.Units
                     _stringSegBot = CreateStringSegment(_weaponGroup, stringMat);
                 }
             }
+            // Held items that vanish on attack and come back when ready again:
+            // Spear Goblin's spear, Balloon's bomb, Wizard's flame orbs (both hands).
+            _heldItemParts.Clear();
+            if (stats != null)
+            {
+                if (stats.unitName == "Spear Goblin" && _weaponGroup != null)
+                {
+                    foreach (Transform t in _weaponGroup.GetComponentsInChildren<Transform>(true))
+                        if (t.name == "SpearShaft" || t.name == "SpearTip") _heldItemParts.Add(t);
+                }
+                else if (stats.unitName == "Balloon" && _weaponGroup != null)
+                {
+                    foreach (Transform t in _weaponGroup.GetComponentsInChildren<Transform>(true))
+                        if (t.name == "HeldBomb" || t.name == "BombCap" || t.name == "BombFuse" || t.name == "FuseSpark") _heldItemParts.Add(t);
+                }
+                else if (stats.unitName == "Wizard")
+                {
+                    foreach (Transform t in modelRoot.GetComponentsInChildren<Transform>(true))
+                        if (t.name.StartsWith("Flame")) _heldItemParts.Add(t);
+                }
+            }
+
             // FBX Mega Knight swings from ArmL/ArmR shoulder pivots (WeaponL/R maces under them).
             if (stats != null && stats.unitName == "Mega Knight")
             {
@@ -537,7 +565,7 @@ namespace ClashRoyale.Units
             GameObject go = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
             go.name = "StringBendSegment";
             Collider col = go.GetComponent<Collider>();
-            if (col != null) Destroy(col);
+            if (col != null) DestroyImmediate(col);
             go.transform.SetParent(parent, false);
             Renderer rend = go.GetComponent<Renderer>();
             if (rend != null)
@@ -573,6 +601,9 @@ namespace ClashRoyale.Units
             _stringSegTop = null;
             _stringSegBot = null;
             _bowStringPart = null;
+            _princessShaft = null;
+            _princessFlame = null;
+            _heldItemParts.Clear();
         }
 
         private static Transform FindDeep(Transform root, string targetName)
@@ -769,6 +800,14 @@ namespace ClashRoyale.Units
                     weaponEuler = new Vector3(-100f * wind + 75f * strike, 0f, 0f);
                 }
 
+                if (_isFbxModel && (name == "Goblin" || name == "Goblin Gang" || name == "Skeletons"))
+                {
+                    // Stab, don't swing: cock back on the windup, then thrust the arm
+                    // and the dagger straight forward on the strike frame.
+                    attackArmX = 25f * wind - 55f * strike;
+                    _weaponGroup.localPosition = _weaponBasePos + new Vector3(0f, -0.28f * strike, 0f);
+                }
+
                 // FBX weapons keep their authored grip/rest pose; the shoulder swing
                 // (attackArmX below) carries them. Primitive weapons get the wrist snap.
                 if (!_isFbxModel)
@@ -877,7 +916,17 @@ namespace ClashRoyale.Units
                         _stringSegBot.gameObject.SetActive(bent);
                         if (bent && _bowSegTop != null && _bowSegBot != null && _bowStringPart != null)
                         {
+                            // Apex = the exact tail of the nocked arrow (single middle
+                            // point of the triangle), so the string can never detach.
                             Vector3 nock = _bowStringPart.position;
+                            if (_princessShaft != null && _princessFlame != null)
+                            {
+                                Vector3 arrowDir = _princessFlame.position - _princessShaft.position;
+                                if (arrowDir.sqrMagnitude > 0.0001f)
+                                {
+                                    nock = _princessShaft.position - arrowDir.normalized * 0.28f;
+                                }
+                            }
                             SetWorldStringSegment(_stringSegTop, _bowSegTop.position, nock);
                             SetWorldStringSegment(_stringSegBot, _bowSegBot.position, nock);
                         }
@@ -906,6 +955,23 @@ namespace ClashRoyale.Units
                     if (_bowStringPart != null) { _bowStringPart.localPosition = _bowStringBasePos; _bowStringPart.gameObject.SetActive(true); }
                     if (_stringSegTop != null) _stringSegTop.gameObject.SetActive(false);
                     if (_stringSegBot != null) _stringSegBot.gameObject.SetActive(false);
+                }
+            }
+
+            // Held items (spear / bomb / wizard orbs): gone right after the attack,
+            // back in hand when the next attack is coming (same cycle as the bow).
+            if (_heldItemParts.Count > 0)
+            {
+                bool engaged = false;
+                if (_lockedUnit != null && _lockedUnit.IsAlive &&
+                    CalcUnitDistance(_lockedUnit) <= stats.attackRange + 0.15f) engaged = true;
+                else if (_lockedTower != null && _lockedTower.IsAlive &&
+                    FlatDistance(transform.position, _lockedTower.GetClosestPoint(transform.position)) <= stats.attackRange + 0.15f) engaged = true;
+
+                bool visible = !engaged || AttackCycle01 >= 0.6f;
+                for (int i = 0; i < _heldItemParts.Count; i++)
+                {
+                    _heldItemParts[i].gameObject.SetActive(visible);
                 }
             }
 
