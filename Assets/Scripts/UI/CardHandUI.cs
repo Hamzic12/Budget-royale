@@ -78,9 +78,10 @@ namespace ClashRoyale.UI
             GameObject go = new GameObject("CardIcon", typeof(RectTransform), typeof(Image));
             go.transform.SetParent(parent, false);
             var rt = go.GetComponent<RectTransform>();
-            // Full-bleed: the icon fills the whole card field.
-            rt.anchorMin = Vector2.zero;
-            rt.anchorMax = Vector2.one;
+            // Full-bleed: the icon fills the whole card field, nudged a bit right so the
+            // top-left elixir badge doesn't sit on the subject's face.
+            rt.anchorMin = new Vector2(0.09f, 0.02f);
+            rt.anchorMax = new Vector2(1f, 0.98f);
             rt.offsetMin = Vector2.zero;
             rt.offsetMax = Vector2.zero;
             Image img = go.GetComponent<Image>();
@@ -141,7 +142,7 @@ namespace ClashRoyale.UI
                     BringToFrontWithinSlot(view.costText.transform, view.button != null ? view.button.transform : null);
                     if (view.costText.fontSize > 0)
                     {
-                        view.costText.fontSize = Mathf.RoundToInt(view.costText.fontSize * 1.7f);
+                        view.costText.fontSize = Mathf.RoundToInt(view.costText.fontSize * 1.5f);
                     }
 
                     // Bigger badge to match the bigger number (top-left corner badges only).
@@ -159,7 +160,7 @@ namespace ClashRoyale.UI
                 BringToFrontWithinSlot(nextCardCostText.transform, nextCardNameText != null ? nextCardNameText.transform.parent : null);
                 if (nextCardCostText.fontSize > 0)
                 {
-                    nextCardCostText.fontSize = Mathf.RoundToInt(nextCardCostText.fontSize * 1.7f);
+                    nextCardCostText.fontSize = Mathf.RoundToInt(nextCardCostText.fontSize * 1.5f);
                 }
 
                 // Next-card cost badge goes to the SAME place as the hand cards' badges
@@ -172,6 +173,17 @@ namespace ClashRoyale.UI
                     nextBadge.pivot = handBadgeTemplate.pivot;
                     nextBadge.anchoredPosition = handBadgeTemplate.anchoredPosition;
                     nextBadge.sizeDelta = handBadgeTemplate.sizeDelta;
+                }
+            }
+
+            // Black outline on the 1-2-3-4 keyboard hints so they read over any card art.
+            foreach (Text t in FindObjectsByType<Text>(FindObjectsInactive.Include))
+            {
+                if (t != null && t.name == "KeyHint" && t.GetComponent<Outline>() == null)
+                {
+                    Outline outline = t.gameObject.AddComponent<Outline>();
+                    outline.effectColor = new Color(0f, 0f, 0f, 0.9f);
+                    outline.effectDistance = new Vector2(1.5f, -1.5f);
                 }
             }
         }

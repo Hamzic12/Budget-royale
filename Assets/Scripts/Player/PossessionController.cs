@@ -43,6 +43,11 @@ namespace ClashRoyale.Player
         private Transform _vmArmL;
         private Transform _vmArmR;
         private Transform _vmArrow;
+        // FBX FP bow arrow/string parts (Princess), driven by the attack-cycle draw.
+        private readonly System.Collections.Generic.List<Transform> _fpArrowParts = new System.Collections.Generic.List<Transform>();
+        private readonly System.Collections.Generic.List<Vector3> _fpArrowBasePos = new System.Collections.Generic.List<Vector3>();
+        private Transform _fpBowString;
+        private Vector3 _fpBowStringBasePos;
         private Transform _vmCastOrb;
         private float _vmCastOrbBaseScale = 1f;
         private string _viewModelUnitName;
@@ -344,7 +349,7 @@ namespace ClashRoyale.Player
             {
                 // Ranged viewmodels sit a bit more centred / higher than the melee weapon.
                 _viewModelBasePos = unitName == "Princess"
-                    ? new Vector3(0.38f, -0.40f, 0.92f)
+                    ? new Vector3(0.30f, -0.42f, 1.05f)
                     : unitName == "Wizard"
                         ? new Vector3(0.48f, -0.46f, 0.88f)
                         : unitName == "Musketeer"
@@ -371,6 +376,25 @@ namespace ClashRoyale.Player
             _vmArmL = _viewModelTwoFists ? root.transform.Find("VmArmL") : null;
             _vmArmR = _viewModelTwoFists ? root.transform.Find("VmArmR") : null;
             _vmArrow = root.transform.Find("VmArrow");
+            _fpArrowParts.Clear();
+            _fpArrowBasePos.Clear();
+            _fpBowString = null;
+            if (unitName == "Princess")
+            {
+                foreach (Transform t in root.GetComponentsInChildren<Transform>(true))
+                {
+                    if (t.name == "ArrowShaft" || t.name == "ArrowFlame")
+                    {
+                        _fpArrowParts.Add(t);
+                        _fpArrowBasePos.Add(t.localPosition);
+                    }
+                    else if (t.name == "BowString")
+                    {
+                        _fpBowString = t;
+                        _fpBowStringBasePos = t.localPosition;
+                    }
+                }
+            }
             _vmCastOrb = root.transform.Find("VmOrb");
             _vmCastOrbBaseScale = _vmCastOrb != null ? _vmCastOrb.localScale.x : 1f;
             _viewModelSwingTimer = 0f;
@@ -518,7 +542,7 @@ namespace ClashRoyale.Player
                 // then a short forward thrust / release on the strike (musket recoils back).
                 bool isPrincess = _viewModelUnitName == "Princess";
                 bool isMusketeer = _viewModelUnitName == "Musketeer";
-                float backZ = isPrincess ? 0.06f : isMusketeer ? 0.05f : 0.10f;
+                float backZ = isPrincess ? 0.14f : isMusketeer ? 0.05f : 0.10f;
                 float thrustZ = isPrincess ? 0.04f : isMusketeer ? -0.14f : 0.22f;
                 float pitchWind = isPrincess || isMusketeer ? 6f : 14f;
                 float pitchStrike = isPrincess ? 4f : isMusketeer ? -10f : 16f;
@@ -537,6 +561,27 @@ namespace ClashRoyale.Player
                 {
                     // Arrow is drawn back along the bow, then snaps forward on release.
                     _vmArrow.localPosition = new Vector3(0f, 0f, -0.16f * wind + 0.04f * strike);
+                }
+                if (isPrincess && _fpArrowParts.Count > 0 && PossessedUnit != null)
+                {
+                    // FBX bow draw on the attack cycle: arrow+string pull back in the
+                    // last stretch of the cooldown and vanish right after the shot.
+                    float cycle = PossessedUnit.AttackCycle01;
+                    const float drawStart = 0.6f;
+                    float drawT = Mathf.Clamp01((cycle - drawStart) / (1f - drawStart));
+                    float d = drawT * drawT * (3f - 2f * drawT);
+                    bool arrowVisible = cycle >= drawStart;
+                    for (int i = 0; i < _fpArrowParts.Count; i++)
+                    {
+                        Transform part = _fpArrowParts[i];
+                        part.gameObject.SetActive(arrowVisible);
+                        Vector3 bp = _fpArrowBasePos[i];
+                        part.localPosition = new Vector3(bp.x, bp.y + d * 0.22f, bp.z);
+                    }
+                    if (_fpBowString != null)
+                    {
+                        _fpBowString.localPosition = new Vector3(_fpBowStringBasePos.x, _fpBowStringBasePos.y + d * 0.22f, _fpBowStringBasePos.z);
+                    }
                 }
                 if (!isPrincess && _vmCastOrb != null)
                 {
@@ -610,7 +655,13 @@ namespace ClashRoyale.Player
                     // right toward the straight string, arrow nocked on the grip pointing
                     // straight ahead (+Z, where the shots go).
                     GameObject fbxBow = FbxModels.Instantiate("weapons/Weapon_Princess_Bow", root, TeamSide.Player);
-                    if (fbxBow != null) { fbxBow.transform.localPosition = new Vector3(-0.10f, 0f, 0.02f); }
+                    if (fbxBow != null)
+                    {
+                        fbxBow.transform.localPosition = new Vector3(-0.16f, -0.04f, 0.10f);
+                        fbxBow.transform.localScale *= 0.8f;
+                        // Aim the nocked arrow straight down the view centre.
+                        fbxBow.transform.localRotation = Quaternion.Euler(0f, 20f, 0f) * fbxBow.transform.localRotation;
+                    }
                     else
                     {
                     VmPart(PrimitiveType.Cube, "VmBowGrip", root, new Vector3(-0.10f, 0f, 0.02f), new Vector3(0.055f, 0.22f, 0.06f), wood);

@@ -244,7 +244,10 @@ namespace ClashRoyale.Combat
                 // Centre the mesh on the roll axis: zero the exporter's baked root
                 // offset and lift the whole log by its radius, so rolling rotates
                 // around the log's own centre instead of orbiting underground.
+                // Stretch along its length to the sweep width (3.7 tiles = the AoE).
                 fbxLog.transform.localPosition = Vector3.zero;
+                Vector3 ls = fbxLog.transform.localScale;
+                fbxLog.transform.localScale = new Vector3(ls.x * 2.32f, ls.y, ls.z);
                 go.transform.position = startPos + Vector3.up * 0.45f;
                 fx._fbxLog = true;
             }
