@@ -170,10 +170,26 @@ namespace ClashRoyale.Combat
 
             if (_health != null)
             {
-                float desiredWorldY = isKingTower ? 4.90f : 3.75f;
                 float scaleY = Mathf.Abs(transform.lossyScale.y);
-                if (scaleY > 0.001f)
+                float scaleZ = Mathf.Abs(transform.lossyScale.z);
+                if (team == TeamSide.Player && scaleY > 0.001f && scaleZ > 0.001f)
                 {
+                    // Own towers (like Clash Royale): the bar + HP number sit at the
+                    // FRONT-BOTTOM of the tower facing the player, not above it.
+                    // Bar sits ON the tower's front face (visual half-width + a hair),
+                    // higher up now that the number lives inside the bar - the princess
+                    // figure on the platform stays fully visible above it.
+                    float frontWorld = isKingTower ? 1.72f : 1.26f;
+                    float desiredWorldY = isKingTower ? 1.65f : 1.45f;
+                    _health.SetBarOffset(new Vector3(
+                        0f,
+                        (desiredWorldY - transform.position.y) / scaleY,
+                        -frontWorld / scaleZ));
+
+                }
+                else if (scaleY > 0.001f)
+                {
+                    float desiredWorldY = isKingTower ? 4.90f : 3.75f;
                     _health.SetBarHeight((desiredWorldY - transform.position.y) / scaleY);
                 }
             }
