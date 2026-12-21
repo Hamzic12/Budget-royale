@@ -38,28 +38,7 @@ namespace ClashRoyale.UI
 
         private Image _nextCardIcon;
 
-        private static readonly Dictionary<string, string> IconFiles = new Dictionary<string, string>
-        {
-            { "Knight", "Knight" }, { "Musketeer", "Musketeer" }, { "Princess", "Princess" },
-            { "Wizard", "Wizard" }, { "Witch", "Witch" }, { "Hog Rider", "HogRider" },
-            { "P.E.K.K.A", "PEKKA" }, { "Mega Knight", "MegaKnight" }, { "Ice Golem", "IceGolem" },
-            { "Ice Spirit", "IceSpirit" }, { "Balloon", "Balloon" }, { "Goblin", "Goblins" },
-            { "Goblin Gang", "GoblinGang" }, { "Spear Goblin", "SpearGoblins" },
-            { "Skeletons", "Skeletons" }, { "Elite Barbarians", "EliteBarbarians" },
-            { "Cannon", "Cannon" }, { "The Log", "TheLog" }, { "Fireball", "Fireball" },
-            { "Rocket", "Rocket" }, { "Rage", "Rage" }, { "Goblin Barrel", "GoblinBarrel" },
-        };
-
-        private static readonly Dictionary<string, Sprite> IconCache = new Dictionary<string, Sprite>();
-
-        private static Sprite LoadCardIcon(UnitStats card)
-        {
-            if (card == null || !IconFiles.TryGetValue(card.unitName, out string file)) return null;
-            if (IconCache.TryGetValue(file, out Sprite cached)) return cached;
-            Sprite sprite = Resources.Load<Sprite>($"CardIcons/Icon_{file}");
-            IconCache[file] = sprite;
-            return sprite;
-        }
+        private static Sprite LoadCardIcon(UnitStats card) => FbxModels.LoadCardIcon(card);
 
         /// <summary>Moves the cost text (or its badge ancestor under the slot root) to the front.</summary>
         private static void BringToFrontWithinSlot(Transform costTransform, Transform slotRoot)
@@ -78,9 +57,11 @@ namespace ClashRoyale.UI
             GameObject go = new GameObject("CardIcon", typeof(RectTransform), typeof(Image));
             go.transform.SetParent(parent, false);
             var rt = go.GetComponent<RectTransform>();
-            // Full-bleed plus a 10% zoom-in: the icon rect is 110% of the card field.
-            rt.anchorMin = new Vector2(-0.05f, -0.05f);
-            rt.anchorMax = new Vector2(1.05f, 1.05f);
+            // Full-bleed with a slight zoom-in. Keep the overflow under ~2px so it
+            // never covers the 3px gold selection border peeking around the slot
+            // (at 110% the opaque icon ate the border when the card was affordable).
+            rt.anchorMin = new Vector2(-0.02f, -0.03f);
+            rt.anchorMax = new Vector2(1.02f, 1.03f);
             rt.offsetMin = Vector2.zero;
             rt.offsetMax = Vector2.zero;
             Image img = go.GetComponent<Image>();

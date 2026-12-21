@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using ClashRoyale.Grid;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace ClashRoyale.Units
 {
@@ -85,6 +86,89 @@ namespace ClashRoyale.Units
         }
 
         public static bool HasModel(string assetName) => Load(assetName) != null;
+
+        private static readonly Dictionary<string, string> CardIconFiles = new Dictionary<string, string>
+        {
+            { "Knight", "Knight" }, { "Musketeer", "Musketeer" }, { "Princess", "Princess" },
+            { "Wizard", "Wizard" }, { "Witch", "Witch" }, { "Hog Rider", "HogRider" },
+            { "P.E.K.K.A", "PEKKA" }, { "Mega Knight", "MegaKnight" }, { "Ice Golem", "IceGolem" },
+            { "Ice Spirit", "IceSpirit" }, { "Balloon", "Balloon" }, { "Goblin", "Goblins" },
+            { "Goblin Gang", "GoblinGang" }, { "Spear Goblin", "SpearGoblins" },
+            { "Skeletons", "Skeletons" }, { "Elite Barbarians", "EliteBarbarians" },
+            { "Cannon", "Cannon" }, { "The Log", "TheLog" }, { "Fireball", "Fireball" },
+            { "Rocket", "Rocket" }, { "Rage", "Rage" }, { "Goblin Barrel", "GoblinBarrel" },
+        };
+
+        private static readonly Dictionary<string, Sprite> CardIconCache = new Dictionary<string, Sprite>();
+
+        /// <summary>Card icon sprite from Resources/CardIcons for a card, or null if unmapped/missing.</summary>
+        public static Sprite LoadCardIcon(UnitStats card)
+        {
+            if (card == null || !CardIconFiles.TryGetValue(card.unitName, out string file)) return null;
+            if (CardIconCache.TryGetValue(file, out Sprite cached)) return cached;
+            Sprite sprite = Resources.Load<Sprite>($"CardIcons/Icon_{file}");
+            CardIconCache[file] = sprite;
+            return sprite;
+        }
+
+        /// <summary>
+        /// Collects every renderer under <paramref name="root"/> whose mesh carries the
+        /// "Draw" blendshape (bow limbs/string/grips), converting MeshRenderers to
+        /// SkinnedMeshRenderers on the spot (the only type that can drive weights at
+        /// runtime). Returns (renderer, blendshapeIndex) pairs ready for
+        /// SetBlendShapeWeight. Meshes themselves are shared; weights are per-instance.
+        /// </summary>
+        public static void CollectDrawRenderers(GameObject root, List<(SkinnedMeshRenderer renderer, int index)> into)
+        {
+            if (root == null || into == null) return;
+
+            foreach (MeshRenderer mr in root.GetComponentsInChildren<MeshRenderer>(true))
+            {
+                MeshFilter mf = mr.GetComponent<MeshFilter>();
+                if (mf == null || mf.sharedMesh == null) continue;
+                int idx = DrawIndex(mf.sharedMesh);
+                if (idx < 0) continue;
+
+                Material[] mats = mr.sharedMaterials;
+                ShadowCastingMode shadowMode = mr.shadowCastingMode;
+                GameObject go = mr.gameObject;
+                var smr = go.AddComponent<SkinnedMeshRenderer>(); // replaces the MeshRenderer
+                smr.sharedMesh = mf.sharedMesh;
+                smr.sharedMaterials = mats;
+                smr.shadowCastingMode = shadowMode;
+                into.Add((smr, idx));
+            }
+
+            foreach (SkinnedMeshRenderer smr in root.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+            {
+                if (smr.sharedMesh == null) continue;
+                bool alreadyAdded = false;
+                foreach (var existing in into) if (existing.renderer == smr) { alreadyAdded = true; break; }
+                if (alreadyAdded) continue;
+                int idx = DrawIndex(smr.sharedMesh);
+                if (idx >= 0) into.Add((smr, idx));
+            }
+        }
+
+        private static int DrawIndex(Mesh mesh)
+        {
+            for (int i = 0; i < mesh.blendShapeCount; i++)
+            {
+                if (mesh.GetBlendShapeName(i) == "Draw") return i;
+            }
+            return -1;
+        }
+
+        /// <summary>Sets the "Draw" blendshape weight (0=stright string, 1=full draw) on all collected renderers.</summary>
+        public static void SetDrawWeight(List<(SkinnedMeshRenderer renderer, int index)> drawRenderers, float weight01)
+        {
+            if (drawRenderers == null) return;
+            float w = Mathf.Clamp01(weight01) * 100f;
+            foreach (var (smr, idx) in drawRenderers)
+            {
+                if (smr != null) smr.SetBlendShapeWeight(idx, w);
+            }
+        }
 
         private static void ApplyEnemyTeamColor(GameObject root)
         {

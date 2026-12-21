@@ -104,7 +104,12 @@ namespace ClashRoyale.Combat
 
         private static void BuildFireballModel(Transform root, TeamSide team)
         {
-            if (FbxModels.Instantiate("Fireball", root, team) != null) return;
+            GameObject fbxFireball = FbxModels.Instantiate("Fireball", root, team);
+            if (fbxFireball != null)
+            {
+                fbxFireball.transform.localScale *= 1.2f;
+                return;
+            }
 
             SpellPart(PrimitiveType.Sphere, "FlameOuter", root, Vector3.zero, new Vector3(0.95f, 0.95f, 1.35f), new Color(1f, 0.45f, 0.12f));
             SpellPart(PrimitiveType.Sphere, "FlameCore", root, new Vector3(0f, 0f, 0.28f), Vector3.one * 0.60f, new Color(1f, 0.82f, 0.25f));
@@ -114,7 +119,12 @@ namespace ClashRoyale.Combat
 
         private static void BuildRocketModel(Transform root, TeamSide team)
         {
-            if (FbxModels.Instantiate("Rocket", root, team) != null) return;
+            GameObject fbxRocket = FbxModels.Instantiate("Rocket", root, team);
+            if (fbxRocket != null)
+            {
+                fbxRocket.transform.localScale *= 1.2f;
+                return;
+            }
 
             Color silver = new Color(0.82f, 0.84f, 0.88f);
             Color red = new Color(0.85f, 0.20f, 0.18f);
@@ -195,7 +205,7 @@ namespace ClashRoyale.Combat
             GameObject fbxBarrel = FbxModels.Instantiate("GoblinBarrel", root, TeamSide.Player);
             if (fbxBarrel != null)
             {
-                fbxBarrel.transform.localScale *= 1.25f;
+                fbxBarrel.transform.localScale *= 1.5f;
                 return;
             }
 
@@ -213,7 +223,7 @@ namespace ClashRoyale.Combat
             GameObject fbxFlask = FbxModels.Instantiate("Rage", root, TeamSide.Player);
             if (fbxFlask != null)
             {
-                fbxFlask.transform.localScale *= 1.6f;
+                fbxFlask.transform.localScale *= 1.92f;
                 return;
             }
 

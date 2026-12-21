@@ -46,14 +46,8 @@ namespace ClashRoyale.Player
         // FBX FP bow arrow/string parts (Princess), driven by the attack-cycle draw.
         private readonly System.Collections.Generic.List<Transform> _fpArrowParts = new System.Collections.Generic.List<Transform>();
         private readonly System.Collections.Generic.List<Vector3> _fpArrowBasePos = new System.Collections.Generic.List<Vector3>();
-        private Transform _fpBowString;
-        private Vector3 _fpBowStringBasePos;
-        private Transform _fpBowSegTop;
-        private Transform _fpBowSegBot;
-        private Transform _fpStringSegTop;
-        private Transform _fpStringSegBot;
-        private Transform _fpShaft;
-        private Transform _fpFlame;
+        private readonly System.Collections.Generic.List<(SkinnedMeshRenderer renderer, int index)> _fpDrawRenderers =
+            new System.Collections.Generic.List<(SkinnedMeshRenderer, int)>();
         // FP held items that vanish on attack and return when ready (spear/bomb/orb).
         private readonly System.Collections.Generic.List<Transform> _fpHeldParts = new System.Collections.Generic.List<Transform>();
         private Transform _fpWizardOrb;
@@ -387,44 +381,24 @@ namespace ClashRoyale.Player
             _vmArrow = root.transform.Find("VmArrow");
             _fpArrowParts.Clear();
             _fpArrowBasePos.Clear();
-            _fpBowString = null;
-            _fpBowSegTop = null;
-            _fpBowSegBot = null;
-            _fpStringSegTop = null;
-            _fpStringSegBot = null;
-            _fpShaft = null;
-            _fpFlame = null;
+            _fpDrawRenderers.Clear();
             _fpHeldParts.Clear();
             _fpWizardOrb = null;
             if (unitName == "Princess")
             {
                 foreach (Transform t in root.GetComponentsInChildren<Transform>(true))
                 {
-                    if (t.name == "ArrowShaft" || t.name == "ArrowFlame" || t.name.StartsWith("Fletch"))
+                    // Shaft, flame tip AND fletching move/hide together as one arrow.
+                    if (t.name.Contains("ArrowShaft") || t.name.Contains("ArrowFlame") || t.name.Contains("Fletch"))
                     {
-                        // Shaft, flame tip AND fletching move/hide together as one arrow.
                         _fpArrowParts.Add(t);
                         _fpArrowBasePos.Add(t.localPosition);
-                        if (t.name == "ArrowShaft") _fpShaft = t;
-                        else if (t.name == "ArrowFlame") _fpFlame = t;
                     }
-                    else if (t.name == "BowString")
-                    {
-                        _fpBowString = t;
-                        _fpBowStringBasePos = t.localPosition;
-                    }
-                    else if (t.name == "BowSeg_0") _fpBowSegTop = t;
-                    else if (t.name == "BowSeg_5") _fpBowSegBot = t;
                 }
 
-                if (_fpBowSegTop != null && _fpBowSegBot != null && _fpBowString != null)
-                {
-                    Material stringMat = null;
-                    Renderer stringRend = _fpBowString.GetComponent<Renderer>();
-                    if (stringRend != null) stringMat = stringRend.sharedMaterial;
-                    _fpStringSegTop = CreateFpStringSegment(_fpBowString.parent, stringMat);
-                    _fpStringSegBot = CreateFpStringSegment(_fpBowString.parent, stringMat);
-                }
+                Transform bowInst = root.transform.Find("Weapon_Princess_Bow");
+                FbxModels.CollectDrawRenderers(bowInst != null ? bowInst.gameObject : root.gameObject, _fpDrawRenderers);
+                FbxModels.SetDrawWeight(_fpDrawRenderers, 0.85f);
             }
             else if (unitName == "Spear Goblin")
             {
@@ -472,9 +446,7 @@ namespace ClashRoyale.Player
             _vmCastOrb = null;
             _fpHeldParts.Clear();
             _fpWizardOrb = null;
-            _fpBowString = null;
-            _fpStringSegTop = null;
-            _fpStringSegBot = null;
+            _fpDrawRenderers.Clear();
             _viewModelUnitName = null;
             _viewModelBasePos = ViewModelBasePos;
             _viewModelBasePitch = -18f;
@@ -625,50 +597,36 @@ namespace ClashRoyale.Player
                     // Arrow is drawn back along the bow, then snaps forward on release.
                     _vmArrow.localPosition = new Vector3(0f, 0f, -0.16f * wind + 0.04f * strike);
                 }
-                if (isPrincess && _fpArrowParts.Count > 0 && PossessedUnit != null)
+                if (isPrincess && PossessedUnit != null)
                 {
-                    // FBX bow draw on the attack cycle: arrow+string pull back in the
-                    // last stretch of the cooldown and vanish right after the shot.
                     float cycle = PossessedUnit.AttackCycle01;
                     const float drawStart = 0.6f;
                     float drawT = Mathf.Clamp01((cycle - drawStart) / (1f - drawStart));
                     float d = drawT * drawT * (3f - 2f * drawT);
+
                     bool arrowVisible = cycle >= drawStart;
+
+                    // String bend via the "Draw" blendshape: with no arrow nocked the
+                    // bow rests at weight 0 (straight string); with an arrow it sits
+                    // at the authored draw (0.85, deepening to 1.0 while drawing).
+                    if (_fpDrawRenderers.Count > 0)
+                    {
+                        float w = !arrowVisible ? 0f
+                            : _viewModelSwingTimer > 0f ? Mathf.Lerp(0.85f, 1f, d) : 0.85f;
+                        FbxModels.SetDrawWeight(_fpDrawRenderers, w);
+                    }
+
+                    // Arrow (shaft/flame/fletching) pulls back with the draw and
+                    // vanishes right after the shot, returning for the next draw.
+                    // Tail stays exactly on the string midpoint: only the excess of
+                    // the draw weight over the authored 0.85 pose moves it (max +0.05).
+                    float arrowPull = cycle < drawStart ? 0f : Mathf.Max(0f, Mathf.Lerp(0.85f, 1f, d) - 0.85f) * 0.34f;
                     for (int i = 0; i < _fpArrowParts.Count; i++)
                     {
                         Transform part = _fpArrowParts[i];
                         part.gameObject.SetActive(arrowVisible);
                         Vector3 bp = _fpArrowBasePos[i];
-                        part.localPosition = new Vector3(bp.x, bp.y + d * 0.22f, bp.z);
-                    }
-                    if (_fpBowString != null)
-                    {
-                        _fpBowString.localPosition = new Vector3(_fpBowStringBasePos.x, _fpBowStringBasePos.y + d * 0.22f, _fpBowStringBasePos.z);
-                    }
-
-                    // String bend: two segments from the limb tips to the arrow tail
-                    // (the triangle apex) while drawing, instead of the straight
-                    // string sliding back detached from the bow.
-                    bool bent = arrowVisible && d > 0.02f;
-                    if (_fpBowString != null) _fpBowString.gameObject.SetActive(!bent);
-                    if (_fpStringSegTop != null && _fpStringSegBot != null)
-                    {
-                        _fpStringSegTop.gameObject.SetActive(bent);
-                        _fpStringSegBot.gameObject.SetActive(bent);
-                        if (bent && _fpBowSegTop != null && _fpBowSegBot != null && _fpBowString != null)
-                        {
-                            Vector3 nock = _fpBowString.position;
-                            if (_fpShaft != null && _fpFlame != null)
-                            {
-                                Vector3 arrowDir = _fpFlame.position - _fpShaft.position;
-                                if (arrowDir.sqrMagnitude > 0.0001f)
-                                {
-                                    nock = _fpShaft.position - arrowDir.normalized * 0.20f;
-                                }
-                            }
-                            SetFpStringSegment(_fpStringSegTop, _fpBowSegTop.position, nock);
-                            SetFpStringSegment(_fpStringSegBot, _fpBowSegBot.position, nock);
-                        }
+                        part.localPosition = new Vector3(bp.x, bp.y + arrowPull, bp.z);
                     }
                 }
                 if (!isPrincess && _vmCastOrb != null)
@@ -694,32 +652,6 @@ namespace ClashRoyale.Player
                     _viewModelBaseYaw + 12f * wind - 16f * strike,
                     figure8Roll - _strafeTilt + 14f * wind - 22f * strike);
             }
-        }
-
-        private static Transform CreateFpStringSegment(Transform parent, Material mat)
-        {
-            GameObject go = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-            go.name = "StringBendSegment";
-            Collider col = go.GetComponent<Collider>();
-            if (col != null) DestroyImmediate(col);
-            go.transform.SetParent(parent, false);
-            Renderer rend = go.GetComponent<Renderer>();
-            if (rend != null)
-            {
-                if (mat != null) rend.sharedMaterial = mat;
-                rend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            }
-            go.SetActive(false);
-            return go.transform;
-        }
-
-        private static void SetFpStringSegment(Transform seg, Vector3 a, Vector3 b)
-        {
-            seg.position = (a + b) * 0.5f;
-            Vector3 dir = b - a;
-            float len = Mathf.Max(0.001f, dir.magnitude);
-            seg.rotation = Quaternion.FromToRotation(Vector3.up, dir / len);
-            seg.localScale = new Vector3(0.02f, len, 0.02f);
         }
 
         /// <summary>
@@ -773,7 +705,25 @@ namespace ClashRoyale.Player
                     // right toward the straight string, arrow nocked on the grip pointing
                     // straight ahead (+Z, where the shots go).
                     GameObject fbxBow = FbxModels.Instantiate("weapons/Weapon_Princess_Bow", root, TeamSide.Player);
-                    if (fbxBow != null) { fbxBow.transform.localPosition = new Vector3(-0.10f, 0f, 0.02f); }
+                    if (fbxBow != null)
+                    {
+                        fbxBow.transform.localPosition = new Vector3(-0.10f, 0f, 0.02f);
+                        // The standalone bow ships without an arrow: transplant the
+                        // nocked arrow (shaft/flame/fletching) from the troop Princess
+                        // model's Weapon node so FP has an arrow to draw/hide.
+                        GameObject donor = FbxModels.Load("Princess");
+                        Transform donorWeapon = donor != null ? donor.transform.Find("Body/ArmL/Weapon") : null;
+                        if (donorWeapon != null)
+                        {
+                            foreach (Transform child in donorWeapon)
+                            {
+                                if (child.name.Contains("ArrowShaft") || child.name.Contains("ArrowFlame") || child.name.Contains("Fletching"))
+                                {
+                                    Instantiate(child.gameObject, fbxBow.transform, false);
+                                }
+                            }
+                        }
+                    }
                     else
                     {
                     VmPart(PrimitiveType.Cube, "VmBowGrip", root, new Vector3(-0.10f, 0f, 0.02f), new Vector3(0.055f, 0.22f, 0.06f), wood);

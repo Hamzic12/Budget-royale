@@ -3,6 +3,7 @@ using ClashRoyale.Core;
 using ClashRoyale.Grid;
 using ClashRoyale.Units;
 using UnityEngine;
+using UnityEngine.AI;
 
 namespace ClashRoyale.Combat
 {
@@ -55,6 +56,10 @@ namespace ClashRoyale.Combat
         private Transform _bowTipD;
         private Transform _stringSegTop;
         private Transform _stringSegBot;
+        // FBX Tower_Princess figure: Draw blendshape renderers + arrow group (WeaponR).
+        private readonly System.Collections.Generic.List<(SkinnedMeshRenderer renderer, int index)> _towerDrawRenderers =
+            new System.Collections.Generic.List<(SkinnedMeshRenderer, int)>();
+        private Transform _princessWeaponR;
         private Vector3 _bowBasePos;
         private Vector3 _arrowBasePos;
         private float _princessBaseY;
@@ -91,6 +96,18 @@ namespace ClashRoyale.Combat
             _arenaGrid = FindAnyObjectByType<ArenaGrid>();
 
             _health.Initialize(team, maxHealth);
+
+            // Dynamic carving obstacle: the baked NavMesh has NO tower holes (baked
+            // without tower meshes), this carves the footprint out at runtime while
+            // the tower stands - units path around it - and disabling it on death
+            // (SetActive(false)) instantly returns the spot to walkable field.
+            var obst = GetComponent<NavMeshObstacle>();
+            if (obst == null) obst = gameObject.AddComponent<NavMeshObstacle>();
+            obst.shape = NavMeshObstacleShape.Box;
+            obst.size = Vector3.one;
+            obst.center = Vector3.zero;
+            obst.carving = true;
+
             _health.SetShowHpNumber(true);
             _health.OnHealthChanged += HandleHealthChanged;
             _health.OnDied += HandleTowerDestroyed;
@@ -137,6 +154,16 @@ namespace ClashRoyale.Combat
                             _stringSegTop = CreateTowerStringSegment(_princessBow);
                             _stringSegBot = CreateTowerStringSegment(_princessBow);
                         }
+                    }
+
+                    // FBX Tower_Princess figure (when built): bending string via the
+                    // "Draw" blendshape; the nocked arrow lives in the WeaponR group.
+                    _towerDrawRenderers.Clear();
+                    FbxModels.CollectDrawRenderers(_princessFigure.gameObject, _towerDrawRenderers);
+                    if (_towerDrawRenderers.Count > 0)
+                    {
+                        FbxModels.SetDrawWeight(_towerDrawRenderers, 0.85f);
+                        _princessWeaponR = FindDeep(_princessFigure, "WeaponR");
                     }
                 }
             }
@@ -365,6 +392,18 @@ namespace ClashRoyale.Combat
             }
         }
 
+        private static Transform FindDeep(Transform root, string targetName)
+        {
+            if (root == null) return null;
+            if (root.name == targetName) return root;
+            foreach (Transform child in root)
+            {
+                Transform found = FindDeep(child, targetName);
+                if (found != null) return found;
+            }
+            return null;
+        }
+
         private static Transform CreateTowerStringSegment(Transform bow)
         {
             GameObject go = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
@@ -415,6 +454,18 @@ namespace ClashRoyale.Combat
             float drawT = Mathf.Clamp01((cycle - drawStart) / (1f - drawStart));
             _archerDraw = hasTarget ? drawT * drawT * (3f - 2f * drawT) : 0f;
             float d = _archerDraw;
+
+            // FBX Tower_Princess: bend via the "Draw" blendshape (same cycle weights
+            // as the troop) and hide the whole WeaponR arrow group after firing.
+            if (_towerDrawRenderers.Count > 0)
+            {
+                float w = !hasTarget ? 0.85f : cycle < drawStart ? 0f : Mathf.Lerp(0.85f, 1f, d);
+                FbxModels.SetDrawWeight(_towerDrawRenderers, w);
+                if (_princessWeaponR != null)
+                {
+                    _princessWeaponR.gameObject.SetActive(!hasTarget || cycle >= drawStart);
+                }
+            }
 
             if (_princessBow != null)
             {
@@ -467,7 +518,9 @@ namespace ClashRoyale.Combat
 
             if (!isKingTower) _archerRecoilTimer = 0.18f;
 
-            SimpleProjectile.Spawn(origin, targetHealth, attackDamage, projectileSpeed, projType, team, 0f, targetType);
+            // King cannonballs run smaller than the building Cannon's (sized to its barrel).
+            SimpleProjectile.Spawn(origin, targetHealth, attackDamage, projectileSpeed, projType, team, 0f, targetType,
+                isKingTower ? 0.85f : 1f);
         }
 
         private void HandleTowerDestroyed(HealthComponent _)
@@ -490,6 +543,8 @@ namespace ClashRoyale.Combat
                 if (_arenaGrid == null) _arenaGrid = FindAnyObjectByType<ArenaGrid>();
                 if (_arenaGrid != null)
                 {
+                    // The destroyed tower's own spot becomes plain deployable grass.
+                    _arenaGrid.FreeTowerFootprint(team, laneSide);
                     TeamSide attacker = team == TeamSide.Player ? TeamSide.Enemy : TeamSide.Player;
                     _arenaGrid.SetPocketUnlocked(attacker, laneSide, true);
                 }
@@ -501,6 +556,8 @@ namespace ClashRoyale.Combat
                 _matchManager.RegisterTowerDeath(this);
             }
 
+            // SetActive(false) disables the carving obstacle with the tower, so the
+            // freed spot is walkable field again (single baked NavMesh, no rebake).
             gameObject.SetActive(false);
         }
     }

@@ -166,6 +166,16 @@ IMPORTANT Blender exporter note (already handled in our files):
   position at grip, slight downward/right offset for style only.
 - MegaKnight mace is exported ONCE (Weapon_MegaKnight_Mace.fbx) — instance it
   for both hands (mirror the left one if needed).
+- Princess bow (Weapon_Princess_Bow.fbx, also in Tower_Princess.fbx as node
+  "Weapon" under ArmL) has a BlendShape named "Draw": 0 = string straight,
+  1 = full draw. String ENDPOINTS stay attached to the limb tips at every
+  weight (verified: tip vertices displacement = 0 at Draw=1, only the middle
+  string vertex moves back 0.34 m). Drive it in Unity via
+  SkinnedMeshRenderer.SetBlendShapeWeight(indexOf("Draw"), weight * 100).
+  Make sure the FBX importer has Blend Shapes enabled.
+- Tower_Princess.fbx: bow in ArmL ("Weapon"), plain arrow in ArmR ("WeaponR").
+  NormalArrow.fbx: pivot at arrow centre, tip toward -Z (Unity forward).
+  Cannonball.fbx: pivot at sphere centre (Cannon / KingTowerCannon ammo).
 - Balloon_Bomb is also the death-bomb drop mesh; Bomb.fbx (root-level) is the
   same prop for ground use.
 

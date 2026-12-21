@@ -1,0 +1,151 @@
+================================================================================
+UNITY AGENT — BENDING BOW GUIDE (Shape Key "Draw" / BlendShape)
+Scope: Weapon_Princess_Bow.fbx (standalone) + Princess.fbx + Tower_Princess.fbx
+       (all in ./exports_v3/, bow meshes are identical construction)
+================================================================================
+
+--------------------------------------------------------------------------------
+1. WHAT THE BOW IS
+--------------------------------------------------------------------------------
+- The bow limbs, the grip wraps, AND the string all carry a BlendShape
+  named exactly:  Draw
+- Basis (weight 0):   string is straight between the limb tips.
+- Draw  (weight 100): string pulled into a sharp "V" toward the archer,
+                      limbs bend back slightly, grip wraps follow the bend.
+- GUARANTEE: the string ENDPOINT vertices do not move at any weight
+  (verified numerically after FBX round-trip: tip vertices displacement = 0
+  at Draw=1, only the middle string vertex moves, by 0.34 m). The string can
+  therefore NEVER detach from the limb tips while animating.
+- Rest pose of both princess models is AUTHORED DRAWN (arrow nocked on the
+  drawn string, draw hand at the jaw). So in Unity the bow must sit at
+  Draw ~= 85 at idle, NOT at 0 — at 0 the string would be straight while the
+  hand/arrow are in drawn position.
+
+--------------------------------------------------------------------------------
+2. IMPORT PREREQUISITES (FBX IMPORTER)
+--------------------------------------------------------------------------------
+- Import Blend Shapes: ON (Model tab > Rig section is irrelevant; BlendShapes
+  live under Mesh import in newer Unity: check "Import Blend Shapes").
+- Verify after import: select the model mesh (Bow / BowString) in the Project
+  window — Inspector must show a "BlendShapes" section listing "Draw".
+  If it is missing, blend shapes were stripped on import (check the toggle
+  and re-import).
+- Blend-shape meshes import with a SkinnedMeshRenderer. Drive weights ONLY
+  via SkinnedMeshRenderer.SetBlendShapeWeight(...) — MeshRenderer has no
+  such API. Weights are PER-RENDERER, so sharing the mesh between many
+  princesses is fine; each instance animates its own weight.
+
+--------------------------------------------------------------------------------
+3. FINDING AND DRIVING THE BLENDSHAPE (CORE SNIPPET)
+--------------------------------------------------------------------------------
+    SkinnedMeshRenderer bowPart = null;
+    int drawIndex = -1;
+
+    foreach (var smr in GetComponentsInChildren<SkinnedMeshRenderer>(true))
+    {
+        if (smr.sharedMesh == null) continue;
+        for (int i = 0; i < smr.sharedMesh.blendShapeCount; i++)
+        {
+            if (smr.sharedMesh.GetBlendShapeName(i) == "Draw")
+            {
+                bowPart = smr;
+                drawIndex = i;
+                break;
+            }
+        }
+        if (bowPart != null) break; // string mesh is found first on Tower_Princess;
+                                     // on the standalone bow both Bow + BowString
+                                     // carry Draw — set the weight on ALL of them
+    }
+
+    // weight01: 0 = straight string (Basis), 1 = full draw
+    void SetDraw(float weight01)
+    {
+        // apply to EVERY renderer that has the Draw shape (limbs + string + grips)
+        foreach (var smr in GetComponentsInChildren<SkinnedMeshRenderer>(true))
+        {
+            if (smr.sharedMesh == null) continue;
+            for (int i = 0; i < smr.sharedMesh.blendShapeCount; i++)
+                if (smr.sharedMesh.GetBlendShapeName(i) == "Draw")
+                    smr.SetBlendShapeWeight(i, Mathf.Clamp01(weight01) * 100f);
+        }
+    }
+
+IMPORTANT: on the standalone bow and on both princess models there are
+multiple meshes with a "Draw" shape (Bow limbs, BowString, grip wraps).
+Set the SAME weight on all of them every frame, otherwise the string pulls
+back while the limbs stay straight (or vice versa) and the tips detach
+visually even though the string vertices are locked.
+
+--------------------------------------------------------------------------------
+4. RECOMMENDED DRIVER: UnitProceduralAnimator (unity_scripts/)
+--------------------------------------------------------------------------------
+UnitProceduralAnimator.cs already does all of this — prefer it over custom code:
+- It auto-detects the "Draw" blendshape in Awake (isArcher = true).
+- idleDrawWeight (default 0.85) is applied every frame at idle.
+- PlayAttack() runs the bow cycle driven by attackDuration (default 0.55 s):
+    0.00-0.35  draw-in:      weight -> 1.0, draw arm pulls back to the cheek
+    0.35-0.50  hold:         full draw, aiming sway
+    0.50-0.58  RELEASE:      weight snaps 1 -> 0 (string straightens),
+                             draw arm snaps forward, OnShoot event fires,
+                             nocked arrow is hidden
+    0.58-0.85  recover:      arm settles, string still straight
+    0.85-1.00  re-nock:      fresh arrow appears, string re-draws to idle weight
+- Hook OnShoot to spawn your projectile (NormalArrow.fbx for Tower_Princess,
+  FlamingArrow.fbx for arena Princess) from the bow/arrow tip, flying along
+  the character's forward (-Z world direction of the unit root).
+
+Hand/string sync: the draw hand (ArmR) is rotated by the same attack envelope
+in the animator (small back-pull during draw-in, forward snap at release),
+so the fist stays glued to the string midpoint (which sits ~0.28-0.34 m
+behind the bow grip along local +Z of the Weapon node at full draw).
+Do NOT animate ArmR with a big melee swing while using the bow — use the
+archer branch (isArcher) of the animator.
+
+--------------------------------------------------------------------------------
+5. NOCKED ARROW VISIBILITY (per model)
+--------------------------------------------------------------------------------
+Tower_Princess:
+  The arrow lives in its own group node "WeaponR" under ArmR.
+  Hide/show the whole group: weaponRNode.gameObject.SetActive(false/true).
+  The animator already does this automatically at release/re-nock.
+
+Arena Princess:
+  The flaming arrow meshes are children of the "Weapon" bow group, named
+  ArrowShaftF / ArrowFlame / ArrowFlameCore / ArrowFletch_*.
+  Hide only those renderers at release (keep the bow visible):
+      foreach (var r in weaponGroup.GetComponentsInChildren<Renderer>(true))
+          if (r.name.StartsWith("ArrowShaft") || r.name.StartsWith("ArrowFlame") ||
+              r.name.StartsWith("ArrowFletch") || r.name.StartsWith("ArrowCore"))
+              r.enabled = visible;
+  (FBX import may add ".001" suffixes — StartsWith handles that.)
+
+--------------------------------------------------------------------------------
+6. PITFALLS — DO NOT DO THESE
+--------------------------------------------------------------------------------
+- Do NOT set weights via sharedMesh (blend weights live on the renderer).
+- Do NOT drive Draw with an Animator clip unless you also keep the procedural
+  arm in sync — mixing both on ArmR will tear the hand away from the string.
+- Do NOT enable "Optimize Mesh" blindly after import if it strips blendshapes
+  (verify the BlendShapes section still exists in the mesh inspector).
+- Do NOT scale the bow non-uniformly at runtime — string/limb alignment is
+  authored at scale 1 (uniform scaling of the whole unit is fine).
+- Do NOT rotate the standalone Weapon_Princess_Bow.fbx meshes to "aim" it:
+  the bow is authored with grip at the pivot, limbs in the YZ plane and the
+  arrow pointing -Y in Blender space (= -Z forward in Unity after import).
+  Parent it under ArmL/ArmR exactly like the built-in Weapon node.
+
+--------------------------------------------------------------------------------
+7. QUICK MANUAL TEST (before wiring gameplay)
+--------------------------------------------------------------------------------
+1. Drop Tower_Princess or Princess into a scene, select the BowString
+   SkinnedMeshRenderer in the Inspector.
+2. In the BlendShapes inspector section, drag "Draw" 0 -> 100.
+3. Expected: string forms a V whose centre follows the draw hand, tips stay
+   welded to the limb tips at every value, limbs bend back slightly.
+4. Drag back to 85 (Tower_Princess idle) / 85 (arena Princess idle drawn pose).
+If the string detaches or no BlendShapes section appears, the import toggle
+(section 2) is off — fix import settings, do not work around it in code.
+================================================================================
+END OF GUIDE
+================================================================================
