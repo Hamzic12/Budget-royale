@@ -374,7 +374,12 @@ namespace ClashRoyale.Units
                     _obstacle.radius = footprintWorld * 0.5f - 0.05f;
                     _obstacle.height = Mathf.Max(1.5f, footprintWorld * 0.75f);
                     _obstacle.center = new Vector3(0f, 0.75f, 0f);
-                    _obstacle.carving = false;
+                    // Carve the building out of the NavMesh (like towers) so agents path
+                    // AROUND it instead of straight through it. Without carving, a Cannon
+                    // placed in the narrow strip behind the King sealed that corridor
+                    // physically while NavMesh still routed troops through it - they
+                    // pushed against the Cannon forever instead of going the other way.
+                    _obstacle.carving = true;
 
                     if (_capsuleCollider != null)
                     {
