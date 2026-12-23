@@ -60,6 +60,9 @@ namespace ClashRoyale.Combat
         private readonly System.Collections.Generic.List<(SkinnedMeshRenderer renderer, int index)> _towerDrawRenderers =
             new System.Collections.Generic.List<(SkinnedMeshRenderer, int)>();
         private Transform _princessWeaponR;
+        // Actual arrow-tip node (FBX TP_ArrowTip / primitive PrincessArrowTip):
+        // tower arrows spawn here instead of the fixed FirePoint offset.
+        private Transform _princessShotOrigin;
         private Vector3 _bowBasePos;
         private Vector3 _arrowBasePos;
         private float _princessBaseY;
@@ -164,7 +167,9 @@ namespace ClashRoyale.Combat
                     {
                         FbxModels.SetDrawWeight(_towerDrawRenderers, 0.85f);
                         _princessWeaponR = FindDeep(_princessFigure, "WeaponR");
+                        _princessShotOrigin = FindDeep(_princessFigure, "TP_ArrowTip");
                     }
+                    if (_princessShotOrigin == null) _princessShotOrigin = _princessArrowTip;
                 }
             }
 
@@ -524,9 +529,12 @@ namespace ClashRoyale.Combat
 
         private void FireAt(HealthComponent targetHealth)
         {
-            Vector3 origin = firePoint != null
-                ? firePoint.position
-                : transform.position + Vector3.up * 1.4f;
+            // Princess towers shoot from the held arrow's tip; King from its FirePoint.
+            Vector3 origin = !isKingTower && _princessShotOrigin != null
+                ? _princessShotOrigin.position
+                : (firePoint != null
+                    ? firePoint.position
+                    : transform.position + Vector3.up * 1.4f);
 
             ProjectileVisualType projType = isKingTower
                 ? ProjectileVisualType.Cannonball

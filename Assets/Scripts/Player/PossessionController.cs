@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using ClashRoyale.CameraSystem;
+using ClashRoyale.Combat;
 using ClashRoyale.Core;
 using ClashRoyale.Grid;
 using ClashRoyale.Units;
@@ -51,10 +52,17 @@ namespace ClashRoyale.Player
         // FP held items that vanish on attack and return when ready (spear/bomb/orb).
         private readonly System.Collections.Generic.List<Transform> _fpHeldParts = new System.Collections.Generic.List<Transform>();
         private Transform _fpWizardOrb;
+        // Musketeer FBX "Muzzle" node (or primitive VmMuzzleBand): FP shots/flash
+        // originate exactly at the barrel tip instead of a camera-space offset.
+        private Transform _viewModelMuzzle;
         private Transform _vmCastOrb;
         private float _vmCastOrbBaseScale = 1f;
         private string _viewModelUnitName;
         private static readonly Dictionary<Color, Material> ViewModelMatCache = new Dictionary<Color, Material>();
+
+        // The one live possession controller (UnitController asks it for the FP muzzle).
+        public static PossessionController Active { get; private set; }
+        public Transform ViewModelMuzzle => _viewModelMuzzle;
 
         public UnitController SelectedUnit { get; private set; }
         public UnitController PossessedUnit { get; private set; }
@@ -63,6 +71,7 @@ namespace ClashRoyale.Player
 
         private void Awake()
         {
+            Active = this;
             if (mainCamera == null) mainCamera = Camera.main;
             if (deckManager == null) deckManager = FindAnyObjectByType<CardDeckManager>();
             if (matchManager == null) matchManager = FindAnyObjectByType<MatchManager>();
@@ -74,6 +83,7 @@ namespace ClashRoyale.Player
 
         private void OnDisable()
         {
+            if (Active == this) Active = null;
             UnlockCursor();
         }
 
@@ -379,6 +389,33 @@ namespace ClashRoyale.Player
             _vmArmL = _viewModelTwoFists ? root.transform.Find("VmArmL") : null;
             _vmArmR = _viewModelTwoFists ? root.transform.Find("VmArmR") : null;
             _vmArrow = root.transform.Find("VmArrow");
+            _viewModelMuzzle = null;
+            if (unitName == "Musketeer")
+            {
+                foreach (Transform t in root.GetComponentsInChildren<Transform>(true))
+                {
+                    if (t.name == "Muzzle") { _viewModelMuzzle = t; break; }
+                }
+                if (_viewModelMuzzle == null) _viewModelMuzzle = root.transform.Find("VmMuzzleBand");
+            }
+            else if (unitName == "Princess")
+            {
+                // FP bow arrow part names carry a "(Clone)" suffix in the viewmodel.
+                _viewModelMuzzle = FindNamedContains(root.transform, "ArrowFlame") ?? FindNamedContains(root.transform, "ArrowShaft") ?? _vmArrow;
+            }
+            else if (unitName == "Wizard")
+            {
+                _viewModelMuzzle = root.transform.Find("WizardOrb") ?? FindNamedContains(root.transform, "Orb") ?? _vmCastOrb;
+            }
+            else if (unitName == "Witch")
+            {
+                // FBX staff has no orb node - the skull is the cast anchor (like 3P).
+                _viewModelMuzzle = FindNamed(root.transform, "WandSkull") ?? FindNamedContains(root.transform, "WandJaw") ?? FindNamedContains(root.transform, "Orb") ?? _vmCastOrb;
+            }
+            else if (unitName == "Spear Goblin")
+            {
+                _viewModelMuzzle = FindNamedIn(root.transform, "Weapon_SpearGoblin_Spear", "Tip") ?? FindNamed(root.transform, "VmTip");
+            }
             _fpArrowParts.Clear();
             _fpArrowBasePos.Clear();
             _fpDrawRenderers.Clear();
@@ -431,6 +468,36 @@ namespace ClashRoyale.Player
         // Mega Knight's two-fist viewmodel is centred in front of the camera.
         private static readonly Vector3 TwoFistBasePos = new Vector3(0f, -0.46f, 0.85f);
 
+        private static Transform FindNamed(Transform root, string name)
+        {
+            if (root == null) return null;
+            if (root.name == name) return root;
+            foreach (Transform c in root)
+            {
+                Transform f = FindNamed(c, name);
+                if (f != null) return f;
+            }
+            return null;
+        }
+
+        private static Transform FindNamedContains(Transform root, string part)
+        {
+            if (root == null) return null;
+            if (root.name.Contains(part)) return root;
+            foreach (Transform c in root)
+            {
+                Transform f = FindNamedContains(c, part);
+                if (f != null) return f;
+            }
+            return null;
+        }
+
+        private static Transform FindNamedIn(Transform root, string subtreeName, string name)
+        {
+            Transform sub = FindNamed(root, subtreeName) ?? root;
+            return FindNamedContains(sub, name);
+        }
+
         private void DestroyViewModel()
         {
             if (_viewModelRoot != null)
@@ -444,6 +511,7 @@ namespace ClashRoyale.Player
             _vmArmR = null;
             _vmArrow = null;
             _vmCastOrb = null;
+            _viewModelMuzzle = null;
             _fpHeldParts.Clear();
             _fpWizardOrb = null;
             _fpDrawRenderers.Clear();

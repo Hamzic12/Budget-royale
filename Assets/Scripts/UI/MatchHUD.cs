@@ -43,6 +43,7 @@ namespace ClashRoyale.UI
         [SerializeField] private Button leaveButton;
 
         private Text _elixirDropText;
+        private Image[] _crosshairImages;
 
         private static readonly Color RegulationTimerColor = new Color(0.05f, 0.08f, 0.14f, 0.88f);
         private static readonly Color OvertimeTimerColor = new Color(0.76f, 0.10f, 0.12f, 0.95f);
@@ -388,7 +389,26 @@ namespace ClashRoyale.UI
 
             if (firstPersonCrosshair != null)
             {
-                firstPersonCrosshair.SetActive(possessionController != null && possessionController.IsPossessing);
+                bool possessing = possessionController != null && possessionController.IsPossessing;
+                firstPersonCrosshair.SetActive(possessing);
+                if (possessing)
+                {
+                    // Green = a valid target is under the crosshair and LMB will fire
+                    // (ranged troops are gated on exactly this); white otherwise.
+                    if (_crosshairImages == null)
+                    {
+                        _crosshairImages = firstPersonCrosshair.GetComponentsInChildren<Image>(true);
+                    }
+                    bool onTarget = possessionController.PossessedUnit != null
+                        && possessionController.PossessedUnit.IsManualTargetUnderCrosshair();
+                    Color crosshairColor = onTarget
+                        ? new Color(0.25f, 1f, 0.35f, 0.95f)
+                        : new Color(1f, 1f, 1f, 0.9f);
+                    foreach (Image img in _crosshairImages)
+                    {
+                        if (img != null) img.color = crosshairColor;
+                    }
+                }
             }
 
             if (possessionController != null && possessionController.IsPossessing)
