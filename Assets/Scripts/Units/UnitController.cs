@@ -73,6 +73,15 @@ namespace ClashRoyale.Units
         private bool _isFbxModel;
         private bool _isFbxBuilding;
         private Quaternion _aimPivotRestLocal = Quaternion.identity;
+        // FBX building (Cannon) muzzle node: projectiles/flash spawn exactly at the
+        // barrel tip instead of transform.forward (buildings never rotate their root
+        // transform, so that always pointed +Z - enemy Cannons shot out of their rear).
+        private Transform _buildingMuzzle;
+        // Yaw of the FBX turret's rest barrel direction in world space, captured at
+        // build time. Enemy units spawn rotated 180 (AI spawner), so their Cannon
+        // barrel rests pointing -Z instead of +Z; the aim formula adds this offset
+        // so the barrel still lands on the target for either spawn rotation.
+        private float _aimYawOffset;
         private GameObject _placeholderBodyGo;
         private GameObject _placeholderVisorGo;
 
@@ -429,7 +438,18 @@ namespace ClashRoyale.Units
             float footprintWorld = Mathf.Max(1, stats.footprintTiles) * _tileSize;
             BuildingVisuals.BuildCannon(model.transform, footprintWorld, team, out _aimPivot, out Renderer carriageRenderer);
             _isFbxBuilding = FbxModels.HasModel("Cannon");
+            _buildingMuzzle = _isFbxBuilding ? FindDeep(model.transform, "MuzzleDark") : null;
             if (_aimPivot != null) _aimPivotRestLocal = _aimPivot.localRotation;
+            _aimYawOffset = 0f;
+            if (_isFbxBuilding && _aimPivot != null)
+            {
+                Vector3 restBarrel = _aimPivot.TransformDirection(Vector3.down);
+                restBarrel.y = 0f;
+                if (restBarrel.sqrMagnitude > 0.001f)
+                {
+                    _aimYawOffset = Mathf.Atan2(restBarrel.x, restBarrel.z) * Mathf.Rad2Deg;
+                }
+            }
 
             // Tint the carriage with the team colour and drop the troop visor reference.
             if (carriageRenderer != null) bodyRenderer = carriageRenderer;
@@ -948,6 +968,7 @@ namespace ClashRoyale.Units
             _buildingModelRoot = null;
             _buildingVisualStats = null;
             _aimPivot = null;
+            _buildingMuzzle = null;
         }
 
         private static void DestroyVisualModel(GameObject model)
@@ -2089,6 +2110,19 @@ namespace ClashRoyale.Units
                 default:
                     if (stats != null && stats.category == CardCategory.Building)
                     {
+                        // Spawn at the actual barrel tip. transform.forward is useless
+                        // here (building roots never rotate), which made enemy Cannons
+                        // fire out of their rear while the barrel pointed the right way.
+                        if (_buildingMuzzle != null) return _buildingMuzzle.position;
+                        if (_aimPivot != null)
+                        {
+                            Vector3 barrelFwd = _isFbxBuilding
+                                ? _aimPivot.TransformDirection(Vector3.down)
+                                : _aimPivot.forward;
+                            barrelFwd.y = 0f;
+                            barrelFwd = barrelFwd.sqrMagnitude > 0.001f ? barrelFwd.normalized : forward;
+                            return _aimPivot.position + barrelFwd * 0.55f * s;
+                        }
                         return transform.position + Vector3.up * 1.05f * s + forward * 0.5f * s;
                     }
                     local = new Vector3(0f, 1.05f, 0.45f);
@@ -2566,7 +2600,10 @@ namespace ClashRoyale.Units
                     // authored forward is local -Y, so a world-space LookRotation tips
                     // the barrel at the ground. Aim in LOCAL space instead, keeping the
                     // authored rest orientation: local = Qp^-1 * Ry(yaw) * Qp * L0.
-                    float yaw = Mathf.Atan2(dir.x, dir.z) * Mathf.Rad2Deg;
+                    // The turret's REST barrel direction depends on the spawn rotation
+                    // (enemy units spawn turned 180), so offset the yaw by the rest
+                    // direction captured at build time to keep the barrel on target.
+                    float yaw = Mathf.Atan2(dir.x, dir.z) * Mathf.Rad2Deg - _aimYawOffset;
                     Quaternion parentWorld = _aimPivot.parent.rotation;
                     Quaternion localTarget = Quaternion.Inverse(parentWorld) *
                         Quaternion.Euler(0f, yaw, 0f) * parentWorld * _aimPivotRestLocal;
@@ -2601,6 +2638,7 @@ namespace ClashRoyale.Units
                 _buildingModelRoot = null;
                 _buildingVisualStats = null;
                 _aimPivot = null;
+                _buildingMuzzle = null;
             }
         }
 

@@ -157,6 +157,29 @@ namespace ClashRoyale.UI
                 }
             }
 
+            // NEXT label on the next-card preview: nudged right (the cost badge in the
+            // top-left corner covered its first letter) and restyled white with a black
+            // outline so it reads over the icon art and the badge alike.
+            Transform nextPanel = nextCardNameText != null ? nextCardNameText.transform.parent : null;
+            if (nextPanel != null)
+            {
+                foreach (Text t in nextPanel.GetComponentsInChildren<Text>(true))
+                {
+                    if (t == null || t.text != "NEXT") continue;
+                    var rt = t.rectTransform;
+                    rt.anchoredPosition += new Vector2(10f, 0f);
+                    t.horizontalOverflow = HorizontalWrapMode.Overflow;
+                    t.color = Color.white;
+                    if (t.GetComponent<Outline>() == null)
+                    {
+                        Outline outline = t.gameObject.AddComponent<Outline>();
+                        outline.effectColor = new Color(0f, 0f, 0f, 0.9f);
+                        outline.effectDistance = new Vector2(1.5f, -1.5f);
+                    }
+                    t.transform.SetAsLastSibling();
+                }
+            }
+
             // Black outline on the 1-2-3-4 keyboard hints so they read over any card art.
             foreach (Text t in FindObjectsByType<Text>(FindObjectsInactive.Include))
             {
