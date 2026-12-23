@@ -341,14 +341,16 @@ namespace ClashRoyale.Combat
             if (kingCannonFbx != null)
             {
                 // Authored ~1.0 wide; scale up to the primitive cannon's platform presence.
-                kingCannonFbx.transform.localScale *= 2.2f;
+                // 2.2 * 0.8: King cannon shrunk by 20%.
+                kingCannonFbx.transform.localScale *= 1.76f;
                 Transform fbxTurret = FindDeep(kingCannonFbx.transform, "Turret");
                 if (fbxTurret != null) turretHead = fbxTurret;
-                firePoint = Empty("FirePoint", cannon, new Vector3(0f, 0.50f, 1.28f), 0f);
+                firePoint = Empty("FirePoint", cannon, new Vector3(0f, 0.40f, 1.024f), 0f);
             }
             else
             {
-
+            // King cannon shrunk by 20% (matches the FBX scale above).
+            cannon.transform.localScale = Vector3.one * 0.8f;
             Box("KingCannonCarriage", cannon, new Vector3(0f, 0.22f, 0f), new Vector3(0.66f, 0.30f, 0.90f), Iron);
             Box("KingCannonTop", cannon, new Vector3(0f, 0.42f, 0.05f), new Vector3(0.50f, 0.18f, 0.62f), StoneDark);
             Tube("KingCannonWheelL", cannon, new Vector3(-0.40f, 0.21f, -0.05f), 0.42f, 0.12f, WoodDark, Quaternion.Euler(0f, 0f, 90f));

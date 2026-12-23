@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using ClashRoyale.Combat;
 using ClashRoyale.Core;
 using ClashRoyale.Grid;
+using ClashRoyale.Player;
 using UnityEngine;
 using UnityEngine.AI;
 using UnityEngine.UI;
@@ -144,6 +145,9 @@ namespace ClashRoyale.Units
         private float _headBaseY;
         private Quaternion _headBaseRot;
         private Transform _weaponGroup;
+        // 3P projectile spawn anchor on the actual weapon (arrow tip / palm orb /
+        // staff skull), cached per ranged unit in CacheAnimParts.
+        private Transform _weaponTip;
         private Vector3 _weaponBasePos;
         private Quaternion _weaponBaseRot;
         private Transform _megaArmL;
@@ -517,6 +521,30 @@ namespace ClashRoyale.Units
             _megaArmL = FindDeep(modelRoot, "ArmGroupL");
             _megaArmR = FindDeep(modelRoot, "ArmGroupR");
 
+            // 3P projectile spawn anchor: the actual arrow tip / palm flame orb /
+            // staff skull of the FBX model (moves with the procedural arm animation).
+            _weaponTip = null;
+            if (stats != null)
+            {
+                switch (stats.unitName)
+                {
+                    case "Princess":
+                        _weaponTip = FindDeep(modelRoot, "P_ArrowFlame") ?? FindDeep(modelRoot, "P_ArrowShaft");
+                        break;
+                    case "Wizard":
+                        _weaponTip = FindDeep(modelRoot, "FlameCore_-1")
+                            ?? FindDeep(modelRoot, "FlameOrb_-1")
+                            ?? FindDeep(modelRoot, "FlameOrb_1");
+                        break;
+                    case "Witch":
+                        _weaponTip = FindDeep(modelRoot, "WandSkull") ?? FindDeep(modelRoot, "WandJaw");
+                        break;
+                    case "Musketeer":
+                        _weaponTip = FindDeep(modelRoot, "MusketMuzzle") ?? FindDeep(modelRoot, "Muzzle");
+                        break;
+                }
+            }
+
             // Princess FBX bow: cache the arrow parts (shaft/flame/fletching under the
             // Weapon node only - quiver arrows on the back stay put) and every "Draw"
             // blendshape renderer for the bending string.
@@ -578,6 +606,7 @@ namespace ClashRoyale.Units
             _armR = null;
             _headPart = null;
             _weaponGroup = null;
+            _weaponTip = null;
             _megaArmL = null;
             _megaArmR = null;
             _drawRenderers.Clear();
@@ -1521,7 +1550,7 @@ namespace ClashRoyale.Units
         {
             if (_isJumping || _jumpCooldownTimer > 0f) return false;
 
-            HealthComponent target = FindBestManualAttackTarget(aimDir, 5.0f);
+            HealthComponent target = FindMegaJumpTarget(aimDir);
             if (target == null) return false;
 
             Vector3 land;
@@ -1591,6 +1620,25 @@ namespace ClashRoyale.Units
             // as a building enters range. All other units attack normally.
             if (stats.targetType == TargetType.BuildingsOnly && !IsBuildingInManualRange(aimDir)) return false;
 
+            // Mega Knight jump lives in its own range band (3.5-5 tiles out), beyond
+            // melee laser range - try it BEFORE the laser gate or it can never trigger
+            // in FP. It validates target + distance itself; on success it consumes
+            // the normal attack cooldown like the old post-gate call did.
+            if (stats.unitName == "Mega Knight" && TryBeginMegaJumpManual(aimDir))
+            {
+                _attackTimer = GetCurrentAttackCooldown();
+                TriggerAttackFeedback();
+                return true;
+            }
+
+            // FP laser gate (all troops, melee included): no laser lock, no attack.
+            // The laser targets whatever is exactly under the crosshair, falling back
+            // to the nearest enemy in range/cone. The HUD crosshair turns green and
+            // the laser line shows the target exactly when this passes. No target ->
+            // no swing/shot, no animation, no cooldown consumed.
+            HealthComponent laserTarget = GetManualLaserTarget(aimDir, out _, out _);
+            if (laserTarget == null) return false;
+
             _attackTimer = GetCurrentAttackCooldown();
             TriggerAttackFeedback();
 
@@ -1601,11 +1649,9 @@ namespace ClashRoyale.Units
                 return true;
             }
 
-            if (stats.unitName == "Mega Knight" && TryBeginMegaJumpManual(aimDir)) return true;
-
             if (stats.unitName == "Balloon")
             {
-                HealthComponent bombTarget = FindBestManualAttackTarget(aimDir, stats.attackRange + 0.5f);
+                HealthComponent bombTarget = laserTarget;
                 Vector3 bombPoint = bombTarget != null ? bombTarget.transform.position : transform.position + aimDir * stats.attackRange;
                 WeaponProjectile.SpawnBombDrop(stats, transform.position + Vector3.up * 1.55f, bombPoint, bombTarget, team);
                 return true;
@@ -1617,7 +1663,17 @@ namespace ClashRoyale.Units
                 // In FP the third-person muzzle is hidden with the body, so shots originate
                 // from the FP viewmodel weapon in front of the camera instead.
                 Vector3 origin;
-                if (IsPossessed && Camera.main != null)
+                Transform fpMuzzle = PossessionController.Active != null
+                    ? PossessionController.Active.ViewModelMuzzle
+                    : null;
+                if (IsPossessed && fpMuzzle != null)
+                {
+                    // FP: shots leave from the viewmodel weapon's anchor (musket muzzle,
+                    // bow arrow tip, palm/staff orb...) - never from the body centre or
+                    // a generic camera offset when the viewmodel provides its weapon tip.
+                    origin = fpMuzzle.position + fpMuzzle.forward * 0.05f;
+                }
+                else if (IsPossessed && Camera.main != null)
                 {
                     origin = Camera.main.transform.TransformPoint(new Vector3(0.28f, -0.33f, 1.24f));
                 }
@@ -1627,8 +1683,8 @@ namespace ClashRoyale.Units
                 }
                 Vector3 destination = transform.position + aimDir * stats.attackRange + Vector3.up * 0.8f;
 
-                // Snap aim to enemy under crosshair if within range
-                HealthComponent aimedEnemy = FindBestManualAttackTarget(aimDir, stats.attackRange + 0.5f);
+                // The laser-locked target (exact crosshair hit wins over nearest)
+                HealthComponent aimedEnemy = laserTarget;
                 Vector3 aimedPoint = aimedEnemy != null ? aimedEnemy.transform.position + Vector3.up * 0.8f : destination;
                 if (aimedEnemy != null)
                 {
@@ -1672,7 +1728,7 @@ namespace ClashRoyale.Units
                 return true;
             }
 
-            HealthComponent target = FindBestManualAttackTarget(aimDir, stats.attackRange + 0.5f);
+            HealthComponent target = laserTarget;
             if (target != null)
             {
                 if (stats.splashRadius > 0f)
@@ -2087,49 +2143,57 @@ namespace ClashRoyale.Units
         }
 
         /// <summary>
-        /// World position of the unit's weapon (bow grip, casting palm, staff skull, musket
-        /// muzzle...), in the unit's visual-model local space scaled by visualScale.
-        /// Projectiles spawn here instead of from the middle of the character.
+        /// Third-person projectile spawn point: from the actual weapon anchor for
+        /// Princess (arrow tip), Wizard (palm flame orb), Witch (staff skull) and
+        /// Musketeer (musket muzzle) - cached FBX nodes that follow the arm animation.
+        /// Spear Goblin and primitive fallback models use
+        /// hand-tuned local offsets. The building Cannon spawns at its barrel tip.
+        /// FP shots don't use this (they originate at the FP viewmodel weapon /
+        /// camera offset instead).
         /// </summary>
         private Vector3 GetWeaponMuzzle()
         {
             float s = _isFbxModel ? 1f : (stats != null ? Mathf.Clamp(stats.visualScale, 0.7f, 1.8f) : 1f);
-            Vector3 forward = transform.forward;
-            forward.y = 0f;
-            forward = forward.sqrMagnitude > 0.001f ? forward.normalized : Vector3.forward;
-            Vector3 right = Vector3.Cross(Vector3.up, forward).normalized;
 
+            if (stats != null && stats.category == CardCategory.Building)
+            {
+                Vector3 forward = transform.forward;
+                forward.y = 0f;
+                forward = forward.sqrMagnitude > 0.001f ? forward.normalized : Vector3.forward;
+                // Spawn at the actual barrel tip. transform.forward is useless
+                // here (building roots never rotate), which made enemy Cannons
+                // fire out of their rear while the barrel pointed the right way.
+                if (_buildingMuzzle != null) return _buildingMuzzle.position;
+                if (_aimPivot != null)
+                {
+                    Vector3 barrelFwd = _isFbxBuilding
+                        ? _aimPivot.TransformDirection(Vector3.down)
+                        : _aimPivot.forward;
+                    barrelFwd.y = 0f;
+                    barrelFwd = barrelFwd.sqrMagnitude > 0.001f ? barrelFwd.normalized : forward;
+                    return _aimPivot.position + barrelFwd * 0.55f * s;
+                }
+                return transform.position + Vector3.up * 1.05f * s + forward * 0.5f * s;
+            }
+
+            if (_weaponTip != null) return _weaponTip.position;
+
+            // Fallback offsets (primitive fallback models / Spear Goblin's hand).
+            Vector3 fwd = transform.forward;
+            fwd.y = 0f;
+            fwd = fwd.sqrMagnitude > 0.001f ? fwd.normalized : Vector3.forward;
+            Vector3 right = Vector3.Cross(Vector3.up, fwd).normalized;
             Vector3 local;
             switch (stats != null ? stats.unitName : "")
             {
                 case "Princess": local = new Vector3(-0.40f, 0.92f, 0.32f); break;
                 case "Wizard": local = new Vector3(0.34f, 1.08f, 0.44f); break;
-                case "Witch": local = new Vector3(0.38f, 1.66f, 0.30f); break;
+                case "Witch": local = new Vector3(0.29f, 1.60f, 0.70f); break;
                 case "Musketeer": local = new Vector3(0.06f, 1.16f, 0.72f); break;
                 case "Spear Goblin": local = new Vector3(0.25f, 1.00f, 0.65f); break;
-                default:
-                    if (stats != null && stats.category == CardCategory.Building)
-                    {
-                        // Spawn at the actual barrel tip. transform.forward is useless
-                        // here (building roots never rotate), which made enemy Cannons
-                        // fire out of their rear while the barrel pointed the right way.
-                        if (_buildingMuzzle != null) return _buildingMuzzle.position;
-                        if (_aimPivot != null)
-                        {
-                            Vector3 barrelFwd = _isFbxBuilding
-                                ? _aimPivot.TransformDirection(Vector3.down)
-                                : _aimPivot.forward;
-                            barrelFwd.y = 0f;
-                            barrelFwd = barrelFwd.sqrMagnitude > 0.001f ? barrelFwd.normalized : forward;
-                            return _aimPivot.position + barrelFwd * 0.55f * s;
-                        }
-                        return transform.position + Vector3.up * 1.05f * s + forward * 0.5f * s;
-                    }
-                    local = new Vector3(0f, 1.05f, 0.45f);
-                    break;
+                default: local = new Vector3(0f, 1.05f, 0.45f); break;
             }
-
-            return transform.position + (right * local.x + Vector3.up * local.y + forward * local.z) * s;
+            return transform.position + (right * local.x + Vector3.up * local.y + fwd * local.z) * s;
         }
 
         private void TryPerformAttack(HealthComponent target, Vector3 targetPoint)
@@ -2329,6 +2393,130 @@ namespace ClashRoyale.Units
 
             bestDistance = best != null ? Mathf.Sqrt(bestDistSq) : float.MaxValue;
             return best;
+        }
+
+        /// <summary>
+        /// True when the FP laser has a lock (exact crosshair hit or nearest fallback
+        /// target) and LMB would therefore do something. Drives the crosshair turning
+        /// green in the HUD.
+        /// </summary>
+        public bool IsManualTargetUnderCrosshair()
+        {
+            if (!IsAlive || stats == null) return false;
+            Vector3 aimDir = transform.forward;
+            aimDir.y = 0f;
+            if (aimDir.sqrMagnitude < 0.001f) aimDir = Vector3.forward;
+            aimDir.Normalize();
+            if (stats.unitName == "Mega Knight" && HasMegaJumpTarget(aimDir)) return true;
+            return GetManualLaserTarget(aimDir, out _, out _) != null;
+        }
+
+        /// <summary>Nearest valid target inside the Mega Knight jump band (3.5-5 tiles,
+        /// edge distance for towers): used by both the actual FP jump and the green
+        /// crosshair indicator, so any jumpable target counts - not just the nearest
+        /// enemy overall.</summary>
+        private HealthComponent FindMegaJumpTarget(Vector3 aimDir)
+        {
+            HealthComponent best = null;
+            float bestDist = float.MaxValue;
+
+            for (int i = 0; i < ActiveUnits.Count; i++)
+            {
+                UnitController c = ActiveUnits[i];
+                if (c == null || !c.IsAlive || c.Team == team) continue;
+                if (!SimpleProjectile.CanHitUnit(stats.targetType, c)) continue;
+                Vector3 toC = c.transform.position - transform.position;
+                toC.y = 0f;
+                float d = toC.magnitude;
+                if (d < 3.5f || d > 5.0f) continue;
+                float dot = d > 0.05f ? Vector3.Dot(aimDir, toC / d) : 1f;
+                if (dot < 0.15f) continue;
+                if (d < bestDist) { bestDist = d; best = c.Health; }
+            }
+
+            for (int i = 0; i < TowerController.ActiveTowers.Count; i++)
+            {
+                TowerController tw = TowerController.ActiveTowers[i];
+                if (tw == null || !tw.IsAlive || tw.Team == team) continue;
+                Vector3 toT = tw.GetClosestPoint(transform.position) - transform.position;
+                toT.y = 0f;
+                float d = toT.magnitude;
+                if (d < 3.5f || d > 5.0f) continue;
+                float dot = d > 0.05f ? Vector3.Dot(aimDir, toT / d) : 1f;
+                if (dot < 0.10f) continue;
+                if (d < bestDist) { bestDist = d; best = tw.Health; }
+            }
+
+            return best;
+        }
+
+        private bool HasMegaJumpTarget(Vector3 aimDir)
+        {
+            if (_isJumping || _jumpCooldownTimer > 0f) return false;
+            return FindMegaJumpTarget(aimDir) != null;
+        }
+
+        /// <summary>
+        /// FP laser-pointer target selection: first an exact camera-center raycast
+        /// (whatever the crosshair is actually over wins, even if something else is
+        /// nearer), otherwise the nearest valid enemy in the usual aim cone/range.
+        /// exactLock reports which mode matched; laserPoint is where the laser line
+        /// should end (ray hit point, or fallback target centre).
+        /// </summary>
+        public HealthComponent GetManualLaserTarget(Vector3 aimDir, out bool exactLock, out Vector3 laserPoint)
+        {
+            exactLock = false;
+            laserPoint = transform.position + Vector3.up * 0.8f;
+            if (stats == null) return null;
+
+            if (IsPossessed && Camera.main != null)
+            {
+                Camera cam = Camera.main;
+                float maxDist = stats.attackRange + 3f;
+                RaycastHit[] hits = Physics.RaycastAll(
+                    cam.transform.position, cam.transform.forward, maxDist,
+                    Physics.AllLayers, QueryTriggerInteraction.Ignore);
+                System.Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
+                foreach (RaycastHit hit in hits)
+                {
+                    UnitController u = hit.collider.GetComponentInParent<UnitController>();
+                    if (u != null)
+                    {
+                        if (u == this || !u.IsAlive || u.Team == team) continue;
+                        if (!SimpleProjectile.CanHitUnit(stats.targetType, u)) continue;
+                        Vector3 toC = u.transform.position - transform.position;
+                        toC.y = 0f;
+                        float d = toC.magnitude;
+                        if (u.Stats != null && u.Stats.category == CardCategory.Building)
+                        {
+                            d = Mathf.Max(0f, d - GetFootprintRadius(u.Stats));
+                        }
+                        if (d > stats.attackRange + 0.5f) continue;
+                        exactLock = true;
+                        laserPoint = hit.point;
+                        return u.Health;
+                    }
+
+                    TowerController tw = hit.collider.GetComponentInParent<TowerController>();
+                    if (tw != null)
+                    {
+                        if (!tw.IsAlive || tw.Team == team) continue;
+                        Vector3 toT = tw.GetClosestPoint(transform.position) - transform.position;
+                        toT.y = 0f;
+                        if (toT.magnitude > stats.attackRange + 0.5f) continue;
+                        exactLock = true;
+                        laserPoint = hit.point;
+                        return tw.Health;
+                    }
+                }
+            }
+
+            HealthComponent fallback = FindBestManualAttackTarget(aimDir, stats.attackRange + 0.5f);
+            if (fallback != null)
+            {
+                laserPoint = fallback.transform.position + Vector3.up * 0.8f;
+            }
+            return fallback;
         }
 
         private HealthComponent FindBestManualAttackTarget(Vector3 aimDir, float maxRange)

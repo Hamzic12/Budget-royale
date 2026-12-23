@@ -27,6 +27,7 @@ namespace ClashRoyale.Grid
         [Header("Deployment Lockout Overlay")]
         [SerializeField] private Color forbiddenDeploymentColor = new Color(0.90f, 0f, 0f, 0.88f);
 
+        private PossessionController _possessionController;
         private Renderer _cursorRenderer;
         private Material _runtimeMaterial;
         private Renderer _spellRadiusRenderer;
@@ -55,6 +56,7 @@ namespace ClashRoyale.Grid
         private void Awake()
         {
             if (arenaGrid == null) arenaGrid = FindAnyObjectByType<ArenaGrid>();
+            if (_possessionController == null) _possessionController = FindAnyObjectByType<PossessionController>();
             if (targetCamera == null) targetCamera = Camera.main;
             if (deckManager == null) deckManager = FindAnyObjectByType<CardDeckManager>();
 
@@ -66,6 +68,18 @@ namespace ClashRoyale.Grid
 
         private void Update()
         {
+            // In first person there is no tile placement: hide the hover tile, the
+            // forbidden-deployment overlay and all placement previews entirely.
+            if (_possessionController != null && _possessionController.IsPossessing)
+            {
+                if (_cursorRenderer != null) _cursorRenderer.enabled = false;
+                if (_forbiddenRenderer != null) _forbiddenRenderer.enabled = false;
+                HideSpellPreview();
+                HidePlacementGhost();
+                _hoveredCoords = null;
+                return;
+            }
+
             UpdateForbiddenDeploymentOverlay();
 
             if (arenaGrid == null || targetCamera == null || _cursorRenderer == null) return;
@@ -365,6 +379,68 @@ namespace ClashRoyale.Grid
             }
         }
 
+        private void AddRangeDisc(string discName, float diameter, float y, float alpha)
+        {
+            GameObject disc = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            disc.name = discName;
+            disc.transform.SetParent(_ghostRoot.transform, false);
+            disc.transform.localPosition = new Vector3(0f, y, 0f);
+            disc.transform.localScale = new Vector3(diameter, 0.02f, diameter);
+            Collider discCollider = disc.GetComponent<Collider>();
+            if (discCollider != null) Destroy(discCollider);
+            Renderer discRenderer = disc.GetComponent<Renderer>();
+            if (discRenderer != null)
+            {
+                discRenderer.sharedMaterial = CreateTransparentMaterial(new Color(1f, 1f, 1f, alpha), 3100);
+                discRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
+        }
+
+        /// <summary>Flat annulus ring (outer diameter as given, inner = outer * innerRatio)
+        /// used as the dense white edge of the Cannon range preview.</summary>
+        private void AddRangeRing(string ringName, float diameter, float innerRatio, float y, float alpha)
+        {
+            const int segments = 64;
+            float outerR = diameter * 0.5f;
+            float innerR = outerR * innerRatio;
+            var vertices = new System.Collections.Generic.List<Vector3>();
+            var normals = new System.Collections.Generic.List<Vector3>();
+            var triangles = new System.Collections.Generic.List<int>();
+            for (int i = 0; i <= segments; i++)
+            {
+                float a = i / (float)segments * Mathf.PI * 2f;
+                float cos = Mathf.Cos(a), sin = Mathf.Sin(a);
+                vertices.Add(new Vector3(cos * innerR, 0f, sin * innerR));
+                vertices.Add(new Vector3(cos * outerR, 0f, sin * outerR));
+                normals.Add(Vector3.up);
+                normals.Add(Vector3.up);
+            }
+            for (int i = 0; i < segments; i++)
+            {
+                int b = i * 2;
+                triangles.Add(b);
+                triangles.Add(b + 2);
+                triangles.Add(b + 1);
+                triangles.Add(b + 1);
+                triangles.Add(b + 2);
+                triangles.Add(b + 3);
+            }
+            var mesh = new Mesh { name = ringName + "Mesh" };
+            mesh.SetVertices(vertices);
+            mesh.SetNormals(normals);
+            mesh.SetTriangles(triangles, 0);
+            mesh.RecalculateBounds();
+
+            GameObject ring = new GameObject(ringName);
+            ring.transform.SetParent(_ghostRoot.transform, false);
+            ring.transform.localPosition = new Vector3(0f, y, 0f);
+            ring.AddComponent<MeshFilter>().sharedMesh = mesh;
+            Renderer rend = ring.AddComponent<MeshRenderer>();
+            rend.sharedMaterial = CreateTransparentMaterial(new Color(1f, 1f, 1f, alpha), 3100);
+            rend.sharedMaterial.SetInt("_Cull", (int)UnityEngine.Rendering.CullMode.Off);
+            rend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        }
+
         private void RebuildPlacementGhost(UnitStats card)
         {
             _ghostCard = card;
@@ -445,6 +521,16 @@ namespace ClashRoyale.Grid
                 }
             }
 
+            // Cannon: attack-range disc in the placement preview only, so the deployer
+            // can see whether the spot reaches the lanes/enemies. Inverse of a fill:
+            // a dense white rim ring at the edge over a barely-there white interior.
+            if (card.category == CardCategory.Building && card.attackRange > 0f)
+            {
+                float diameter = card.attackRange * 2f / Mathf.Max(0.01f, card.visualScale);
+                AddRangeDisc("CannonRangePreview", diameter, 0.02f, 0.14f);
+                AddRangeRing("CannonRangeRim", diameter, 0.93f, 0.05f, 0.85f);
+            }
+
             _ghostRoot.SetActive(false);
 
             Renderer[] renderers = _ghostRoot.GetComponentsInChildren<Renderer>(true);
@@ -452,6 +538,8 @@ namespace ClashRoyale.Grid
             {
                 Renderer renderer = renderers[i];
                 if (renderer == null || renderer.sharedMaterial == null) continue;
+                // Range preview discs keep their own white opacity (not the ghost dimming).
+                if (renderer.gameObject.name.StartsWith("CannonRange")) continue;
 
                 Material mat = new Material(renderer.sharedMaterial);
                 SetupTransparentMaterial(mat);
