@@ -340,6 +340,11 @@ namespace ClashRoyale.Grid
                 {
                     ArenaTile tile = GetTile(new Vector2Int(x, y));
                     if (tile == null || tile.Type != TileType.TowerSlot || tile.OwnerSide != side) continue;
+                    // Only the destroyed Princess Tower's own 3x3 spot is freed. The King
+                    // Tower's TowerSlot tiles share the same type (and x<half / x>=half
+                    // lane split), so without this guard half of the living King became
+                    // deployable grass once a Princess fell.
+                    if (!IsPrincessTowerTile(x, y)) continue;
                     bool isLeft = x < width / 2;
                     if (isLeft != (lane == LaneSide.Left)) continue;
                     tile.SetType(TileType.Grass, side);
@@ -400,6 +405,14 @@ namespace ClashRoyale.Grid
                 return TileType.TowerSlot;
             }
 
+            // Ring of tiles immediately around each King Tower is stone path, so troops
+            // walking around the King (including the strip behind him) run on the same
+            // path tiles as the lanes instead of dead grass.
+            if (IsKingRingTile(x, y))
+            {
+                return TileType.Path;
+            }
+
             if (IsStonePath(x, y))
             {
                 return TileType.Path;
@@ -420,6 +433,24 @@ namespace ClashRoyale.Grid
             // Enemy King Tower (4x4: x=7..10, y=27..30)
             if (x >= 7 && x <= 10 && y >= 27 && y <= 30) return true;
 
+            return false;
+        }
+
+        private static bool IsPrincessTowerTile(int x, int y)
+        {
+            // Player Princess Towers (3x3: x=2..4 and x=13..15, y=5..7)
+            if ((x >= 2 && x <= 4 || x >= 13 && x <= 15) && y >= 5 && y <= 7) return true;
+            // Enemy Princess Towers (3x3: x=2..4 and x=13..15, y=24..26)
+            if ((x >= 2 && x <= 4 || x >= 13 && x <= 15) && y >= 24 && y <= 26) return true;
+            return false;
+        }
+
+        private static bool IsKingRingTile(int x, int y)
+        {
+            // One-tile ring around the Player King footprint (x=7..10, y=1..4).
+            if (x >= 6 && x <= 11 && y >= 0 && y <= 5 && !IsTowerFootprint(x, y)) return true;
+            // One-tile ring around the Enemy King footprint (x=7..10, y=27..30).
+            if (x >= 6 && x <= 11 && y >= 26 && y <= 31 && !IsTowerFootprint(x, y)) return true;
             return false;
         }
 

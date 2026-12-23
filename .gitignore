@@ -114,5 +114,6 @@ InitTestScene*.unity*
 /[Aa]ssets/[Ss]ceneDependencyCache*
 #My Files
 todos.txt
+features_by_version.txt
 opencode.json
 /models/
