@@ -326,6 +326,7 @@ namespace ClashRoyale.Units
                 {
                     // Preview the smash radius on the ground as he drops in.
                     SplashIndicator.Spawn(transform.position, radius, new Color(1f, 0.5f, 0.12f));
+                    ApplyRadialPushback(transform.position, radius, 1.0f);
                 }
             }
         }
@@ -1175,6 +1176,17 @@ namespace ClashRoyale.Units
             _rageCoated = true;
         }
 
+        // Every knockback/push staggers the victim for this long.
+        private const float KnockbackStaggerSeconds = 0.2f;
+
+        // Knockback slide state: spell pushback travels smoothly over a short window
+        // instead of Warping/teleporting the unit to the landing spot.
+        private Vector3 _kbFrom;
+        private Vector3 _kbTo;
+        private float _kbTimer;
+        private float _kbDuration;
+        private bool _kbSliding;
+
         public void ApplyKnockback(Vector3 offset)
         {
             if (!IsAlive || stats == null || stats.category == CardCategory.Building) return;
@@ -1182,31 +1194,51 @@ namespace ClashRoyale.Units
             Vector3 targetPos = transform.position + offset;
             if (!stats.isFlying)
             {
-                // Never knock a ground unit off the NavMesh: Warping to a spot with no
+                // Never knock a ground unit off the NavMesh: landing on a spot with no
                 // NavMesh under it leaves the agent off-mesh and UpdateAI skips the unit
                 // forever (it stands until something else moves it). Cancel instead.
                 if (!NavMesh.SamplePosition(targetPos, out NavMeshHit hit, 1.5f, NavMesh.AllAreas)) return;
                 targetPos = hit.position;
             }
-
-            if (IsPossessed && _rb != null)
-            {
-                // FP movement is rigidbody-driven: teleport the body, not the transform,
-                // or the next physics step snaps the unit back.
-                _rb.position = targetPos;
-                _rb.linearVelocity = Vector3.zero;
-            }
-            else if (_agent != null && _agent.enabled && _agent.isOnNavMesh)
-            {
-                _agent.Warp(targetPos);
-            }
             else
             {
-                transform.position = targetPos;
+                targetPos.x = Mathf.Clamp(targetPos.x, -8.5f, 8.5f);
+                targetPos.z = Mathf.Clamp(targetPos.z, -15.5f, 15.5f);
             }
 
-            // Warp clears the agent's path; invalidate the destination cache so the next
-            // MoveToward re-issues it immediately instead of standing until unstuck logic fires.
+            if (_isJumping)
+            {
+                // Mid-jump knockback bends the jump arc instead of interrupting it:
+                // shift the landing spot by the same offset (NavMesh-clamped).
+                Vector3 newEnd = _jumpEnd + offset;
+                newEnd.y = _jumpEnd.y;
+                bool sampledEnd = NavMesh.SamplePosition(newEnd, out NavMeshHit endHit, 1.5f, NavMesh.AllAreas);
+                if (stats.isFlying) _jumpEnd = newEnd;
+                else if (sampledEnd) _jumpEnd = endHit.position;
+                _hasNavDestination = false;
+                _unstuckTimer = 0f;
+                _stuckTimer = 0f;
+                _stuckSamplePos = transform.position;
+                ApplyStagger(KnockbackStaggerSeconds);
+                return;
+            }
+
+            // Smooth travel: slide from the current position to the target over a
+            // short window (Update applies it every frame, also during stagger).
+            // Re-knockback mid-slide restarts from wherever the unit currently is.
+            _kbFrom = transform.position;
+            _kbTo = targetPos;
+            float dist = Vector3.Distance(_kbFrom, _kbTo);
+            _kbDuration = Mathf.Clamp(dist * 0.16f, 0.12f, 0.30f);
+            _kbTimer = 0f;
+            _kbSliding = dist > 0.01f;
+
+            // Every push staggers the victim briefly (spells, MK jump/slam, Balloon
+            // bomb alike): 0.2 s of no move/attack while the slide travels.
+            ApplyStagger(KnockbackStaggerSeconds);
+
+            // Invalidate the destination cache so the next MoveToward re-issues it
+            // immediately instead of standing until unstuck logic fires.
             _hasNavDestination = false;
             // A knockback must not leave the unit in a sideways unstuck steer or with a
             // stale stuck sample from its pre-knockback position - both made spell-hit
@@ -1214,6 +1246,58 @@ namespace ClashRoyale.Units
             _unstuckTimer = 0f;
             _stuckTimer = 0f;
             _stuckSamplePos = transform.position;
+        }
+
+        private void UpdateKnockbackSlide()
+        {
+            if (!_kbSliding) return;
+            _kbTimer += Time.deltaTime;
+            float t = Mathf.Clamp01(_kbTimer / Mathf.Max(0.01f, _kbDuration));
+            float e = t * t * (3f - 2f * t); // smoothstep: ease out of hits, settle on landing
+            Vector3 pos = Vector3.Lerp(_kbFrom, _kbTo, e);
+            if (IsPossessed && _rb != null)
+            {
+                _rb.position = pos;
+                _rb.linearVelocity = Vector3.zero;
+                transform.position = pos;
+            }
+            else if (_agent != null && _agent.enabled && _agent.isOnNavMesh)
+            {
+                _agent.nextPosition = pos;
+                transform.position = pos;
+            }
+            else
+            {
+                transform.position = pos;
+            }
+            if (t >= 1f) _kbSliding = false;
+        }
+
+        /// <summary>Radial pushback for Mega Knight slam impacts: every enemy troop
+        /// in the radius is shoved one tile away from the centre (with the standard
+        /// 0.2 s knockback stagger applied inside ApplyKnockback).</summary>
+        private void ApplyRadialPushback(Vector3 center, float radius, float pushTiles)
+        {
+            Vector3 fallbackDir = transform.forward;
+            fallbackDir.y = 0f;
+            if (fallbackDir.sqrMagnitude < 0.001f) fallbackDir = Vector3.forward;
+            fallbackDir.Normalize();
+
+            for (int i = 0; i < ActiveUnits.Count; i++)
+            {
+                UnitController u = ActiveUnits[i];
+                if (u == null || !u.IsAlive || u.Team == team || u == this) continue;
+                if (u.Stats != null && u.Stats.category == CardCategory.Building) continue;
+                if (stats != null && !SimpleProjectile.CanHitUnit(stats.targetType, u)) continue;
+
+                Vector3 toUnit = u.transform.position - center;
+                toUnit.y = 0f;
+                float dist = toUnit.magnitude;
+                if (dist > radius + u.CollisionRadius) continue;
+
+                Vector3 dir = dist > 0.05f ? toUnit / dist : fallbackDir;
+                u.ApplyKnockback(dir * pushTiles);
+            }
         }
 
         /// <summary>
@@ -1315,6 +1399,10 @@ namespace ClashRoyale.Units
                 UpdateJump();
                 return;
             }
+
+            // Knockback slide runs even while staggered (frozen) - that's exactly
+            // when the spell pushback travels.
+            UpdateKnockbackSlide();
 
             if (IsFrozen)
             {
@@ -1478,7 +1566,11 @@ namespace ClashRoyale.Units
 
             IsPossessed = possessed;
             _manualMoveInput = Vector3.zero;
-            _isJumping = false;
+            // NOTE: a jump in progress is NOT cancelled here. Possessing a unit
+            // mid-jump (e.g. Hog over the river) used to clear _isJumping and strand
+            // it at arc height forever - FP movement never lowers Y. UpdateJump
+            // keeps running while possessed (FixedUpdate zeroes FP velocity during
+            // the jump), and landing re-syncs the rigidbody.
 
             if (possessed)
             {
@@ -1510,16 +1602,22 @@ namespace ClashRoyale.Units
                 _rb.isKinematic = true;
                 if (_capsuleCollider != null) _capsuleCollider.enabled = true;
 
-                if (!stats.isFlying && NavMesh.SamplePosition(transform.position, out NavMeshHit hit, 2.0f, NavMesh.AllAreas))
+                // Releasing mid-jump: let UpdateJump finish the arc and land normally
+                // (it re-enables the agent on landing) instead of snapping to the
+                // NavMesh under the airborne unit.
+                if (!_isJumping)
                 {
-                    transform.position = hit.position;
-                }
+                    if (!stats.isFlying && NavMesh.SamplePosition(transform.position, out NavMeshHit hit, 2.0f, NavMesh.AllAreas))
+                    {
+                        transform.position = hit.position;
+                    }
 
-                ConfigureAgentOrBuilding();
-                if (_agent != null && _agent.enabled)
-                {
-                    _agent.Warp(transform.position);
-                    UpdateAI();
+                    ConfigureAgentOrBuilding();
+                    if (_agent != null && _agent.enabled)
+                    {
+                        _agent.Warp(transform.position);
+                        UpdateAI();
+                    }
                 }
             }
 
@@ -2075,6 +2173,7 @@ namespace ClashRoyale.Units
 
         private void BeginJump(Vector3 targetPos, float duration, bool impactDamage)
         {
+            _kbSliding = false;
             _isJumping = true;
             _hasNavDestination = false;
             _jumpStart = transform.position;
@@ -2100,6 +2199,13 @@ namespace ClashRoyale.Units
             float arc = Mathf.Sin(t * Mathf.PI) * 1.25f;
             pos.y = _jumpStart.y + arc;
             transform.position = pos;
+            if (IsPossessed && _rb != null)
+            {
+                // Keep the FP rigidbody glued to the arc (FixedUpdate zeroes its
+                // velocity while jumping, but position must follow the transform).
+                _rb.position = pos;
+                _rb.linearVelocity = Vector3.zero;
+            }
 
             if (t >= 1f)
             {
@@ -2124,6 +2230,7 @@ namespace ClashRoyale.Units
                     float r = stats.splashRadius > 0f ? stats.splashRadius : 1.5f;
                     SimpleProjectile.ApplySplashDamage(land, r, stats.spawnOrJumpDamage, team, stats.targetType);
                     SpellEffect.SpawnFlashRing(land, r, stats.cardTint, 0.25f);
+                    ApplyRadialPushback(land, r, 1.0f);
                 }
 
                 if (IsPossessed)
@@ -2677,6 +2784,7 @@ namespace ClashRoyale.Units
             float radius = stats.splashRadius > 0f ? stats.splashRadius : 1.2f;
             SimpleProjectile.ApplySplashDamage(point, radius, stats.damage, team, stats.targetType);
             SpellEffect.SpawnFlashRing(point, radius, stats.cardTint, 0.22f);
+            ApplyRadialPushback(point, radius, 1.0f);
 
             _pendingSlamTarget = null;
         }

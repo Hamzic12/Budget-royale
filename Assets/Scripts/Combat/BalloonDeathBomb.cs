@@ -158,7 +158,8 @@ namespace ClashRoyale.Combat
                     dir.Normalize();
                 }
 
-                u.ApplyPushOffset(dir * PushDistance);
+                // Smooth knockback slide + the standard 0.2 s push stagger.
+                u.ApplyKnockback(dir * PushDistance);
             }
 
             // Towers of the opposing team also take the blast damage (they cannot be pushed).
