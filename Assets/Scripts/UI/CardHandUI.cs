@@ -8,7 +8,8 @@ using UnityEngine.UI;
 namespace ClashRoyale.UI
 {
     /// <summary>
-    /// Renders the 4 playable placeholder cards in hand + the next card preview and handles mouse clicks.
+    /// Renders the 4 playable cards in hand + the next card preview using the UI asset
+    /// pack (recessed card slot, metal frame, elixir drop cost badge) and handles clicks.
     /// </summary>
     public class CardHandUI : MonoBehaviour
     {
@@ -23,6 +24,8 @@ namespace ClashRoyale.UI
             public Text statsText;
             // Created at runtime when the scene slot has none; shows the card icon sprite.
             public Image iconImage;
+            // Runtime-created metal frame overlay with a transparent centre window.
+            public Image frameImage;
         }
 
         [Header("References")]
@@ -37,41 +40,113 @@ namespace ClashRoyale.UI
         [SerializeField] private Text nextCardCostText;
 
         private Image _nextCardIcon;
+        private Image _nextCardFrame;
+        private Text _nextLabel;
+        private float _nextX = 149f;
+
+        private const float CardWidth = 64f;
+        private const float CardHeight = 80f;
+        private const float CardTopInset = 5f;
+        private const float CardGap = 10f;
+        private const float TrayHeight = 114f;
+        private const float NextWidth = 48f;
+        private const float NextHeight = 60f;
+
+        private static Font _pixelFont;
+        private static Sprite _slotSprite;
+        private static Sprite _frameSprite;
+        private static Sprite _elixirSprite;
+
+        private static readonly Color LabelOutlineColor = new Color(0.02f, 0.03f, 0.10f, 0.98f);
+        private static readonly Color BadgeOutlineColor = new Color(0.16f, 0.03f, 0.24f, 0.98f);
+
+        private static Font PixelFont => _pixelFont != null
+            ? _pixelFont
+            : (_pixelFont = Resources.Load<Font>("Fonts/PressStart2P-Regular"));
+
+        private static Sprite LoadSprite(ref Sprite cache, string name)
+        {
+            if (cache == null) cache = Resources.Load<Sprite>("UI/" + name);
+            return cache;
+        }
 
         private static Sprite LoadCardIcon(UnitStats card) => FbxModels.LoadCardIcon(card);
 
-        /// <summary>Moves the cost text (or its badge ancestor under the slot root) to the front.</summary>
-        private static void BringToFrontWithinSlot(Transform costTransform, Transform slotRoot)
+        private static void AddOutline(Text text, Color color, float distance)
         {
-            if (costTransform == null) return;
-            Transform node = costTransform;
-            while (node.parent != null && node.parent != slotRoot) node = node.parent;
-            node.SetAsLastSibling();
+            if (text == null) return;
+            Outline outline = text.GetComponent<Outline>();
+            if (outline == null) outline = text.gameObject.AddComponent<Outline>();
+            outline.effectColor = color;
+            outline.effectDistance = new Vector2(distance, -distance);
+            outline.useGraphicAlpha = true;
         }
 
+        private static void ConfigureOutlinedText(Text text, int fontSize, Color color, Color outlineColor, float outlineDistance)
+        {
+            if (text == null) return;
+            Font pixel = PixelFont;
+            if (pixel != null) text.font = pixel;
+            text.fontStyle = FontStyle.Normal;
+            text.fontSize = fontSize;
+            text.color = color;
+            text.alignment = TextAnchor.MiddleCenter;
+            text.horizontalOverflow = HorizontalWrapMode.Overflow;
+            text.verticalOverflow = VerticalWrapMode.Overflow;
+            text.resizeTextForBestFit = false;
+            text.raycastTarget = false;
+            AddOutline(text, outlineColor, outlineDistance);
+        }
+
+        /// <summary>Icon art fills the transparent window of UI_CardFrame_Metal (x 9..91%, y 7.2..92.8%).</summary>
         private static Image EnsureIconImage(Transform parent, Image existing)
         {
-            if (existing != null) return existing;
-            if (parent == null) return null;
-
-            GameObject go = new GameObject("CardIcon", typeof(RectTransform), typeof(Image));
-            go.transform.SetParent(parent, false);
-            var rt = go.GetComponent<RectTransform>();
-            // Full-bleed with a slight zoom-in. Keep the overflow under ~2px so it
-            // never covers the 3px gold selection border peeking around the slot
-            // (at 110% the opaque icon ate the border when the card was affordable).
-            rt.anchorMin = new Vector2(-0.02f, -0.03f);
-            rt.anchorMax = new Vector2(1.02f, 1.03f);
+            Image img = existing;
+            if (img == null)
+            {
+                if (parent == null) return null;
+                GameObject go = new GameObject("CardIcon", typeof(RectTransform), typeof(Image));
+                go.transform.SetParent(parent, false);
+                img = go.GetComponent<Image>();
+            }
+            var rt = (RectTransform)img.transform;
+            rt.anchorMin = new Vector2(0.09f, 0.072f);
+            rt.anchorMax = new Vector2(0.91f, 0.928f);
             rt.offsetMin = Vector2.zero;
             rt.offsetMax = Vector2.zero;
-            Image img = go.GetComponent<Image>();
-            // Fill the whole field edge-to-edge (background behind the icon is exactly
-            // the icon's rect, so the two always match in size).
             img.preserveAspect = false;
             img.raycastTarget = false;
-            // Icon goes to the very back of its parent so the elixir cost always
-            // renders on top of it, whatever the slot hierarchy looks like.
-            go.transform.SetSiblingIndex(0);
+            img.transform.SetSiblingIndex(0);
+            return img;
+        }
+
+        private static Image EnsureFrameImage(Transform parent, Image existing, float ppm)
+        {
+            if (parent == null) return null;
+            Image img = existing;
+            if (img == null)
+            {
+                Transform found = parent.Find("CardFrame");
+                if (found != null) img = found.GetComponent<Image>();
+            }
+            if (img == null)
+            {
+                GameObject go = new GameObject("CardFrame", typeof(RectTransform), typeof(Image));
+                go.transform.SetParent(parent, false);
+                img = go.GetComponent<Image>();
+            }
+            var rt = (RectTransform)img.transform;
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
+            rt.offsetMin = Vector2.zero;
+            rt.offsetMax = Vector2.zero;
+            img.sprite = LoadSprite(ref _frameSprite, "UI_CardFrame_Metal");
+            img.type = Image.Type.Sliced;
+            img.pixelsPerUnitMultiplier = ppm;
+            img.preserveAspect = false;
+            img.raycastTarget = false;
+            img.color = Color.white;
+            img.enabled = img.sprite != null;
             return img;
         }
 
@@ -91,104 +166,232 @@ namespace ClashRoyale.UI
             }
             ConfigureNameText(nextCardNameText);
 
-            // Cards show only their icon (plus the elixir cost number): the word/HP/DMG
-            // texts are retired. Icons are created at runtime so no scene wiring is needed.
+            StyleHandLayout();
+
+            // Cards show the framed portrait art + elixir cost badge; the old
+            // coloured background, word/HP/DMG labels are retired.
             for (int i = 0; i < slots.Length; i++)
             {
                 CardSlotElements view = slots[i];
                 if (view == null) continue;
                 if (view.nameText != null) view.nameText.gameObject.SetActive(false);
                 if (view.statsText != null) view.statsText.gameObject.SetActive(false);
-                Transform iconParent = view.background != null ? view.background.transform
-                    : (view.button != null ? view.button.transform : null);
+
+                Transform slotRoot = view.button != null
+                    ? view.button.transform
+                    : (view.background != null ? view.background.transform : null);
+                Transform iconParent = view.background != null ? view.background.transform : slotRoot;
                 view.iconImage = EnsureIconImage(iconParent, view.iconImage);
-            }
-            if (nextCardNameText != null) nextCardNameText.gameObject.SetActive(false);
-            if (nextCardNameText != null)
-            {
-                // Parent to the preview panel itself (not the tiny cost badge).
-                _nextCardIcon = EnsureIconImage(nextCardNameText.transform.parent, _nextCardIcon);
+                StyleHandSlot(view, slotRoot);
             }
 
-            // Elixir cost sits ON TOP of the icon: bring the cost badge above the icon
-            // in sibling order and make the number big and readable.
-            RectTransform handBadgeTemplate = null;
-            for (int i = 0; i < slots.Length; i++)
+            if (nextCardNameText != null) nextCardNameText.gameObject.SetActive(false);
+            StyleNextCard();
+        }
+
+        /// <summary>Portrait hand-card layout inside the BottomTray: 4 cards + next-card preview.</summary>
+        private void StyleHandLayout()
+        {
+            Transform tray = null;
+            for (int i = 0; i < slots.Length && tray == null; i++)
+            {
+                if (slots[i] == null || slots[i].button == null) continue;
+                for (Transform t = slots[i].button.transform.parent; t != null; t = t.parent)
+                {
+                    if (t.name == "BottomTray") { tray = t; break; }
+                }
+            }
+            if (tray is RectTransform trayRt)
+            {
+                float width = Mathf.Max(trayRt.sizeDelta.x, 470f);
+                trayRt.sizeDelta = new Vector2(width, TrayHeight);
+                trayRt.anchoredPosition = new Vector2(trayRt.anchoredPosition.x, TrayHeight * 0.5f);
+            }
+
+            int count = slots.Length;
+            float totalWidth = count * CardWidth + Mathf.Max(0, count - 1) * CardGap + 12f + NextWidth;
+            float startX = -totalWidth * 0.5f;
+            float cardCenterY = -(CardTopInset + CardHeight * 0.5f);
+
+            for (int i = 0; i < count; i++)
             {
                 CardSlotElements view = slots[i];
-                if (view == null) continue;
-                if (view.costText != null)
-                {
-                    BringToFrontWithinSlot(view.costText.transform, view.button != null ? view.button.transform : null);
-                    if (view.costText.fontSize > 0)
-                    {
-                        view.costText.fontSize = Mathf.RoundToInt(view.costText.fontSize * 1.5f);
-                    }
+                if (view == null || view.button == null) continue;
+                float x = startX + CardWidth * 0.5f + i * (CardWidth + CardGap);
+                var rt = (RectTransform)view.button.transform;
+                rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 1f);
+                rt.pivot = new Vector2(0.5f, 0.5f);
+                rt.sizeDelta = new Vector2(CardWidth, CardHeight);
+                rt.anchoredPosition = new Vector2(x, cardCenterY);
 
-                    // Badge sized to the number (top-left corner badges only), a touch
-                    // smaller than the number's visual weight so the icon reads first.
-                    var badge = view.costText.transform.parent as RectTransform;
-                    if (badge != null && badge.anchorMin == new Vector2(0f, 1f) && badge.anchorMax == new Vector2(0f, 1f))
+                Transform highlight = tray != null ? tray.Find($"CardSlot_{i}_Highlight") : null;
+                if (highlight is RectTransform hrt)
+                {
+                    hrt.anchorMin = hrt.anchorMax = new Vector2(0.5f, 1f);
+                    hrt.pivot = new Vector2(0.5f, 0.5f);
+                    hrt.sizeDelta = new Vector2(CardWidth + 8f, CardHeight + 8f);
+                    hrt.anchoredPosition = new Vector2(x, cardCenterY);
+                    // Rounded golden selection rim matching the card frame shape.
+                    Image hImg = highlight.GetComponent<Image>();
+                    if (hImg != null)
                     {
-                        badge.sizeDelta = new Vector2(21f, 21f);
-                        badge.anchoredPosition = new Vector2(10.5f, -10.5f);
-                        if (handBadgeTemplate == null) handBadgeTemplate = badge;
+                        hImg.sprite = LoadSprite(ref _frameSprite, "UI_CardFrame_Metal");
+                        hImg.type = Image.Type.Sliced;
+                        hImg.pixelsPerUnitMultiplier = Mathf.Min(256f / (CardWidth + 8f), 320f / (CardHeight + 8f));
+                        hImg.preserveAspect = false;
+                        hImg.color = new Color(1f, 0.86f, 0.22f, 1f);
+                        hImg.raycastTarget = false;
                     }
                 }
             }
+            _nextX = startX + totalWidth - NextWidth * 0.5f;
+        }
+
+        private void StyleHandSlot(CardSlotElements view, Transform slotRoot)
+        {
+            float ppm = Mathf.Min(256f / CardWidth, 320f / CardHeight);
+
+            if (view.background != null)
+            {
+                Image bg = view.background;
+                bg.sprite = LoadSprite(ref _slotSprite, "UI_CardSlot_Empty");
+                bg.type = Image.Type.Sliced;
+                bg.pixelsPerUnitMultiplier = ppm;
+                bg.color = Color.white;
+            }
+
+            if (slotRoot != null)
+            {
+                view.frameImage = EnsureFrameImage(slotRoot, view.frameImage, ppm);
+            }
+
+            if (view.costText != null)
+            {
+                Transform badgeT = view.costText.transform.parent;
+                if (badgeT != null)
+                {
+                    if (badgeT is RectTransform brt)
+                    {
+                        brt.anchorMin = brt.anchorMax = new Vector2(0f, 1f);
+                        brt.pivot = new Vector2(0.5f, 0.5f);
+                        brt.anchoredPosition = new Vector2(15f, -15f);
+                        brt.sizeDelta = new Vector2(24f, 24f);
+                    }
+                    Image badgeImg = badgeT.GetComponent<Image>();
+                    Sprite elixir = LoadSprite(ref _elixirSprite, "UI_Icon_ElixirDrop");
+                    if (badgeImg != null && elixir != null)
+                    {
+                        badgeImg.sprite = elixir;
+                        badgeImg.type = Image.Type.Simple;
+                        badgeImg.preserveAspect = true;
+                        badgeImg.color = Color.white;
+                        badgeImg.raycastTarget = false;
+                    }
+                    badgeT.SetAsLastSibling();
+                }
+                ConfigureOutlinedText(view.costText, 12, Color.white, BadgeOutlineColor, 1.5f);
+                var crt = (RectTransform)view.costText.transform;
+                crt.anchorMin = Vector2.zero;
+                crt.anchorMax = Vector2.one;
+                crt.offsetMin = Vector2.zero;
+                crt.offsetMax = Vector2.zero;
+                crt.anchoredPosition = new Vector2(0f, -1.5f);
+            }
+
+            Transform keyHint = slotRoot != null ? slotRoot.Find("KeyHint") : null;
+            if (keyHint != null)
+            {
+                if (keyHint is RectTransform krt)
+                {
+                    krt.anchorMin = krt.anchorMax = new Vector2(1f, 1f);
+                    krt.pivot = new Vector2(0.5f, 0.5f);
+                    krt.anchoredPosition = new Vector2(-7f, -7f);
+                    krt.sizeDelta = new Vector2(14f, 14f);
+                }
+                Text kh = keyHint.GetComponent<Text>();
+                if (kh != null)
+                {
+                    ConfigureOutlinedText(kh, 9, new Color(1f, 1f, 1f, 0.92f), LabelOutlineColor, 1.4f);
+                }
+                keyHint.SetAsLastSibling();
+            }
+        }
+
+        private void StyleNextCard()
+        {
+            Transform nextPanel = nextCardNameText != null ? nextCardNameText.transform.parent : null;
+            if (nextPanel == null) return;
+
+            float ppm = Mathf.Min(256f / NextWidth, 320f / NextHeight);
+            if (nextPanel is RectTransform rt)
+            {
+                rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 1f);
+                rt.pivot = new Vector2(0.5f, 0.5f);
+                rt.sizeDelta = new Vector2(NextWidth, NextHeight);
+                rt.anchoredPosition = new Vector2(_nextX, -(CardTopInset + CardHeight * 0.5f));
+            }
+
+            Image bg = nextPanel.GetComponent<Image>();
+            if (bg != null)
+            {
+                bg.sprite = LoadSprite(ref _slotSprite, "UI_CardSlot_Empty");
+                bg.type = Image.Type.Sliced;
+                bg.pixelsPerUnitMultiplier = ppm;
+                bg.color = Color.white;
+            }
+
+            _nextCardIcon = EnsureIconImage(nextPanel, _nextCardIcon);
+            _nextCardFrame = EnsureFrameImage(nextPanel, _nextCardFrame, ppm);
+
             if (nextCardCostText != null)
             {
-                BringToFrontWithinSlot(nextCardCostText.transform, nextCardNameText != null ? nextCardNameText.transform.parent : null);
-                if (nextCardCostText.fontSize > 0)
+                Transform badgeT = nextCardCostText.transform.parent;
+                if (badgeT != null)
                 {
-                    nextCardCostText.fontSize = Mathf.RoundToInt(nextCardCostText.fontSize * 1.5f);
-                }
-
-                // Next-card cost badge goes to the SAME place as the hand cards' badges
-                // (top-left corner), not bottom-centre of the preview.
-                var nextBadge = nextCardCostText.transform.parent as RectTransform;
-                if (nextBadge != null && handBadgeTemplate != null)
-                {
-                    nextBadge.anchorMin = handBadgeTemplate.anchorMin;
-                    nextBadge.anchorMax = handBadgeTemplate.anchorMax;
-                    nextBadge.pivot = handBadgeTemplate.pivot;
-                    nextBadge.anchoredPosition = handBadgeTemplate.anchoredPosition;
-                    nextBadge.sizeDelta = handBadgeTemplate.sizeDelta;
-                }
-            }
-
-            // NEXT label on the next-card preview: nudged right (the cost badge in the
-            // top-left corner covered its first letter) and restyled white with a black
-            // outline so it reads over the icon art and the badge alike.
-            Transform nextPanel = nextCardNameText != null ? nextCardNameText.transform.parent : null;
-            if (nextPanel != null)
-            {
-                foreach (Text t in nextPanel.GetComponentsInChildren<Text>(true))
-                {
-                    if (t == null || t.text != "NEXT") continue;
-                    var rt = t.rectTransform;
-                    rt.anchoredPosition += new Vector2(10f, 0f);
-                    t.horizontalOverflow = HorizontalWrapMode.Overflow;
-                    t.color = Color.white;
-                    if (t.GetComponent<Outline>() == null)
+                    if (badgeT is RectTransform brt)
                     {
-                        Outline outline = t.gameObject.AddComponent<Outline>();
-                        outline.effectColor = new Color(0f, 0f, 0f, 0.9f);
-                        outline.effectDistance = new Vector2(1.5f, -1.5f);
+                        brt.anchorMin = brt.anchorMax = new Vector2(0f, 1f);
+                        brt.pivot = new Vector2(0.5f, 0.5f);
+                        brt.anchoredPosition = new Vector2(12.5f, -12.5f);
+                        brt.sizeDelta = new Vector2(20f, 20f);
                     }
-                    t.transform.SetAsLastSibling();
+                    Image badgeImg = badgeT.GetComponent<Image>();
+                    Sprite elixir = LoadSprite(ref _elixirSprite, "UI_Icon_ElixirDrop");
+                    if (badgeImg != null && elixir != null)
+                    {
+                        badgeImg.sprite = elixir;
+                        badgeImg.type = Image.Type.Simple;
+                        badgeImg.preserveAspect = true;
+                        badgeImg.color = Color.white;
+                        badgeImg.raycastTarget = false;
+                    }
+                    badgeT.SetAsLastSibling();
                 }
+                ConfigureOutlinedText(nextCardCostText, 9, Color.white, BadgeOutlineColor, 1.3f);
+                var crt = (RectTransform)nextCardCostText.transform;
+                crt.anchorMin = Vector2.zero;
+                crt.anchorMax = Vector2.one;
+                crt.offsetMin = Vector2.zero;
+                crt.offsetMax = Vector2.zero;
+                crt.anchoredPosition = new Vector2(0f, -1.2f);
             }
 
-            // Black outline on the 1-2-3-4 keyboard hints so they read over any card art.
-            foreach (Text t in FindObjectsByType<Text>(FindObjectsInactive.Include))
+            // NEXT caption sits at the bottom of the preview card so it never fights
+            // the elixir cost badge in the top-left corner.
+            foreach (Text t in nextPanel.GetComponentsInChildren<Text>(true))
             {
-                if (t != null && t.name == "KeyHint" && t.GetComponent<Outline>() == null)
+                if (t == null || t == nextCardNameText || t == nextCardCostText) continue;
+                if (t.text != "NEXT") continue;
+                _nextLabel = t;
+                if (t.transform is RectTransform lrt)
                 {
-                    Outline outline = t.gameObject.AddComponent<Outline>();
-                    outline.effectColor = new Color(0f, 0f, 0f, 0.9f);
-                    outline.effectDistance = new Vector2(1.5f, -1.5f);
+                    lrt.anchorMin = lrt.anchorMax = new Vector2(0.5f, 0f);
+                    lrt.pivot = new Vector2(0.5f, 0.5f);
+                    lrt.anchoredPosition = new Vector2(0f, 8f);
+                    lrt.sizeDelta = new Vector2(46f, 12f);
                 }
+                ConfigureOutlinedText(t, 7, Color.white, LabelOutlineColor, 1.2f);
+                t.transform.SetAsLastSibling();
             }
         }
 
@@ -279,19 +482,28 @@ namespace ClashRoyale.UI
                     view.iconImage.enabled = icon != null;
                     if (icon != null)
                     {
-                        view.iconImage.color = affordable ? Color.white : new Color(0.45f, 0.45f, 0.45f, 0.85f);
+                        view.iconImage.color = affordable ? Color.white : new Color(0.45f, 0.45f, 0.48f, 0.9f);
                     }
+                }
+
+                if (view.background != null)
+                {
+                    // Neutral recessed card slot instead of the old per-card colour block.
+                    view.background.color = !hasCard
+                        ? new Color(0.78f, 0.81f, 0.88f, 0.95f)
+                        : (affordable ? Color.white : new Color(0.56f, 0.57f, 0.63f, 0.95f));
+                }
+
+                if (view.frameImage != null)
+                {
+                    view.frameImage.color = !hasCard
+                        ? new Color(0.80f, 0.82f, 0.88f, 0.9f)
+                        : (affordable ? Color.white : new Color(0.58f, 0.58f, 0.64f, 0.95f));
                 }
 
                 if (view.selectedHighlight != null)
                 {
                     view.selectedHighlight.SetActive(isSelected);
-                }
-
-                if (view.background != null && hasCard)
-                {
-                    Color c = card.cardTint;
-                    view.background.color = affordable ? c : new Color(c.r * 0.45f, c.g * 0.45f, c.b * 0.45f, 0.9f);
                 }
             }
 

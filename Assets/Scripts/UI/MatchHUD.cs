@@ -59,8 +59,26 @@ namespace ClashRoyale.UI
 
         private static readonly Color RegulationTimerColor = new Color(0.05f, 0.08f, 0.14f, 0.88f);
         private static readonly Color OvertimeTimerColor = new Color(0.76f, 0.10f, 0.12f, 0.95f);
-        private static readonly Color PlayerWinBannerColor = new Color(0.10f, 0.36f, 0.86f, 0.94f);
-        private static readonly Color EnemyWinBannerColor = new Color(0.82f, 0.14f, 0.16f, 0.94f);
+        private static readonly Color PlayerWinBannerColor = new Color(0.80f, 0.90f, 1.00f, 1.00f);
+        private static readonly Color EnemyWinBannerColor = new Color(1.00f, 0.78f, 0.78f, 1.00f);
+        private static readonly Color PlayerWinTitleColor = new Color(1.00f, 0.86f, 0.26f, 1.00f);
+        private static readonly Color EnemyWinTitleColor = new Color(1.00f, 0.52f, 0.52f, 1.00f);
+
+        private static Font _pixelFont;
+        private static Sprite _elixirDropSprite;
+        private static Sprite _btnGoldSprite;
+        private static Sprite _btnRedSprite;
+        private static Sprite _panelDarkSprite;
+
+        private static Font PixelFont => _pixelFont != null
+            ? _pixelFont
+            : (_pixelFont = Resources.Load<Font>("Fonts/PressStart2P-Regular"));
+
+        private static Sprite LoadUiSprite(ref Sprite cache, string name)
+        {
+            if (cache == null) cache = Resources.Load<Sprite>("UI/" + name);
+            return cache;
+        }
 
         private void Awake()
         {
@@ -76,33 +94,22 @@ namespace ClashRoyale.UI
             CreateFpVisionTint();
             if (doubleElixirBadge != null) doubleElixirBadge.SetActive(false);
 
+            Button backToMenuButton = menuButton;
             if (restartButton != null)
             {
                 restartButton.onClick.AddListener(RestartMatch);
-                Text restartText = restartButton.GetComponentInChildren<Text>(true);
-                if (restartText != null) restartText.text = "Play Again";
-
                 if (menuButton == null)
                 {
                     // The banner only authors one button - clone it beside the restart
                     // button as "Back to Menu", both centred inside the banner area.
                     GameObject clone = Instantiate(restartButton.gameObject, restartButton.transform.parent);
                     clone.name = "BackToMenuButton";
-                    var cloneRt = clone.GetComponent<RectTransform>();
-                    var restartRt = restartButton.GetComponent<RectTransform>();
-                    if (cloneRt != null && restartRt != null)
-                    {
-                        float step = restartRt.sizeDelta.x + 16f;
-                        restartRt.anchoredPosition -= new Vector2(step * 0.5f, 0f);
-                        cloneRt.anchoredPosition = restartRt.anchoredPosition + new Vector2(step, 0f);
-                    }
-                    Text cloneText = clone.GetComponentInChildren<Text>(true);
-                    if (cloneText != null) cloneText.text = "Back to Menu";
                     Button backButton = clone.GetComponent<Button>();
                     if (backButton != null)
                     {
                         backButton.onClick.RemoveAllListeners();
                         backButton.onClick.AddListener(ReturnToMenu);
+                        backToMenuButton = backButton;
                     }
                 }
             }
@@ -113,6 +120,172 @@ namespace ClashRoyale.UI
             if (leaveButton != null)
             {
                 leaveButton.onClick.AddListener(LeaveToLevels);
+            }
+
+            // Restyle the whole HUD (pixel font everywhere, UI pack buttons/icons, new
+            // win/lose banner). modeHintText is explicitly left on its original font.
+            StyleHud();
+            StyleEndBanner(backToMenuButton);
+        }
+
+        /// <summary>Adds a dark outline to a HUD text and switches it to the pixel font.</summary>
+        private static void StyleHudText(Text text, int fontSize, Color color, bool outline = true, Color? outlineColor = null, float outlineDistance = 1.6f)
+        {
+            if (text == null) return;
+            Font pixel = PixelFont;
+            if (pixel != null) text.font = pixel;
+            text.fontStyle = FontStyle.Normal;
+            text.fontSize = fontSize;
+            text.color = color;
+            text.resizeTextForBestFit = false;
+            text.horizontalOverflow = HorizontalWrapMode.Overflow;
+            text.verticalOverflow = VerticalWrapMode.Overflow;
+            if (outline)
+            {
+                Outline ol = text.GetComponent<Outline>();
+                if (ol == null) ol = text.gameObject.AddComponent<Outline>();
+                ol.effectColor = outlineColor ?? new Color(0.02f, 0.03f, 0.09f, 0.96f);
+                ol.effectDistance = new Vector2(outlineDistance, -outlineDistance);
+                ol.useGraphicAlpha = true;
+            }
+        }
+
+        private void StyleHud()
+        {
+            // Everything on the HUD switches to the pixel font except the top-right
+            // control hint, which keeps the original readable font.
+            Transform hudRoot = modeHintText != null
+                ? modeHintText.transform.parent
+                : (timerText != null && timerText.transform.parent != null ? timerText.transform.parent.parent : null);
+            if (hudRoot != null && PixelFont != null)
+            {
+                foreach (Text txt in hudRoot.GetComponentsInChildren<Text>(true))
+                {
+                    if (txt == null || txt == modeHintText) continue;
+                    txt.font = PixelFont;
+                    txt.fontStyle = FontStyle.Normal;
+                }
+            }
+
+            StyleHudText(timerText, 24, Color.white, true, null, 1.8f);
+            StyleHudText(scoreText, 20, Color.white, true, null, 1.8f);
+            StyleHudText(doubleElixirBadgeText, 11, Color.white, true);
+            StyleHudText(elixirValueText, 10, Color.white, true, new Color(0.16f, 0.03f, 0.26f, 0.96f), 1.4f);
+
+            // Leave button: same pillowy pack button style as the menu, light red.
+            if (leaveButton != null)
+            {
+                Image leaveImg = leaveButton.GetComponent<Image>();
+                if (leaveImg != null)
+                {
+                    Sprite sprite = LoadUiSprite(ref _btnRedSprite, "UI_Btn_Red");
+                    if (sprite != null)
+                    {
+                        leaveImg.sprite = sprite;
+                        leaveImg.type = Image.Type.Sliced;
+                        leaveImg.color = Color.white;
+                        var leaveRt = leaveButton.GetComponent<RectTransform>();
+                        if (leaveRt != null && leaveRt.rect.height > 0f)
+                        {
+                            leaveImg.pixelsPerUnitMultiplier = 180f / leaveRt.rect.height;
+                        }
+                    }
+                }
+                Text leaveText = leaveButton.GetComponentInChildren<Text>(true);
+                if (leaveText != null)
+                {
+                    leaveText.text = "LEAVE";
+                    leaveText.alignment = TextAnchor.MiddleCenter;
+                    StyleHudText(leaveText, 15, Color.white, true, new Color(0.25f, 0.04f, 0.06f, 0.98f), 1.6f);
+                }
+            }
+
+            if (endBannerTitleText != null)
+            {
+                StyleHudText(endBannerTitleText, 42, PlayerWinTitleColor, true, new Color(0.06f, 0.04f, 0.02f, 0.98f), 2.6f);
+                Shadow shadow = endBannerTitleText.GetComponent<Shadow>();
+                if (shadow == null) shadow = endBannerTitleText.gameObject.AddComponent<Shadow>();
+                shadow.effectColor = new Color(0f, 0f, 0f, 0.45f);
+                shadow.effectDistance = new Vector2(2.5f, -3.5f);
+                shadow.useGraphicAlpha = true;
+            }
+            if (endBannerScoreText != null)
+            {
+                StyleHudText(endBannerScoreText, 20, new Color(1f, 0.95f, 0.76f, 1f), true, new Color(0.06f, 0.04f, 0.02f, 0.98f), 1.9f);
+            }
+        }
+
+        private void StyleEndBanner(Button backButton)
+        {
+            if (endBannerBackground != null)
+            {
+                Sprite panel = LoadUiSprite(ref _panelDarkSprite, "UI_Panel_Dark");
+                if (panel != null)
+                {
+                    endBannerBackground.sprite = panel;
+                    endBannerBackground.type = Image.Type.Sliced;
+                    endBannerBackground.pixelsPerUnitMultiplier = 1.5f;
+                    endBannerBackground.color = PlayerWinBannerColor;
+                }
+                var boxRt = endBannerBackground.transform as RectTransform;
+                if (boxRt != null)
+                {
+                    boxRt.anchorMin = boxRt.anchorMax = new Vector2(0.5f, 0.5f);
+                    boxRt.pivot = new Vector2(0.5f, 0.5f);
+                    boxRt.anchoredPosition = Vector2.zero;
+                    boxRt.sizeDelta = new Vector2(840f, 330f);
+                }
+            }
+            if (endBannerTitleText != null)
+            {
+                var rt = (RectTransform)endBannerTitleText.transform;
+                rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
+                rt.pivot = new Vector2(0.5f, 0.5f);
+                rt.anchoredPosition = new Vector2(0f, 82f);
+                rt.sizeDelta = new Vector2(800f, 66f);
+                endBannerTitleText.alignment = TextAnchor.MiddleCenter;
+            }
+            if (endBannerScoreText != null)
+            {
+                var rt = (RectTransform)endBannerScoreText.transform;
+                rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
+                rt.pivot = new Vector2(0.5f, 0.5f);
+                rt.anchoredPosition = new Vector2(0f, 16f);
+                rt.sizeDelta = new Vector2(700f, 36f);
+                endBannerScoreText.alignment = TextAnchor.MiddleCenter;
+            }
+            StyleBannerButton(restartButton, "PLAY AGAIN", 18, "UI_Btn_Gold",
+                new Color(0.30f, 0.13f, 0.02f, 0.98f), new Vector2(-138f, -88f), 260f, 64f, ref _btnGoldSprite);
+            StyleBannerButton(backButton, "BACK TO MENU", 15, "UI_Btn_Red",
+                new Color(0.30f, 0.05f, 0.07f, 0.98f), new Vector2(138f, -88f), 260f, 64f, ref _btnRedSprite);
+        }
+
+        private static void StyleBannerButton(Button button, string label, int fontSize, string spriteName, Color outlineColor, Vector2 position, float width, float height, ref Sprite cache)
+        {
+            if (button == null) return;
+            var rt = button.transform as RectTransform;
+            if (rt != null)
+            {
+                rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
+                rt.pivot = new Vector2(0.5f, 0.5f);
+                rt.anchoredPosition = position;
+                rt.sizeDelta = new Vector2(width, height);
+            }
+            Image img = button.GetComponent<Image>();
+            Sprite sprite = LoadUiSprite(ref cache, spriteName);
+            if (img != null && sprite != null)
+            {
+                img.sprite = sprite;
+                img.type = Image.Type.Sliced;
+                img.color = Color.white;
+                img.pixelsPerUnitMultiplier = 180f / height;
+            }
+            Text txt = button.GetComponentInChildren<Text>(true);
+            if (txt != null)
+            {
+                txt.text = label;
+                txt.alignment = TextAnchor.MiddleCenter;
+                StyleHudText(txt, fontSize, new Color(1f, 0.98f, 0.92f, 1f), true, outlineColor, 1.7f);
             }
         }
 
@@ -140,9 +313,6 @@ namespace ClashRoyale.UI
 
             // Enlarge the whole top-right cluster (timer / score / Leave) by ~30 %.
             const float uiScale = 1.3f;
-            if (timerText != null) timerText.fontSize = Mathf.RoundToInt(timerText.fontSize * uiScale);
-            if (scoreText != null) scoreText.fontSize = Mathf.RoundToInt(scoreText.fontSize * uiScale);
-
             RectTransform leaveRt = leaveButton != null ? leaveButton.GetComponent<RectTransform>() : null;
             if (leaveRt != null)
             {
@@ -152,8 +322,6 @@ namespace ClashRoyale.UI
                 float newH = leaveRt.sizeDelta.y * uiScale;
                 leaveRt.sizeDelta = new Vector2(newW, newH);
                 leaveRt.anchoredPosition = new Vector2(rightEdge - newW * 0.5f, leaveRt.anchoredPosition.y);
-                Text leaveText = leaveButton.GetComponentInChildren<Text>(true);
-                if (leaveText != null) leaveText.fontSize = Mathf.RoundToInt(leaveText.fontSize * uiScale);
             }
 
             float leaveCentreX = leaveRt != null ? leaveRt.anchoredPosition.x : -89f;
@@ -181,16 +349,14 @@ namespace ClashRoyale.UI
         }
 
         /// <summary>
-        /// Pink elixir droplet under the timer/score row showing the current elixir
-        /// multiplier (1x normal, 2x in the last minute/overtime, 3x tiebreaker). Replaces
-        /// the old centre-screen 2x banner.
+        /// Elixir droplet icon (UI pack / Blender) under the timer/score row showing the
+        /// current elixir multiplier (1x normal, 2x in the last minute/overtime, 3x
+        /// tiebreaker). Replaces the old centre-screen 2x banner.
         /// </summary>
         private void CreateElixirMultiplierDrop()
         {
             Transform parent = scoreText != null ? scoreText.transform.parent.parent : null;
             if (parent == null) return;
-
-            Font font = scoreText != null ? scoreText.font : null;
 
             GameObject drop = new GameObject("ElixirMultiplierDrop", typeof(RectTransform));
             drop.transform.SetParent(parent, false);
@@ -198,61 +364,42 @@ namespace ClashRoyale.UI
             dropRt.anchorMin = new Vector2(1f, 1f);
             dropRt.anchorMax = new Vector2(1f, 1f);
             dropRt.pivot = new Vector2(0.5f, 0.5f);
-            dropRt.sizeDelta = new Vector2(70f, 55f);
+            dropRt.sizeDelta = new Vector2(64f, 64f);
             // Centred under the score panel wherever LayoutTopBarNextToLeave parked it.
             var scoreRt = scoreText != null ? scoreText.transform.parent as RectTransform : null;
             float dropX = scoreRt != null ? scoreRt.anchoredPosition.x : -235f;
             float dropY = scoreRt != null
-                ? scoreRt.anchoredPosition.y - scoreRt.sizeDelta.y * 0.5f - 8f - 31f
-                : -93f;
+                ? scoreRt.anchoredPosition.y - scoreRt.sizeDelta.y * 0.5f - 8f - 35f
+                : -97f;
             dropRt.anchoredPosition = new Vector2(dropX, dropY);
 
-            // Pink droplet: rotated square (diamond) with a little tip on top.
-            GameObject diamond = new GameObject("DropBody", typeof(RectTransform), typeof(Image));
-            diamond.transform.SetParent(drop.transform, false);
-            var dRt = diamond.GetComponent<RectTransform>();
-            dRt.anchorMin = new Vector2(0.5f, 0.5f);
-            dRt.anchorMax = new Vector2(0.5f, 0.5f);
-            dRt.pivot = new Vector2(0.5f, 0.5f);
-            dRt.sizeDelta = new Vector2(33f, 33f);
-            dRt.anchoredPosition = new Vector2(0f, -5f);
-            dRt.localRotation = Quaternion.Euler(0f, 0f, 45f);
-            var dImg = diamond.GetComponent<Image>();
-            dImg.color = new Color(0.95f, 0.30f, 0.75f, 0.95f);
-            dImg.raycastTarget = false;
-
-            GameObject tip = new GameObject("DropTip", typeof(RectTransform), typeof(Image));
-            tip.transform.SetParent(drop.transform, false);
-            var tRt = tip.GetComponent<RectTransform>();
-            tRt.anchorMin = new Vector2(0.5f, 0.5f);
-            tRt.anchorMax = new Vector2(0.5f, 0.5f);
-            tRt.pivot = new Vector2(0.5f, 0.5f);
-            tRt.sizeDelta = new Vector2(14f, 14f);
-            tRt.anchoredPosition = new Vector2(0f, 13f);
-            tRt.localRotation = Quaternion.Euler(0f, 0f, 45f);
-            var tImg = tip.GetComponent<Image>();
-            tImg.color = new Color(0.95f, 0.30f, 0.75f, 0.95f);
-            tImg.raycastTarget = false;
+            GameObject iconGo = new GameObject("DropIcon", typeof(RectTransform), typeof(Image));
+            iconGo.transform.SetParent(drop.transform, false);
+            var iRt = iconGo.GetComponent<RectTransform>();
+            iRt.anchorMin = iRt.anchorMax = new Vector2(0.5f, 0.5f);
+            iRt.pivot = new Vector2(0.5f, 0.5f);
+            iRt.sizeDelta = new Vector2(64f, 64f);
+            iRt.anchoredPosition = Vector2.zero;
+            var iImg = iconGo.GetComponent<Image>();
+            iImg.sprite = LoadUiSprite(ref _elixirDropSprite, "UI_Icon_ElixirDrop");
+            iImg.preserveAspect = true;
+            iImg.raycastTarget = false;
+            iImg.color = Color.white;
 
             GameObject label = new GameObject("DropLabel", typeof(RectTransform), typeof(Text));
             label.transform.SetParent(drop.transform, false);
             var lRt = label.GetComponent<RectTransform>();
-            lRt.anchorMin = new Vector2(0.5f, 0.5f);
-            lRt.anchorMax = new Vector2(0.5f, 0.5f);
+            lRt.anchorMin = lRt.anchorMax = new Vector2(0.5f, 0.5f);
             lRt.pivot = new Vector2(0.5f, 0.5f);
-            lRt.sizeDelta = new Vector2(70f, 35f);
-            lRt.anchoredPosition = new Vector2(0f, -5f);
+            lRt.sizeDelta = new Vector2(64f, 22f);
+            lRt.anchoredPosition = new Vector2(-2f, -6f);
             _elixirDropText = label.GetComponent<Text>();
-            _elixirDropText.font = font;
-            _elixirDropText.fontSize = 25;
-            _elixirDropText.fontStyle = FontStyle.Bold;
+            _elixirDropText.text = "1X";
             _elixirDropText.alignment = TextAnchor.MiddleCenter;
-            _elixirDropText.color = Color.white;
             _elixirDropText.raycastTarget = false;
-            _elixirDropText.text = "1x";
+            StyleHudText(_elixirDropText, 13, Color.white, true, new Color(0.16f, 0.03f, 0.24f, 0.98f), 1.4f);
 
-            // Whole droplet (body, tip and label) 12% bigger.
-            drop.transform.localScale = Vector3.one * 1.12f;
+            drop.transform.localScale = Vector3.one * 1.1f;
         }
 
         private void OnEnable()
@@ -340,7 +487,7 @@ namespace ClashRoyale.UI
             // shows the current elixir multiplier instead (1x / 2x / 3x tiebreaker).
             if (_elixirDropText != null)
             {
-                _elixirDropText.text = phase == MatchPhase.Tiebreaker ? "3x" : isDoubleElixir ? "2x" : "1x";
+                _elixirDropText.text = phase == MatchPhase.Tiebreaker ? "3X" : isDoubleElixir ? "2X" : "1X";
             }
         }
 
@@ -382,12 +529,13 @@ namespace ClashRoyale.UI
 
             if (endBannerTitleText != null)
             {
-                endBannerTitleText.text = playerWon ? "You win" : "You lost";
+                endBannerTitleText.text = playerWon ? "YOU WIN" : "YOU LOST";
+                endBannerTitleText.color = playerWon ? PlayerWinTitleColor : EnemyWinTitleColor;
             }
 
             if (endBannerScoreText != null)
             {
-                endBannerScoreText.text = $"Score: {playerScore} - {enemyScore}";
+                endBannerScoreText.text = $"SCORE: {playerScore} - {enemyScore}";
             }
         }
 
