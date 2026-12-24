@@ -2996,6 +2996,17 @@ namespace ClashRoyale.Units
                             u.ApplySlow(stats.deathSlowDuration, stats.deathSlowAmount);
                         }
                     }
+
+                    // Towers caught in the death chill are slowed (and tinted) too.
+                    for (int i = 0; i < TowerController.ActiveTowers.Count; i++)
+                    {
+                        TowerController t = TowerController.ActiveTowers[i];
+                        if (t == null || !t.IsAlive || t.Team == team) continue;
+                        if (FlatDistance(transform.position, t.GetClosestPoint(transform.position)) <= deathRadius)
+                        {
+                            t.ApplySlow(stats.deathSlowDuration, stats.deathSlowAmount);
+                        }
+                    }
                 }
             }
 

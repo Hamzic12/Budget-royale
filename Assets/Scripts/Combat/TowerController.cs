@@ -48,7 +48,9 @@ namespace ClashRoyale.Combat
         private static readonly Color IceTint = new Color(0.55f, 0.85f, 1f);
         private static readonly Color SlowTint = new Color(0.78f, 0.93f, 1f);
         private float _slowTimer;
+        private float _slowAmount;
         private float _rageTimer;
+        private float _rageMultiplier = 1f;
         private Color _rageTint = new Color(0.75f, 0.2f, 0.88f);
         private readonly System.Collections.Generic.List<Renderer> _freezeRenderers = new System.Collections.Generic.List<Renderer>();
         private readonly System.Collections.Generic.List<Color> _freezeOriginalColors = new System.Collections.Generic.List<Color>();
@@ -95,14 +97,16 @@ namespace ClashRoyale.Combat
             _freezeTimer = Mathf.Max(_freezeTimer, duration);
         }
 
-        public void ApplySlow(float duration)
+        public void ApplySlow(float duration, float amount)
         {
             _slowTimer = Mathf.Max(_slowTimer, duration);
+            _slowAmount = Mathf.Max(_slowAmount, amount);
         }
 
-        public void ApplyRage(float duration, Color tint)
+        public void ApplyRage(float duration, float multiplier, Color tint)
         {
             _rageTimer = Mathf.Max(_rageTimer, duration);
+            _rageMultiplier = multiplier;
             _rageTint = tint;
         }
 
@@ -301,7 +305,12 @@ namespace ClashRoyale.Combat
 
             if (_attackTimer > 0f)
             {
-                _attackTimer -= Time.deltaTime;
+                // Rage speeds the tower's shots up, slow slows them down (same
+                // semantics as troop move speed: factor = rageMult * (1 - slowAmt)).
+                float rateFactor = 1f;
+                if (_rageTimer > 0f) rateFactor *= _rageMultiplier;
+                if (_slowTimer > 0f) rateFactor *= Mathf.Max(0f, 1f - _slowAmount);
+                _attackTimer -= Time.deltaTime * rateFactor;
             }
 
             UnitController target = AcquireTarget();
