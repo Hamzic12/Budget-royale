@@ -26,6 +26,11 @@ namespace ClashRoyale.Combat
         private bool _showHpNumber;
         private Camera _mainCamera;
         private static Material _sharedUnlitMaterial;
+        private static Font _pixelFont;
+
+        private static Font PixelFont => _pixelFont != null
+            ? _pixelFont
+            : (_pixelFont = Resources.Load<Font>("Fonts/PressStart2P-Regular"));
 
         public TeamSide Team => team;
         public float MaxHealth => maxHealth;
@@ -70,9 +75,9 @@ namespace ClashRoyale.Combat
                 rt.sizeDelta = new Vector2(180f, 30f);
 
                 _nameLabel = lblGo.AddComponent<Text>();
-                _nameLabel.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-                _nameLabel.fontSize = 18;
-                _nameLabel.fontStyle = FontStyle.Bold;
+                _nameLabel.font = PixelFont ?? Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+                _nameLabel.fontSize = 11;
+                _nameLabel.fontStyle = FontStyle.Normal;
                 _nameLabel.alignment = TextAnchor.MiddleCenter;
                 _nameLabel.color = Color.white;
             }
@@ -111,9 +116,10 @@ namespace ClashRoyale.Combat
             GameObject lblGo = new GameObject("HpLabel");
             lblGo.transform.SetParent(_barRoot, false);
             // Inside the bar (slightly toward the camera so it never z-fights the fill).
-            lblGo.transform.localPosition = new Vector3(0f, 0.01f, -0.04f);
-            // Squashed vertically so the digits fit inside the bar height with margin.
-            lblGo.transform.localScale = new Vector3(0.015f, 0.005f, 0.015f);
+            lblGo.transform.localPosition = new Vector3(0f, 0.01f, -0.05f);
+            // Slightly squashed vertically so the digits sit inside the bar, but tall
+            // enough to stay readable on distant (enemy) towers seen from above.
+            lblGo.transform.localScale = new Vector3(0.015f, 0.008f, 0.015f);
 
             Canvas c = lblGo.AddComponent<Canvas>();
             c.renderMode = RenderMode.WorldSpace;
@@ -123,15 +129,24 @@ namespace ClashRoyale.Combat
             rt.sizeDelta = new Vector2((barWidth + 0.12f) / 0.015f, 44f);
 
             _hpLabel = lblGo.AddComponent<Text>();
-            _hpLabel.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            _hpLabel.fontSize = 32;
-            _hpLabel.fontStyle = FontStyle.Bold;
+            _hpLabel.font = PixelFont ?? Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            _hpLabel.fontSize = 20;
+            _hpLabel.fontStyle = FontStyle.Normal;
             _hpLabel.alignment = TextAnchor.MiddleCenter;
             _hpLabel.color = Color.white;
+            _hpLabel.horizontalOverflow = HorizontalWrapMode.Overflow;
+            _hpLabel.verticalOverflow = VerticalWrapMode.Overflow;
+            _hpLabel.resizeTextForBestFit = true;
+            _hpLabel.resizeTextMinSize = 8;
+            _hpLabel.resizeTextMaxSize = 20;
 
-            Outline outline = lblGo.AddComponent<Outline>();
-            outline.effectColor = new Color(0f, 0f, 0f, 0.85f);
-            outline.effectDistance = new Vector2(2.5f, -2.5f);
+            // A thin drop shadow instead of a thick 4-way outline: the outline used to
+            // cover almost the whole white glyph on the smaller enemy bars, making the
+            // enemy HP number look dark/unreadable from the top-down camera.
+            Shadow shadow = lblGo.AddComponent<Shadow>();
+            shadow.effectColor = new Color(0f, 0f, 0f, 0.95f);
+            shadow.effectDistance = new Vector2(1.2f, -1.6f);
+            shadow.useGraphicAlpha = true;
         }
 
         public void SetHealthBarVisible(bool visible)

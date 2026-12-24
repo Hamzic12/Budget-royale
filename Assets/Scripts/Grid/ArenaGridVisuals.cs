@@ -93,6 +93,12 @@ namespace ClashRoyale.Grid
                 _clouds.Rotate(0f, Time.deltaTime * 1.0f, 0f);
             }
 
+            // Blender environment clouds drift slowly around the arena.
+            if (Application.isPlaying && _envCloudsRoot != null)
+            {
+                _envCloudsRoot.Rotate(0f, Time.deltaTime * 0.8f, 0f);
+            }
+
             // Grass tufts sway like wind is blowing through them.
             if (Application.isPlaying && _tufts.Count > 0)
             {
@@ -121,7 +127,8 @@ namespace ClashRoyale.Grid
             BuildTileMeshes();
             BuildGroutBase();
             BuildBorders();
-            BuildSurroundingGrass();
+            HideProceduralSurroundings();
+            BuildEnvironment();
             EnsureSkybox();
             BuildTowerBasePlaceholders();
             BuildNavigationAndColliders();
@@ -308,6 +315,97 @@ namespace ClashRoyale.Grid
                 new Vector3(totalW, wallHeight, wallThickness),
                 borderMaterial
             );
+        }
+
+        /// <summary>The old procedural surroundings are superseded by the Blender
+        /// environment pack (exports_v3/environment, runtime copies in
+        /// Resources/Environment): hide the legacy container so the two landscapes
+        /// don't overlap.</summary>
+        private void HideProceduralSurroundings()
+        {
+            Transform grass = transform.Find(GrassName);
+            if (grass != null) grass.gameObject.SetActive(false);
+        }
+
+        /// <summary>Blender environment pack around the arena hole (120x120 m terrain
+        /// with a 22x36 m hole the 18x32 arena sits in, trees/rocks, clouds, sun).
+        /// All FBX pivots are at the world origin, so everything aligns at (0,0,0).</summary>
+        private void BuildEnvironment()
+        {
+            Transform env = GetOrCreateChild("EnvBattlefield");
+
+            GameObject Place(string assetName)
+            {
+                Transform existing = env.Find(assetName);
+                if (existing != null) return existing.gameObject;
+                var prefab = Resources.Load<GameObject>("Environment/" + assetName);
+                if (prefab == null)
+                {
+                    Debug.LogWarning("Environment prefab missing: Environment/" + assetName);
+                    return null;
+                }
+                GameObject inst = Instantiate(prefab, env, false);
+                inst.name = assetName;
+                return inst;
+            }
+
+            Place("Env_SurroundingBattlefield");
+            Place("Env_Trees_And_Rocks");
+
+            // Terrain material built from the shipped textures (the FBX embedded
+            // material may not resolve external PNGs after import).
+            Transform terrain = env.Find("Env_SurroundingBattlefield/Terrain");
+            if (terrain == null)
+            {
+                foreach (Transform t in env.GetComponentsInChildren<Transform>(true))
+                {
+                    if (t.name == "Terrain") { terrain = t; break; }
+                }
+            }
+            var terrainRend = terrain != null ? terrain.GetComponent<Renderer>() : null;
+            if (terrainRend != null)
+            {
+                var albedo = Resources.Load<Texture2D>("Environment/Env_Terrain_Albedo");
+                var normal = Resources.Load<Texture2D>("Environment/Env_Terrain_Normal");
+                if (albedo != null)
+                {
+                    var mat = new Material(Shader.Find("Standard"))
+                    {
+                        mainTexture = albedo,
+                        enableInstancing = false
+                    };
+                    if (normal != null)
+                    {
+                        mat.SetTexture("_BumpMap", normal);
+                        mat.SetFloat("_BumpScale", 1f);
+                    }
+                    mat.SetFloat("_Metallic", 0f);
+                    mat.SetFloat("_Glossiness", 0.07f);
+                    terrainRend.sharedMaterial = mat;
+                }
+            }
+
+            var clouds = Place("Env_Clouds");
+            _envCloudsRoot = clouds != null ? clouds.transform : null;
+            if (clouds != null)
+            {
+                foreach (Renderer r in clouds.GetComponentsInChildren<Renderer>(true))
+                {
+                    r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                }
+            }
+
+            var sun = Place("Env_Sun");
+            if (sun != null)
+            {
+                // Stylized sun disc in the southern sky (per pack preview guidance).
+                sun.transform.position = new Vector3(10f, 47f, 92f);
+                sun.transform.rotation = Quaternion.Euler(0f, Mathf.Atan2(10f, 92f) * Mathf.Rad2Deg, 0f);
+                foreach (Renderer r in sun.GetComponentsInChildren<Renderer>(true))
+                {
+                    r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                }
+            }
         }
 
         /// <summary>
@@ -556,6 +654,7 @@ namespace ClashRoyale.Grid
         }
 
         private Transform _clouds;
+        private Transform _envCloudsRoot;
 
         /// <summary>Low-poly puff clouds slowly orbiting the arena, plus a bright sun ball on the far horizon.</summary>
         private void BuildSkyDressing(Transform grass)

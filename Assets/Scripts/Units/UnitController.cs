@@ -3079,10 +3079,11 @@ namespace ClashRoyale.Units
             txtRt.anchorMax = Vector2.one;
             txtRt.sizeDelta = Vector2.zero;
             Text txt = txtGo.AddComponent<Text>();
-            txt.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            Font pixelFont = Resources.Load<Font>("Fonts/PressStart2P-Regular");
+            txt.font = pixelFont != null ? pixelFont : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             txt.text = "E";
-            txt.fontSize = 36;
-            txt.fontStyle = FontStyle.Bold;
+            txt.fontSize = 28;
+            txt.fontStyle = FontStyle.Normal;
             txt.alignment = TextAnchor.MiddleCenter;
             txt.color = new Color(1f, 0.92f, 0.25f, 1f);
 
