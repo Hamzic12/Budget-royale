@@ -57,7 +57,14 @@ namespace ClashRoyale.Player
             else if (Input.GetKeyDown(KeyCode.Alpha3)) SelectSlot(2);
             else if (Input.GetKeyDown(KeyCode.Alpha4)) SelectSlot(3);
 
-            if (HasSelection && (Input.GetMouseButtonDown(1) || Input.GetKeyDown(KeyCode.Escape)))
+            // RMB cancels the selection - except for troops, where RMB means
+            // "deploy and take control after the spawn stun" (handled in UnitSpawner).
+            if (HasSelection && Input.GetKeyDown(KeyCode.Escape))
+            {
+                ClearSelection();
+            }
+            else if (HasSelection && Input.GetMouseButtonDown(1)
+                && SelectedCard != null && SelectedCard.category != CardCategory.Troop)
             {
                 ClearSelection();
             }

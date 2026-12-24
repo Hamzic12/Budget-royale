@@ -414,7 +414,7 @@ namespace ClashRoyale.UI
             if (possessionController != null && possessionController.IsPossessing)
             {
                 var unit = possessionController.PossessedUnit;
-                modeHintText.text = $"FIRST PERSON ({unit.Stats.unitName} | {Mathf.CeilToInt(unit.CurrentHealth)}/{Mathf.CeilToInt(unit.MaxHealth)} HP) | WASD = Move | Mouse = Look | LMB = Attack | RMB / ESC = Detach";
+                modeHintText.text = $"FIRST PERSON ({unit.Stats.unitName} | {Mathf.CeilToInt(unit.CurrentHealth)}/{Mathf.CeilToInt(unit.MaxHealth)} HP) | WASD = Move | Mouse = Look | Wheel = Zoom | LMB = Attack | RMB / ESC = Detach";
             }
             else if (possessionController != null && possessionController.HasSelectedUnit)
             {
@@ -424,7 +424,9 @@ namespace ClashRoyale.UI
             else if (deckManager != null && deckManager.HasSelection)
             {
                 var card = deckManager.SelectedCard;
-                modeHintText.text = $"SELECTED CARD: {card.unitName} ({card.elixirCost} Elixir) | LMB on your half = Deploy | RMB / ESC = Cancel";
+                modeHintText.text = card.category == ClashRoyale.Units.CardCategory.Troop
+                    ? $"SELECTED CARD: {card.unitName} ({card.elixirCost} Elixir) | LMB = Deploy | RMB = Deploy + take control | ESC = Cancel"
+                    : $"SELECTED CARD: {card.unitName} ({card.elixirCost} Elixir) | LMB on your half = Deploy | RMB / ESC = Cancel";
             }
             else
             {

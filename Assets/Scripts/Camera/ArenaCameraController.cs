@@ -26,6 +26,11 @@ namespace ClashRoyale.CameraSystem
         [SerializeField] private float firstPersonFov = 70f;
         [SerializeField] private float overviewFov = 50f;
 
+        // Mouse-wheel zoom, three stepped levels used in both camera modes:
+        // 0 = none (normal), 1 = medium, 2 = max zoom-in (FOV-based, see GetZoomFov).
+        // Leaving first person always resets back to level 0.
+        private int _zoomLevel;
+
         private Transform _firstPersonTarget;
         private float _fpPitch;
         private float _fpEyeHeightBonus;
@@ -51,7 +56,48 @@ namespace ClashRoyale.CameraSystem
             _fpPunchPitch = 0f;
             _fpPunchYaw = 0f;
             _fpPunchRoll = 0f;
-            if (_camera != null) _camera.fieldOfView = firstPersonFov;
+            ApplyZoomFov();
+        }
+
+        private void Update()
+        {
+            float wheel = Input.GetAxis("Mouse ScrollWheel");
+            if (wheel > 0.01f && _zoomLevel < 2)
+            {
+                _zoomLevel++;
+                ApplyZoomFov();
+            }
+            else if (wheel < -0.01f && _zoomLevel > 0)
+            {
+                _zoomLevel--;
+                ApplyZoomFov();
+            }
+        }
+
+        /// <summary>Current FOV for the active zoom level in the active camera mode.</summary>
+        private float GetZoomFov()
+        {
+            if (IsFirstPerson)
+            {
+                return _zoomLevel <= 0 ? firstPersonFov
+                    : _zoomLevel == 1 ? firstPersonFov * 0.74f
+                    : firstPersonFov * 0.51f;
+            }
+            return _zoomLevel <= 0 ? OverviewFov
+                : _zoomLevel == 1 ? 46f
+                : 34f;
+        }
+
+        private void ApplyZoomFov()
+        {
+            if (_camera != null) _camera.fieldOfView = GetZoomFov();
+        }
+
+        /// <summary>Back to zoom level 0 (normal FOV) - called when leaving FP.</summary>
+        public void ResetZoom()
+        {
+            _zoomLevel = 0;
+            ApplyZoomFov();
         }
 
         public void SetFirstPersonPitch(float pitch)
@@ -77,7 +123,9 @@ namespace ClashRoyale.CameraSystem
             _fpPunchPitch = 0f;
             _fpPunchYaw = 0f;
             _fpPunchRoll = 0f;
-            if (_camera != null) _camera.fieldOfView = overviewFov;
+            // Returning from FP resets the wheel zoom to normal.
+            _zoomLevel = 0;
+            if (_camera != null) _camera.fieldOfView = OverviewFov;
         }
 
         private void LateUpdate()
@@ -102,10 +150,11 @@ namespace ClashRoyale.CameraSystem
             }
 
             // The possessed unit can be destroyed on death without ExitFirstPerson being
-            // called first; make sure the overview FOV comes back in that case too.
-            if (_camera != null && !Mathf.Approximately(_camera.fieldOfView, OverviewFov))
+            // called first; make sure the overview FOV (at the current zoom level)
+            // comes back in that case too.
+            if (_camera != null && !Mathf.Approximately(_camera.fieldOfView, GetZoomFov()))
             {
-                _camera.fieldOfView = OverviewFov;
+                _camera.fieldOfView = GetZoomFov();
             }
 
             // Oblique overview at the original 63.5 degree pitch, framed closer: the whole

@@ -33,33 +33,75 @@ namespace ClashRoyale.Player
             if (possessionController == null) possessionController = FindAnyObjectByType<PossessionController>();
         }
 
+        // RMB-deploy: the spawned troop is taken over (FP) once its deploy stun ends.
+        private UnitController _pendingPossessUnit;
+        private float _pendingPossessAt;
+        private const float DeployPossessDelay = 0.72f; // deploy stun is 0.7s
+
         private void Update()
         {
             if (Time.timeScale == 0f) return;
-            if (!Input.GetMouseButtonDown(0)) return;
-            if (EventSystem.current != null && EventSystem.current.IsPointerOverGameObject()) return;
+
+            ProcessPendingPossess();
+
             if (possessionController != null && possessionController.IsPossessing) return;
             if (deckManager == null || !deckManager.HasSelection) return;
+            if (EventSystem.current != null && EventSystem.current.IsPointerOverGameObject()) return;
 
-            TrySpawnSelectedCardAtMouse();
+            // Right-click on a selected TROOP card: deploy normally, then take control
+            // of the spawned troop after its spawn stun (spells/buildings keep the
+            // usual RMB-cancel behaviour in CardDeckManager).
+            if (Input.GetMouseButtonDown(1))
+            {
+                UnitStats card = deckManager.SelectedCard;
+                if (card != null && card.category == CardCategory.Troop)
+                {
+                    TrySpawnSelectedCardAtMouse(true);
+                }
+                return;
+            }
+
+            if (!Input.GetMouseButtonDown(0)) return;
+            TrySpawnSelectedCardAtMouse(false);
         }
 
-        private void TrySpawnSelectedCardAtMouse()
+        private void ProcessPendingPossess()
+        {
+            if (_pendingPossessUnit == null) return;
+            if (!_pendingPossessUnit.IsAlive)
+            {
+                _pendingPossessUnit = null;
+                return;
+            }
+            if (Time.time < _pendingPossessAt) return;
+            UnitController unit = _pendingPossessUnit;
+            _pendingPossessUnit = null;
+            if (possessionController != null) possessionController.PossessUnit(unit);
+        }
+
+        private void QueuePossessAfterDeploy(UnitController unit)
+        {
+            if (unit == null) return;
+            _pendingPossessUnit = unit;
+            _pendingPossessAt = Time.time + DeployPossessDelay;
+        }
+
+        public bool TrySpawnSelectedCardAtMouse(bool possessAfterDeploy = false)
         {
             UnitStats card = deckManager.SelectedCard;
             if (card == null || mainCamera == null || arenaGrid == null || matchManager == null || unitPrefab == null)
             {
-                return;
+                return false;
             }
 
-            if (!matchManager.CanAfford(card.elixirCost)) return;
+            if (!matchManager.CanAfford(card.elixirCost)) return false;
 
             Ray ray = mainCamera.ScreenPointToRay(Input.mousePosition);
             Plane arenaPlane = new Plane(arenaGrid.transform.up, arenaGrid.transform.position + Vector3.up * 0.04f);
-            if (!arenaPlane.Raycast(ray, out float enter)) return;
+            if (!arenaPlane.Raycast(ray, out float enter)) return false;
 
             Vector3 hitPoint = ray.GetPoint(enter);
-            if (!arenaGrid.TryWorldToGrid(hitPoint, out Vector2Int coords)) return;
+            if (!arenaGrid.TryWorldToGrid(hitPoint, out Vector2Int coords)) return false;
 
             // Same Clash Royale clamp as the placement ghost: troops/buildings (and the
             // Log, which follows troop placement rules) deploy at the nearest deployable
@@ -92,7 +134,7 @@ namespace ClashRoyale.Player
 
             if (!validPlacement)
             {
-                return;
+                return false;
             }
 
             Vector3 centerWorld = card.category == CardCategory.Building
@@ -100,10 +142,10 @@ namespace ClashRoyale.Player
                 : arenaGrid.GridToWorld(coords, 0.04f);
             if (card.category == CardCategory.Spell)
             {
-                if (!matchManager.TrySpendElixir(card.elixirCost)) return;
+                if (!matchManager.TrySpendElixir(card.elixirCost)) return false;
                 SpellEffect.Cast(card, centerWorld, TeamSide.Player, unitPrefab);
                 deckManager.ConsumeSelectedCard();
-                return;
+                return false;
             }
 
             // Freed tower spots have a baked NavMesh hole - fall back to a wider sample.
@@ -111,10 +153,10 @@ namespace ClashRoyale.Player
                 !NavMesh.SamplePosition(centerWorld, out NavMeshHit navHit, 1.0f, NavMesh.AllAreas) &&
                 !NavMesh.SamplePosition(centerWorld, out navHit, 3.0f, NavMesh.AllAreas))
             {
-                return;
+                return false;
             }
 
-            if (!matchManager.TrySpendElixir(card.elixirCost)) return;
+            if (!matchManager.TrySpendElixir(card.elixirCost)) return false;
 
             System.Collections.Generic.List<UnitController> primary;
             if (card.unitName == "Goblin Gang" && card.secondarySpawnUnit != null && card.secondarySpawnCount > 0)
@@ -122,7 +164,8 @@ namespace ClashRoyale.Player
                 // Goblin Gang deploys as two rows: 3 stab goblins in front, 3 spear goblins behind.
                 primary = SpawnGang(card, centerWorld, TeamSide.Player);
                 deckManager.ConsumeSelectedCard();
-                return;
+                if (possessAfterDeploy && primary.Count > 0) QueuePossessAfterDeploy(primary[0]);
+                return true;
             }
 
             primary = SpawnGroup(card, card.spawnCount, centerWorld, TeamSide.Player, 0f);
@@ -139,6 +182,8 @@ namespace ClashRoyale.Player
             }
 
             deckManager.ConsumeSelectedCard();
+            if (possessAfterDeploy && primary.Count > 0) QueuePossessAfterDeploy(primary[0]);
+            return true;
         }
 
         /// <summary>
