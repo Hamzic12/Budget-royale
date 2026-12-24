@@ -1255,9 +1255,16 @@ namespace ClashRoyale.Units
             _kbFrom = transform.position;
             _kbTo = targetPos;
             float dist = Vector3.Distance(_kbFrom, _kbTo);
-            _kbDuration = Mathf.Clamp(dist * 0.16f, 0.12f, 0.30f);
+            _kbDuration = Mathf.Clamp(dist * 0.16f, 0.12f, KnockbackStaggerSeconds);
             _kbTimer = 0f;
             _kbSliding = dist > 0.01f;
+
+            // Freeze the agent right away and drop its pre-hit path. Leaving the old path
+            // steering active while the Transform was slid made the NavMeshAgent keep
+            // pulling toward its old lane/corner once the stagger ended, so the troop
+            // visibly slid right and then walked back left before continuing. A fresh
+            // path is issued from the landing spot after the slide instead.
+            StopAgentForKnockback();
 
             // Every push staggers the victim briefly (spells, MK jump/slam, Balloon
             // bomb alike): 0.2 s of no move/attack while the slide travels.
@@ -1274,6 +1281,16 @@ namespace ClashRoyale.Units
             _stuckSamplePos = transform.position;
         }
 
+        private void StopAgentForKnockback()
+        {
+            if (_agent != null && _agent.enabled && _agent.isOnNavMesh)
+            {
+                _agent.isStopped = true;
+                _agent.ResetPath();
+                _agent.velocity = Vector3.zero;
+            }
+        }
+
         private void UpdateKnockbackSlide()
         {
             if (!_kbSliding) return;
@@ -1287,16 +1304,68 @@ namespace ClashRoyale.Units
                 _rb.linearVelocity = Vector3.zero;
                 transform.position = pos;
             }
-            else if (_agent != null && _agent.enabled && _agent.isOnNavMesh)
+            else if (_agent != null && _agent.enabled && _agent.isOnNavMesh && stats != null && !stats.isFlying)
             {
-                _agent.nextPosition = pos;
-                transform.position = pos;
+                // Keep the agent stopped and its internal NavMesh position glued to the
+                // slide; Warp also clears any path that could pull it back toward the
+                // pre-knockback lane. If the in-between point is off-mesh (e.g. across a
+                // river tile), fall back to nextPosition + transform for this frame.
+                _agent.isStopped = true;
+                if (!_agent.Warp(pos))
+                {
+                    _agent.nextPosition = pos;
+                    transform.position = pos;
+                }
             }
             else
             {
                 transform.position = pos;
             }
-            if (t >= 1f) _kbSliding = false;
+
+            if (t >= 1f)
+            {
+                _kbSliding = false;
+                FinishKnockbackSlide();
+            }
+        }
+
+        private void FinishKnockbackSlide()
+        {
+            Vector3 land = _kbTo;
+            if (stats != null && !stats.isFlying && !IsPossessed)
+            {
+                if (NavMesh.SamplePosition(land, out NavMeshHit hit, 1.0f, NavMesh.AllAreas))
+                {
+                    land = hit.position;
+                }
+            }
+
+            if (IsPossessed && _rb != null)
+            {
+                _rb.position = land;
+                _rb.linearVelocity = Vector3.zero;
+                transform.position = land;
+            }
+            else if (_agent != null && _agent.enabled && _agent.isOnNavMesh && stats != null && !stats.isFlying)
+            {
+                _agent.isStopped = true;
+                _agent.ResetPath();
+                _agent.velocity = Vector3.zero;
+                if (!_agent.Warp(land))
+                {
+                    _agent.nextPosition = land;
+                }
+                transform.position = land;
+            }
+            else
+            {
+                transform.position = land;
+            }
+
+            // Next MoveToward must build a path from the landed spot, not reuse anything
+            // from before the hit.
+            _hasNavDestination = false;
+            _lastNavDestination = new Vector3(float.MaxValue, float.MaxValue, float.MaxValue);
         }
 
         /// <summary>Radial pushback for Mega Knight slam impacts: every enemy troop

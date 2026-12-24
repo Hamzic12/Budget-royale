@@ -379,25 +379,8 @@ namespace ClashRoyale.Grid
             }
         }
 
-        private void AddRangeDisc(string discName, float diameter, float y, float alpha)
-        {
-            GameObject disc = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-            disc.name = discName;
-            disc.transform.SetParent(_ghostRoot.transform, false);
-            disc.transform.localPosition = new Vector3(0f, y, 0f);
-            disc.transform.localScale = new Vector3(diameter, 0.02f, diameter);
-            Collider discCollider = disc.GetComponent<Collider>();
-            if (discCollider != null) Destroy(discCollider);
-            Renderer discRenderer = disc.GetComponent<Renderer>();
-            if (discRenderer != null)
-            {
-                discRenderer.sharedMaterial = CreateTransparentMaterial(new Color(1f, 1f, 1f, alpha), 3100);
-                discRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            }
-        }
-
         /// <summary>Flat annulus ring (outer diameter as given, inner = outer * innerRatio)
-        /// used as the dense white edge of the Cannon range preview.</summary>
+        /// used as the solid white perimeter of the Cannon range preview.</summary>
         private void AddRangeRing(string ringName, float diameter, float innerRatio, float y, float alpha)
         {
             const int segments = 64;
@@ -436,8 +419,23 @@ namespace ClashRoyale.Grid
             ring.transform.localPosition = new Vector3(0f, y, 0f);
             ring.AddComponent<MeshFilter>().sharedMesh = mesh;
             Renderer rend = ring.AddComponent<MeshRenderer>();
-            rend.sharedMaterial = CreateTransparentMaterial(new Color(1f, 1f, 1f, alpha), 3100);
-            rend.sharedMaterial.SetInt("_Cull", (int)UnityEngine.Rendering.CullMode.Off);
+            // Unlit-bright, solid white rim: emission keeps it pure white under any arena
+            // lighting, and opaque blending makes it fully solid ("HODNĚ opaque") instead
+            // of a washed-out translucent band.
+            Material rimMat = CreateTransparentMaterial(new Color(1f, 1f, 1f, alpha), 3100);
+            rimMat.SetInt("_Cull", (int)UnityEngine.Rendering.CullMode.Off);
+            rimMat.SetFloat("_Glossiness", 0f);
+            rimMat.SetColor("_SpecColor", Color.black);
+            rimMat.EnableKeyword("_EMISSION");
+            rimMat.SetColor("_EmissionColor", Color.white);
+            if (alpha >= 0.999f)
+            {
+                rimMat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.One);
+                rimMat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.Zero);
+                rimMat.SetInt("_ZWrite", 1);
+                rimMat.DisableKeyword("_ALPHABLEND_ON");
+            }
+            rend.sharedMaterial = rimMat;
             rend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         }
 
@@ -521,14 +519,13 @@ namespace ClashRoyale.Grid
                 }
             }
 
-            // Cannon: attack-range disc in the placement preview only, so the deployer
-            // can see whether the spot reaches the lanes/enemies. Inverse of a fill:
-            // a dense white rim ring at the edge over a barely-there white interior.
+            // Cannon: attack-range indicator in the placement preview only, so the deployer
+            // can see whether the spot reaches the lanes/enemies. Only a crisp, fully opaque
+            // white ring at the perimeter - no white disc/fill inside it.
             if (card.category == CardCategory.Building && card.attackRange > 0f)
             {
                 float diameter = card.attackRange * 2f / Mathf.Max(0.01f, card.visualScale);
-                AddRangeDisc("CannonRangePreview", diameter, 0.02f, 0.14f);
-                AddRangeRing("CannonRangeRim", diameter, 0.93f, 0.05f, 0.85f);
+                AddRangeRing("CannonRangeRim", diameter, 0.90f, 0.05f, 1f);
             }
 
             _ghostRoot.SetActive(false);
