@@ -473,6 +473,20 @@ namespace ClashRoyale.Combat
                     u.ApplyRage(0.08f, _stats.rageSpeedMultiplier, _stats.cardTint);
                 }
             }
+
+            // Towers inside the zone are raged too (pink tint + faster shots).
+            for (int i = 0; i < TowerController.ActiveTowers.Count; i++)
+            {
+                TowerController t = TowerController.ActiveTowers[i];
+                if (t == null || !t.IsAlive || t.Team != _team) continue;
+                Vector3 closest = t.GetClosestPoint(transform.position);
+                float tdx = closest.x - transform.position.x;
+                float tdz = closest.z - transform.position.z;
+                if (tdx * tdx + tdz * tdz <= rSq)
+                {
+                    t.ApplyRage(0.08f, _stats.rageSpeedMultiplier, _stats.cardTint);
+                }
+            }
         }
 
         public static void SpawnFlashRing(Vector3 center, float radius, Color color, float duration)
