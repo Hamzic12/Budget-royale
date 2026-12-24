@@ -392,14 +392,14 @@ namespace ClashRoyale.Combat
         }
 
         /// <summary>
-        /// Fireball shoves victims 1 tile with a 0.2 s stagger; Rocket (smaller knockback
-        /// than its damage suggests) pushes 0.5 tiles with a 0.1 s stagger.
+        /// Fireball shoves victims 1 tile; Rocket (smaller knockback than its damage
+        /// suggests) pushes 0.5 tiles. Every push staggers 0.2 s (in ApplyKnockback).
         /// </summary>
         private void ApplyImpactPushback(Vector3 center)
         {
             bool isRocket = _stats.unitName == "Rocket";
             float pushTiles = isRocket ? 0.5f : 1.0f;
-            float staggerSeconds = isRocket ? 0.1f : 0.2f;
+            float staggerSeconds = 0.2f;
             Vector3 fallbackDir = _team == TeamSide.Player ? Vector3.forward : Vector3.back;
 
             for (int i = 0; i < UnitController.ActiveUnits.Count; i++)
