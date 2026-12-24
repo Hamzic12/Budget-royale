@@ -43,6 +43,17 @@ namespace ClashRoyale.Combat
         private ArenaGrid _arenaGrid;
         private float _attackTimer;
         private float _freezeTimer;
+        // Freeze tint (light blue, like frozen troops) so players can tell a frozen
+        // tower at a glance. HP bar renderers are excluded.
+        private static readonly Color IceTint = new Color(0.55f, 0.85f, 1f);
+        private static readonly Color SlowTint = new Color(0.78f, 0.93f, 1f);
+        private float _slowTimer;
+        private float _rageTimer;
+        private Color _rageTint = new Color(0.75f, 0.2f, 0.88f);
+        private readonly System.Collections.Generic.List<Renderer> _freezeRenderers = new System.Collections.Generic.List<Renderer>();
+        private readonly System.Collections.Generic.List<Color> _freezeOriginalColors = new System.Collections.Generic.List<Color>();
+        private MaterialPropertyBlock _freezePropBlock;
+        private bool _freezeCoated;
         private float _archerRecoilTimer;
         private float _archerDraw;
         private bool _archerHasTarget;
@@ -84,6 +95,17 @@ namespace ClashRoyale.Combat
             _freezeTimer = Mathf.Max(_freezeTimer, duration);
         }
 
+        public void ApplySlow(float duration)
+        {
+            _slowTimer = Mathf.Max(_slowTimer, duration);
+        }
+
+        public void ApplyRage(float duration, Color tint)
+        {
+            _rageTimer = Mathf.Max(_rageTimer, duration);
+            _rageTint = tint;
+        }
+
         private void Awake()
         {
             if (!Application.isPlaying)
@@ -116,6 +138,7 @@ namespace ClashRoyale.Combat
             _health.OnDied += HandleTowerDestroyed;
 
             BuildTowerVisuals();
+            RefreshFreezeRenderers();
 
             // Princess towers start active; King tower sleeps until damaged or allied Princess falls.
             // The King's HP bar (and number) stays hidden while he sleeps.
@@ -269,6 +292,9 @@ namespace ClashRoyale.Combat
         {
             if (!Application.isPlaying) return;
             if (_freezeTimer > 0f) _freezeTimer -= Time.deltaTime;
+            if (_slowTimer > 0f) _slowTimer -= Time.deltaTime;
+            if (_rageTimer > 0f) _rageTimer -= Time.deltaTime;
+            UpdateFreezeTint();
             AnimateArcherTower();
             if (!IsAlive || !_isWeaponActive || IsFrozen) return;
             if (_matchManager != null && !_matchManager.IsMatchActive) return;
@@ -289,6 +315,67 @@ namespace ClashRoyale.Combat
                 _attackTimer = Mathf.Max(0.1f, hitSpeed);
                 FireAt(target.Health);
             }
+        }
+
+        private void RefreshFreezeRenderers()
+        {
+            _freezeRenderers.Clear();
+            _freezeOriginalColors.Clear();
+            foreach (Renderer r in GetComponentsInChildren<Renderer>(true))
+            {
+                if (r == null || r.sharedMaterial == null) continue;
+                bool isHealthBar = false;
+                for (Transform node = r.transform; node != null; node = node.parent)
+                {
+                    if (node.name.Contains("HealthBar")) { isHealthBar = true; break; }
+                }
+                if (isHealthBar) continue;
+                _freezeRenderers.Add(r);
+                _freezeOriginalColors.Add(r.sharedMaterial.color);
+            }
+            _freezeCoated = false;
+        }
+
+        // Same status tints as troops: freeze (strong ice blue) > slow (lighter ice
+        // blue) > rage (pink), on the tower model renderers in both 3P and FP views.
+        private void UpdateFreezeTint()
+        {
+            bool frozen = _freezeTimer > 0f && IsAlive;
+            bool slowed = _slowTimer > 0f && IsAlive;
+            bool raged = _rageTimer > 0f && IsAlive;
+            if (!frozen && !slowed && !raged)
+            {
+                if (_freezeCoated)
+                {
+                    foreach (Renderer r in _freezeRenderers)
+                    {
+                        if (r != null) r.SetPropertyBlock(null);
+                    }
+                    _freezeCoated = false;
+                }
+                return;
+            }
+
+            if (_freezePropBlock == null) _freezePropBlock = new MaterialPropertyBlock();
+            Color tint = frozen ? IceTint : slowed ? SlowTint : _rageTint;
+            float pulse = 0.5f + 0.5f * Mathf.Sin(Time.time * 10f);
+            float amount = frozen ? 0.62f : slowed ? 0.32f : 0.55f + 0.2f * pulse;
+            for (int i = 0; i < _freezeRenderers.Count; i++)
+            {
+                Renderer r = _freezeRenderers[i];
+                if (r == null) continue;
+                r.GetPropertyBlock(_freezePropBlock);
+                Color coated = Color.Lerp(_freezeOriginalColors[i], tint, amount);
+                if (!frozen && !slowed)
+                {
+                    coated.r = Mathf.Clamp01(coated.r * 1.25f);
+                    coated.g = Mathf.Clamp01(coated.g * 1.25f);
+                    coated.b = Mathf.Clamp01(coated.b * 1.25f);
+                }
+                _freezePropBlock.SetColor("_Color", coated);
+                r.SetPropertyBlock(_freezePropBlock);
+            }
+            _freezeCoated = true;
         }
 
         public Vector3 GetClosestPoint(Vector3 fromPosition)

@@ -50,6 +50,9 @@ namespace ClashRoyale.UI
         private GameObject _fpHpBarRoot;
         private RectTransform _fpHpFrame;
         private Image _fpHpFill;
+        // Full-screen translucent wash while the possessed unit is frozen/slowed/
+        // raged: vision takes the status tint but everything stays visible.
+        private Image _fpVisionTint;
         private bool _fpHpAnchoredToCards;
         private float _fpHpBarWidth = 260f;
         private float _fpHpBarHeight = 18f;
@@ -70,6 +73,7 @@ namespace ClashRoyale.UI
             LayoutTopBarNextToLeave();
             CreateElixirMultiplierDrop();
             CreateFpHpBar();
+            CreateFpVisionTint();
             if (doubleElixirBadge != null) doubleElixirBadge.SetActive(false);
 
             if (restartButton != null)
@@ -387,6 +391,38 @@ namespace ClashRoyale.UI
             }
         }
 
+        private void CreateFpVisionTint()
+        {
+            Transform parent = firstPersonCrosshair != null ? firstPersonCrosshair.transform.parent : transform;
+            if (parent == null) return;
+            var go = new GameObject("FP_VisionTint", typeof(RectTransform), typeof(Image));
+            go.transform.SetParent(parent, false);
+            var rt = go.GetComponent<RectTransform>();
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
+            rt.offsetMin = Vector2.zero;
+            rt.offsetMax = Vector2.zero;
+            _fpVisionTint = go.GetComponent<Image>();
+            _fpVisionTint.color = new Color(0.55f, 0.85f, 1f, 0f);
+            _fpVisionTint.raycastTarget = false;
+            if (firstPersonCrosshair != null)
+            {
+                go.transform.SetSiblingIndex(firstPersonCrosshair.transform.GetSiblingIndex());
+            }
+            go.SetActive(false);
+        }
+
+        private void UpdateFpVisionTint(ClashRoyale.Units.UnitController unit)
+        {
+            if (_fpVisionTint == null || unit == null) return;
+            Color? tint = null;
+            if (unit.IsVisuallyFrozen) tint = new Color(0.55f, 0.85f, 1f, 0.20f);
+            else if (unit.IsVisuallySlowed) tint = new Color(0.78f, 0.93f, 1f, 0.13f);
+            else if (unit.IsRaged) tint = new Color(0.75f, 0.2f, 0.88f, 0.18f);
+            _fpVisionTint.gameObject.SetActive(tint.HasValue);
+            if (tint.HasValue) _fpVisionTint.color = tint.Value;
+        }
+
         /// <summary>Runtime-built HP bar for the possessed unit, centred above the
         /// hand cards. Created once; shown only while possessing.</summary>
         private void CreateFpHpBar()
@@ -549,12 +585,14 @@ namespace ClashRoyale.UI
             }
 
             if (_fpHpBarRoot != null) _fpHpBarRoot.SetActive(false);
+            if (_fpVisionTint != null) _fpVisionTint.gameObject.SetActive(false);
 
             if (possessionController != null && possessionController.IsPossessing)
             {
                 var unit = possessionController.PossessedUnit;
                 modeHintText.text = $"FIRST PERSON ({unit.Stats.unitName}) | WASD = Move | Mouse = Look | Wheel = Zoom | LMB = Attack | RMB / ESC = Detach";
                 UpdateFpHpBar(unit);
+                UpdateFpVisionTint(unit);
             }
             else if (possessionController != null && possessionController.HasSelectedUnit)
             {
