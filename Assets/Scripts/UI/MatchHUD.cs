@@ -58,7 +58,7 @@ namespace ClashRoyale.UI
         private float _fpHpBarHeight = 18f;
 
         private static readonly Color RegulationTimerColor = new Color(0.05f, 0.08f, 0.14f, 0.88f);
-        private static readonly Color OvertimeTimerColor = new Color(0.76f, 0.10f, 0.12f, 0.95f);
+        private static readonly Color OvertimeTimerColor = new Color(0.97f, 0.39f, 0.40f, 0.95f);
         private static readonly Color PlayerWinBannerColor = new Color(0.80f, 0.90f, 1.00f, 1.00f);
         private static readonly Color EnemyWinBannerColor = new Color(1.00f, 0.78f, 0.78f, 1.00f);
         private static readonly Color PlayerWinTitleColor = new Color(1.00f, 0.86f, 0.26f, 1.00f);
