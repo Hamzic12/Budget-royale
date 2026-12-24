@@ -45,6 +45,15 @@ namespace ClashRoyale.UI
         private Text _elixirDropText;
         private Image[] _crosshairImages;
 
+        // FP health bar shown above the hand cards while possessing (replaces the
+        // HP numbers in the hint text). Size is set via SetFpHpBarSize.
+        private GameObject _fpHpBarRoot;
+        private RectTransform _fpHpFrame;
+        private Image _fpHpFill;
+        private bool _fpHpAnchoredToCards;
+        private float _fpHpBarWidth = 260f;
+        private float _fpHpBarHeight = 18f;
+
         private static readonly Color RegulationTimerColor = new Color(0.05f, 0.08f, 0.14f, 0.88f);
         private static readonly Color OvertimeTimerColor = new Color(0.76f, 0.10f, 0.12f, 0.95f);
         private static readonly Color PlayerWinBannerColor = new Color(0.10f, 0.36f, 0.86f, 0.94f);
@@ -60,6 +69,7 @@ namespace ClashRoyale.UI
             // on the top-right instead of floating over the arena.
             LayoutTopBarNextToLeave();
             CreateElixirMultiplierDrop();
+            CreateFpHpBar();
             if (doubleElixirBadge != null) doubleElixirBadge.SetActive(false);
 
             if (restartButton != null)
@@ -377,6 +387,133 @@ namespace ClashRoyale.UI
             }
         }
 
+        /// <summary>Runtime-built HP bar for the possessed unit, centred above the
+        /// hand cards. Created once; shown only while possessing.</summary>
+        private void CreateFpHpBar()
+        {
+            Transform parent = firstPersonCrosshair != null ? firstPersonCrosshair.transform.parent : transform;
+            if (parent == null) return;
+
+            _fpHpBarRoot = new GameObject("FP_HpBar", typeof(RectTransform));
+            _fpHpBarRoot.transform.SetParent(parent, false);
+            var rootRt = _fpHpBarRoot.GetComponent<RectTransform>();
+            rootRt.anchorMin = new Vector2(0.5f, 0f);
+            rootRt.anchorMax = new Vector2(0.5f, 0f);
+            rootRt.pivot = new Vector2(0.5f, 0.5f);
+            rootRt.anchoredPosition = new Vector2(0f, 178f);
+            rootRt.sizeDelta = new Vector2(_fpHpBarWidth, _fpHpBarHeight);
+            var bg = _fpHpBarRoot.AddComponent<Image>();
+            bg.color = new Color(0.08f, 0.08f, 0.1f, 0.85f);
+            bg.raycastTarget = false;
+
+            // Light frame peeking out behind the dark bar.
+            var frameGo = new GameObject("Frame", typeof(RectTransform), typeof(Image));
+            frameGo.transform.SetParent(_fpHpBarRoot.transform, false);
+            frameGo.transform.SetSiblingIndex(0);
+            _fpHpFrame = frameGo.GetComponent<RectTransform>();
+            _fpHpFrame.anchorMin = new Vector2(0.5f, 0.5f);
+            _fpHpFrame.anchorMax = new Vector2(0.5f, 0.5f);
+            _fpHpFrame.sizeDelta = new Vector2(_fpHpBarWidth + 4f, _fpHpBarHeight + 4f);
+            var frameImg = frameGo.GetComponent<Image>();
+            frameImg.color = new Color(1f, 1f, 1f, 0.85f);
+            frameImg.raycastTarget = false;
+
+            var fillGo = new GameObject("Fill", typeof(RectTransform), typeof(Image));
+            fillGo.transform.SetParent(_fpHpBarRoot.transform, false);
+            var fillRt = fillGo.GetComponent<RectTransform>();
+            fillRt.anchorMin = Vector2.zero;
+            fillRt.anchorMax = Vector2.one;
+            fillRt.offsetMin = new Vector2(2f, 2f);
+            fillRt.offsetMax = new Vector2(-2f, -2f);
+            _fpHpFill = fillGo.GetComponent<Image>();
+            _fpHpFill.type = Image.Type.Filled;
+            _fpHpFill.fillMethod = Image.FillMethod.Horizontal;
+            _fpHpFill.fillOrigin = 0;
+            _fpHpFill.color = new Color(0.9f, 0.2f, 0.15f, 0.95f);
+            _fpHpFill.raycastTarget = false;
+
+            _fpHpBarRoot.SetActive(false);
+        }
+
+        /// <summary>Resize the FP HP bar (width/height in canvas units). Used to
+        /// preview size variants; the chosen size becomes the default fields.</summary>
+        public void SetFpHpBarSize(float width, float height)
+        {
+            _fpHpBarWidth = width;
+            _fpHpBarHeight = height;
+            if (_fpHpBarRoot != null)
+            {
+                _fpHpBarRoot.GetComponent<RectTransform>().sizeDelta = new Vector2(width, height);
+            }
+            if (_fpHpFrame != null) _fpHpFrame.sizeDelta = new Vector2(width + 4f, height + 4f);
+        }
+
+        private void UpdateFpHpBar(ClashRoyale.Units.UnitController unit)
+        {
+            if (_fpHpBarRoot != null) _fpHpBarRoot.SetActive(true);
+            StickFpHpBarToCards();
+            if (unit == null) return;
+            float frac = unit.MaxHealth > 0f ? Mathf.Clamp01(unit.CurrentHealth / unit.MaxHealth) : 0f;
+            if (_fpHpFill != null)
+            {
+                _fpHpFill.fillAmount = frac;
+                _fpHpFill.color = new Color(0.9f, 0.2f, 0.15f, 0.95f);
+            }
+        }
+
+        /// <summary>One-time placement: stick the bar's bottom edge onto the top edge
+        /// of the hand cards (no floating gap). Falls back to the placeholder
+        /// position until the hand layout is available.</summary>
+        private void StickFpHpBarToCards()
+        {
+            if (_fpHpAnchoredToCards || _fpHpBarRoot == null) return;
+            var handUi = FindAnyObjectByType<CardHandUI>();
+            if (handUi == null) return;
+            var slotsField = typeof(CardHandUI).GetField("slots",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            var slots = slotsField != null ? slotsField.GetValue(handUi) as System.Array : null;
+            if (slots == null || slots.Length == 0) return;
+            var slotObj = slots.GetValue(0);
+            var button = slotObj != null
+                ? slotObj.GetType().GetField("button")?.GetValue(slotObj) as Component
+                : null;
+            var cardRt = button != null ? button.GetComponent<RectTransform>() : null;
+            if (cardRt == null) return;
+
+            // Anchor to the black hand panel ("BottomTray"), not the cards
+            // themselves: the white frame must not touch the panel.
+            RectTransform anchorRt = cardRt;
+            for (Transform node = cardRt.parent; node != null; node = node.parent)
+            {
+                if (node.name == "BottomTray") { anchorRt = node as RectTransform; break; }
+            }
+
+            var corners = new Vector3[4];
+            anchorRt.GetWorldCorners(corners);
+            float topY = corners[0].y;
+            float centerX = corners[0].x;
+            for (int i = 1; i < corners.Length; i++)
+            {
+                topY = Mathf.Max(topY, corners[i].y);
+                centerX += corners[i].x;
+            }
+            centerX /= corners.Length;
+
+            var parentRt = _fpHpBarRoot.transform.parent as RectTransform;
+            if (parentRt == null) return;
+            Vector2 screenPt = RectTransformUtility.WorldToScreenPoint(null, new Vector3(centerX, topY, 0f));
+            if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(parentRt, screenPt, null, out Vector2 localTop)) return;
+            var barRt = _fpHpBarRoot.GetComponent<RectTransform>();
+            // Local point origin is the parent pivot (centre); convert to the
+            // bottom-centre anchor space, then lift by half the bar height plus
+            // the frame overhang (2px) plus a 2px gap, so the white frame's bottom
+            // edge floats 2px above the black panel - touching nothing.
+            barRt.anchoredPosition = new Vector2(
+                barRt.anchoredPosition.x,
+                localTop.y + parentRt.rect.height * 0.5f + _fpHpBarHeight * 0.5f + 4f);
+            _fpHpAnchoredToCards = true;
+        }
+
         private void UpdateModeHint()
         {
             if (modeHintText == null) return;
@@ -411,10 +548,13 @@ namespace ClashRoyale.UI
                 }
             }
 
+            if (_fpHpBarRoot != null) _fpHpBarRoot.SetActive(false);
+
             if (possessionController != null && possessionController.IsPossessing)
             {
                 var unit = possessionController.PossessedUnit;
-                modeHintText.text = $"FIRST PERSON ({unit.Stats.unitName} | {Mathf.CeilToInt(unit.CurrentHealth)}/{Mathf.CeilToInt(unit.MaxHealth)} HP) | WASD = Move | Mouse = Look | Wheel = Zoom | LMB = Attack | RMB / ESC = Detach";
+                modeHintText.text = $"FIRST PERSON ({unit.Stats.unitName}) | WASD = Move | Mouse = Look | Wheel = Zoom | LMB = Attack | RMB / ESC = Detach";
+                UpdateFpHpBar(unit);
             }
             else if (possessionController != null && possessionController.HasSelectedUnit)
             {
