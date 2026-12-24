@@ -55,6 +55,12 @@ namespace ClashRoyale.Player
         // Musketeer FBX "Muzzle" node (or primitive VmMuzzleBand): FP shots/flash
         // originate exactly at the barrel tip instead of a camera-space offset.
         private Transform _viewModelMuzzle;
+        // Blue hover ring shown under a friendly troop while the mouse is over it
+        // (pre-selection highlight for taking control).
+        private GameObject _hoverRing;
+        private Material _hoverRingMat;
+        private UnitController _hoveredUnit;
+        public UnitController HoveredUnit => _hoveredUnit;
         private Transform _vmCastOrb;
         private float _vmCastOrbBaseScale = 1f;
         private string _viewModelUnitName;
@@ -113,6 +119,99 @@ namespace ClashRoyale.Player
             HandleInput();
             HandleFirstPersonLookAndMovement();
             AnimateViewModel();
+            UpdateHoverOutline();
+        }
+
+        /// <summary>Blue outline ring under the friendly troop currently under the
+        /// mouse cursor (before clicking to select it for possession).</summary>
+        private void UpdateHoverOutline()
+        {
+            if (IsPossessing || (deckManager != null && deckManager.HasSelection))
+            {
+                _hoveredUnit = null;
+                if (_hoverRing != null) _hoverRing.SetActive(false);
+                return;
+            }
+
+            if (!TryHitFriendlyUnit(out UnitController hovered))
+            {
+                _hoveredUnit = null;
+                if (_hoverRing != null) _hoverRing.SetActive(false);
+                return;
+            }
+
+            _hoveredUnit = hovered;
+            EnsureHoverRing();
+            if (_hoverRing == null) return;
+            float radius = hovered.CollisionRadius + 0.35f;
+            _hoverRing.transform.position = hovered.transform.position + Vector3.up * 0.18f;
+            _hoverRing.transform.localScale = new Vector3(radius, 1f, radius);
+            if (_hoverRingMat != null)
+            {
+                float a = 0.75f + 0.2f * Mathf.Sin(Time.time * 6f);
+                // Same royal blue as the player's Princess tower base tiles.
+                _hoverRingMat.color = new Color(0.165f, 0.431f, 0.941f, a);
+            }
+            _hoverRing.SetActive(true);
+        }
+
+        private void EnsureHoverRing()
+        {
+            if (_hoverRing != null) return;
+            const int segments = 48;
+            var vertices = new System.Collections.Generic.List<Vector3>();
+            var normals = new System.Collections.Generic.List<Vector3>();
+            var triangles = new System.Collections.Generic.List<int>();
+            for (int i = 0; i <= segments; i++)
+            {
+                float a = i / (float)segments * Mathf.PI * 2f;
+                float cos = Mathf.Cos(a), sin = Mathf.Sin(a);
+                vertices.Add(new Vector3(cos * 0.60f, 0f, sin * 0.60f));
+                vertices.Add(new Vector3(cos, 0f, sin));
+                normals.Add(Vector3.up);
+                normals.Add(Vector3.up);
+            }
+            for (int i = 0; i < segments; i++)
+            {
+                int b = i * 2;
+                triangles.Add(b);
+                triangles.Add(b + 2);
+                triangles.Add(b + 1);
+                triangles.Add(b + 1);
+                triangles.Add(b + 2);
+                triangles.Add(b + 3);
+            }
+            var mesh = new Mesh { name = "HoverRingMesh" };
+            mesh.SetVertices(vertices);
+            mesh.SetNormals(normals);
+            mesh.SetTriangles(triangles, 0);
+            mesh.RecalculateBounds();
+
+            _hoverRing = new GameObject("HoverRing");
+            _hoverRing.transform.SetParent(transform, false);
+            var filter = _hoverRing.AddComponent<MeshFilter>();
+            filter.sharedMesh = mesh;
+            var rend = _hoverRing.AddComponent<MeshRenderer>();
+            Shader shader = Shader.Find("Standard");
+            if (shader != null)
+            {
+                _hoverRingMat = new Material(shader) { color = new Color(0.165f, 0.431f, 0.941f, 0.8f) };
+                // Transparent like other preview discs (no UVs on the ring mesh).
+                if (_hoverRingMat.HasProperty("_Mode")) _hoverRingMat.SetFloat("_Mode", 3f);
+                if (_hoverRingMat.HasProperty("_SrcBlend")) _hoverRingMat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
+                if (_hoverRingMat.HasProperty("_DstBlend")) _hoverRingMat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+                if (_hoverRingMat.HasProperty("_ZWrite")) _hoverRingMat.SetInt("_ZWrite", 0);
+                _hoverRingMat.SetInt("_Cull", (int)UnityEngine.Rendering.CullMode.Off);
+                if (_hoverRingMat.HasProperty("_Mode")) _hoverRingMat.SetFloat("_Mode", 3f);
+                _hoverRingMat.EnableKeyword("_ALPHABLEND_ON");
+                _hoverRingMat.DisableKeyword("_ALPHATEST_ON");
+                _hoverRingMat.DisableKeyword("_ALPHAPREMULTIPLY_ON");
+                _hoverRingMat.renderQueue = 3100;
+                rend.sharedMaterial = _hoverRingMat;
+            }
+            rend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            rend.receiveShadows = false;
+            _hoverRing.SetActive(false);
         }
 
         private void HandleInput()
@@ -1004,10 +1103,15 @@ namespace ClashRoyale.Player
 
         public bool TryHitFriendlyUnit(out UnitController unit)
         {
+            return TryHitFriendlyUnitAtScreenPoint(Input.mousePosition, out unit);
+        }
+
+        public bool TryHitFriendlyUnitAtScreenPoint(Vector2 screenPoint, out UnitController unit)
+        {
             unit = null;
             if (mainCamera == null) return false;
 
-            Ray ray = mainCamera.ScreenPointToRay(Input.mousePosition);
+            Ray ray = mainCamera.ScreenPointToRay(screenPoint);
             RaycastHit[] hits = Physics.RaycastAll(ray, 150f);
             float closestDist = float.MaxValue;
 

@@ -101,8 +101,16 @@ namespace ClashRoyale.Units
         private float _rageTimer;
         private float _rageMultiplier = 1f;
         private Color _rageTint = new Color(0.75f, 0.2f, 0.88f);
-        // Rage coating: per-renderer original colours + property blocks, applied only
-        // while the rage timer runs and cleared the moment it expires.
+        // Visual freeze timer (ApplyFreeze sources only) driving the light-blue
+        // status coating; below the rage fields for the coating itself.
+        private float _visualFreezeTimer;
+        private static readonly Color IceTint = new Color(0.55f, 0.85f, 1f);
+        // Slow uses the same ice family but lighter/subtler than freeze.
+        private float _visualSlowTimer;
+        private static readonly Color SlowTint = new Color(0.78f, 0.93f, 1f);
+        // Status coating (rage pink / freeze light blue): per-renderer original
+        // colours + property blocks, applied only while a status runs and cleared
+        // the moment it expires. Freeze wins over rage when both are active.
         private readonly List<Renderer> _coatRenderers = new List<Renderer>();
         private readonly List<Color> _coatOriginalColors = new List<Color>();
         private MaterialPropertyBlock _ragePropBlock;
@@ -1094,6 +1102,9 @@ namespace ClashRoyale.Units
         public void ApplyFreeze(float duration)
         {
             _freezeTimer = Mathf.Max(_freezeTimer, duration);
+            // Visual freeze timer (status coating only): true freeze effects tint the
+            // unit light blue; stagger/deploy-stun set _freezeTimer directly and do not.
+            _visualFreezeTimer = Mathf.Max(_visualFreezeTimer, duration);
         }
 
         /// <summary>Brief stagger from spell impact: cannot move or attack while it lasts.</summary>
@@ -1107,6 +1118,7 @@ namespace ClashRoyale.Units
         {
             _slowTimer = Mathf.Max(_slowTimer, duration);
             _slowAmount = Mathf.Max(_slowAmount, amount);
+            _visualSlowTimer = Mathf.Max(_visualSlowTimer, duration);
         }
 
         public void ApplyRage(float duration, float multiplier)
@@ -1122,6 +1134,10 @@ namespace ClashRoyale.Units
         }
 
         public bool IsRaged => _rageTimer > 0f;
+        /// <summary>True while a real freeze effect (not stagger/deploy stun) runs -
+        /// drives the light-blue status tint and the FP vision tint.</summary>
+        public bool IsVisuallyFrozen => _visualFreezeTimer > 0f;
+        public bool IsVisuallySlowed => _visualSlowTimer > 0f;
 
         /// <summary>Collects every visual renderer under visualRoot for rage coating.</summary>
         private void RefreshCoatingRenderers()
@@ -1140,13 +1156,18 @@ namespace ClashRoyale.Units
         }
 
         /// <summary>
-        /// While raged, every model part is coated in the rage spell's colour (pulsing
-        /// slightly); the moment the effect ends the coating is removed completely.
+        /// Status coating: frozen units are tinted light blue (Ice Spirit colour,
+        /// steady), slowed units the same family but lighter/subtler, raged units
+        /// pink (pulsing slightly); freeze wins over slow wins over rage. Applies
+        /// in 3P and FP alike (it's on the model renderers). The moment the effect
+        /// ends the coating is removed completely.
         /// </summary>
         private void UpdateRageCoating()
         {
+            bool frozen = _visualFreezeTimer > 0f && IsAlive;
+            bool slowed = _visualSlowTimer > 0f && IsAlive;
             bool raged = _rageTimer > 0f && IsAlive;
-            if (!raged)
+            if (!frozen && !slowed && !raged)
             {
                 if (_rageCoated)
                 {
@@ -1161,15 +1182,20 @@ namespace ClashRoyale.Units
 
             if (_ragePropBlock == null) _ragePropBlock = new MaterialPropertyBlock();
             float pulse = 0.5f + 0.5f * Mathf.Sin(Time.time * 10f);
+            Color tint = frozen ? IceTint : slowed ? SlowTint : _rageTint;
+            float amount = frozen ? 0.62f : slowed ? 0.32f : 0.55f + 0.2f * pulse;
             for (int i = 0; i < _coatRenderers.Count; i++)
             {
                 Renderer r = _coatRenderers[i];
                 if (r == null) continue;
                 r.GetPropertyBlock(_ragePropBlock);
-                Color coated = Color.Lerp(_coatOriginalColors[i], _rageTint, 0.45f + 0.2f * pulse);
-                coated.r = Mathf.Clamp01(coated.r * 1.25f);
-                coated.g = Mathf.Clamp01(coated.g * 1.25f);
-                coated.b = Mathf.Clamp01(coated.b * 1.25f);
+                Color coated = Color.Lerp(_coatOriginalColors[i], tint, amount);
+                if (!frozen && !slowed)
+                {
+                    coated.r = Mathf.Clamp01(coated.r * 1.25f);
+                    coated.g = Mathf.Clamp01(coated.g * 1.25f);
+                    coated.b = Mathf.Clamp01(coated.b * 1.25f);
+                }
                 _ragePropBlock.SetColor("_Color", coated);
                 r.SetPropertyBlock(_ragePropBlock);
             }
@@ -1423,6 +1449,8 @@ namespace ClashRoyale.Units
         private void UpdateStatusTimers()
         {
             if (_freezeTimer > 0f) _freezeTimer = Mathf.Max(0f, _freezeTimer - Time.deltaTime);
+            if (_visualFreezeTimer > 0f) _visualFreezeTimer = Mathf.Max(0f, _visualFreezeTimer - Time.deltaTime);
+            if (_visualSlowTimer > 0f) _visualSlowTimer = Mathf.Max(0f, _visualSlowTimer - Time.deltaTime);
             if (_slowTimer > 0f) _slowTimer = Mathf.Max(0f, _slowTimer - Time.deltaTime);
             if (_rageTimer > 0f)
             {
