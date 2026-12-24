@@ -28,8 +28,15 @@ namespace ClashRoyale.CameraSystem
 
         // Mouse-wheel zoom, three stepped levels used in both camera modes:
         // 0 = none (normal), 1 = medium, 2 = max zoom-in (FOV-based, see GetZoomFov).
-        // Leaving first person always resets back to level 0.
+        // In the overview the zoom is centred on the mouse ground point (clamped so
+        // the zoomed view stays inside the arena). Leaving first person resets to 0.
         private int _zoomLevel;
+        private Vector3 _zoomTarget;
+        // True after a zoom-out step: the mouse anchor is abandoned and the view
+        // returns to the default framing (no clamp-shift applied in LateUpdate).
+        private bool _zoomAtDefaultCentre = true;
+        // Last default overview view centre from LateUpdate (zoom-out returns here).
+        private Vector3 _lastViewCentre;
 
         private Transform _firstPersonTarget;
         private float _fpPitch;
@@ -62,15 +69,48 @@ namespace ClashRoyale.CameraSystem
         private void Update()
         {
             float wheel = Input.GetAxis("Mouse ScrollWheel");
-            if (wheel > 0.01f && _zoomLevel < 2)
+            if (wheel > 0.01f) StepZoom(1);
+            else if (wheel < -0.01f) StepZoom(-1);
+        }
+
+        private void StepZoom(int direction)
+        {
+            if (direction > 0 && _zoomLevel < 2)
             {
                 _zoomLevel++;
+                // Zoom in centres on the mouse ground point.
+                if (!IsFirstPerson) CaptureZoomTargetFromMouse();
                 ApplyZoomFov();
             }
-            else if (wheel < -0.01f && _zoomLevel > 0)
+            else if (direction < 0 && _zoomLevel > 0)
             {
                 _zoomLevel--;
+                // Plain basic zoom-out: abandon the mouse anchor entirely and go
+                // back to the normal overview framing (no clamp-shift in LateUpdate,
+                // and drop SmoothDamp velocity so the camera doesn't keep drifting
+                // toward the old zoom point while unzooming).
+                if (!IsFirstPerson)
+                {
+                    _zoomTarget = _lastViewCentre;
+                    _zoomAtDefaultCentre = true;
+                    _velocity = Vector3.zero;
+                }
                 ApplyZoomFov();
+            }
+        }
+
+        /// <summary>Ground point under the mouse cursor - the overview zoom centres there.</summary>
+        private void CaptureZoomTargetFromMouse()
+        {
+            if (_camera == null) return;
+            if (_arenaGrid == null) _arenaGrid = FindAnyObjectByType<ClashRoyale.Grid.ArenaGrid>();
+            float planeY = _arenaGrid != null ? _arenaGrid.transform.position.y : 0f;
+            var plane = new Plane(Vector3.up, new Vector3(0f, planeY, 0f));
+            Ray ray = _camera.ScreenPointToRay(Input.mousePosition);
+            if (plane.Raycast(ray, out float enter))
+            {
+                _zoomTarget = ray.GetPoint(enter);
+                _zoomAtDefaultCentre = false;
             }
         }
 
@@ -160,7 +200,36 @@ namespace ClashRoyale.CameraSystem
             // Oblique overview at the original 63.5 degree pitch, framed closer: the whole
             // green playfield stays above the bottom HUD (grey outer edges may hide under it).
             Quaternion desiredRotation = Quaternion.Euler(OverviewPitch, 0f, 0f);
-            Vector3 desiredPosition = TryComputeObliqueFraming(out Vector3 framed) ? framed : overviewPosition;
+            Vector3 desiredPosition = overviewPosition;
+            if (TryComputeObliqueFraming(out Vector3 framed, out Vector3 viewCentre, out float groundSpan))
+            {
+                _lastViewCentre = viewCentre;
+                desiredPosition = framed;
+                if (_zoomLevel > 0 && _arenaGrid != null && !_zoomAtDefaultCentre)
+                {
+                    // Shift the framing so the view centres on the mouse zoom target,
+                    // clamped so the zoomed visible span stays inside the arena.
+                    float factor = Mathf.Tan(GetZoomFov() * 0.5f * Mathf.Deg2Rad)
+                        / Mathf.Tan(OverviewFov * 0.5f * Mathf.Deg2Rad);
+                    float tile = _arenaGrid.TileSize;
+                    float halfArenaW = _arenaGrid.Width * tile * 0.5f;
+                    float halfArenaD = _arenaGrid.Height * tile * 0.5f;
+                    float halfVisDepth = groundSpan * factor * 0.5f;
+                    float halfVisWidth = (_arenaGrid.Width * tile + 1.5f) * factor * 0.5f;
+                    Vector3 centre = _arenaGrid.transform.position;
+                    Vector3 target = _zoomTarget;
+                    target.x = ClampInside(target.x,
+                        centre.x - halfArenaW + halfVisWidth,
+                        centre.x + halfArenaW - halfVisWidth, centre.x);
+                    target.z = ClampInside(target.z,
+                        centre.z - halfArenaD + halfVisDepth,
+                        centre.z + halfArenaD - halfVisDepth, centre.z);
+                    _zoomTarget = target;
+                    Vector3 shift = target - viewCentre;
+                    shift.y = 0f;
+                    desiredPosition = framed + shift;
+                }
+            }
             transform.position = Vector3.SmoothDamp(transform.position, desiredPosition, ref _velocity, overviewReturnSmoothTime);
             transform.rotation = Quaternion.Slerp(transform.rotation, desiredRotation, Time.deltaTime * 10f);
         }
@@ -172,9 +241,16 @@ namespace ClashRoyale.CameraSystem
         /// edges themselves may slide underneath it), and the camera is placed behind/above
         /// that centre along the view axis.
         /// </summary>
-        private bool TryComputeObliqueFraming(out Vector3 desiredPosition)
+        private static float ClampInside(float value, float min, float max, float centre)
+        {
+            return min > max ? centre : Mathf.Clamp(value, min, max);
+        }
+
+        private bool TryComputeObliqueFraming(out Vector3 desiredPosition, out Vector3 viewCentre, out float groundSpanOut)
         {
             desiredPosition = Vector3.zero;
+            viewCentre = Vector3.zero;
+            groundSpanOut = 0f;
             if (_arenaGrid == null) _arenaGrid = FindAnyObjectByType<ClashRoyale.Grid.ArenaGrid>();
             if (_arenaGrid == null || _camera == null) return false;
 
@@ -203,7 +279,8 @@ namespace ClashRoyale.CameraSystem
 
             float pitchRad = OverviewPitch * Mathf.Deg2Rad;
             Vector3 centre = _arenaGrid.transform.position;
-            Vector3 viewCentre = new Vector3(centre.x, centre.y, centre.z + centreZLocal);
+            viewCentre = new Vector3(centre.x, centre.y, centre.z + centreZLocal);
+            groundSpanOut = groundSpan;
             desiredPosition = viewCentre + new Vector3(0f, Mathf.Sin(pitchRad), -Mathf.Cos(pitchRad)) * dist;
             return true;
         }
