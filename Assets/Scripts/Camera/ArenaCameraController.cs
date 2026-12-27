@@ -26,10 +26,11 @@ namespace ClashRoyale.CameraSystem
         [SerializeField] private float firstPersonFov = 70f;
         [SerializeField] private float overviewFov = 50f;
 
-        // Mouse-wheel zoom, three stepped levels used in both camera modes:
+        // Mouse-wheel zoom, three stepped levels used in the overview camera only:
         // 0 = none (normal), 1 = medium, 2 = max zoom-in (FOV-based, see GetZoomFov).
         // In the overview the zoom is centred on the mouse ground point (clamped so
-        // the zoomed view stays inside the arena). Leaving first person resets to 0.
+        // the zoomed view stays inside the arena). First person has a fixed FOV and
+        // ignores the wheel; entering/leaving first person resets back to 0.
         private int _zoomLevel;
         private Vector3 _zoomTarget;
         // True after a zoom-out step: the mouse anchor is abandoned and the view
@@ -63,11 +64,15 @@ namespace ClashRoyale.CameraSystem
             _fpPunchPitch = 0f;
             _fpPunchYaw = 0f;
             _fpPunchRoll = 0f;
+            // First person always uses the fixed first-person FOV - drop any overview zoom.
+            _zoomLevel = 0;
             ApplyZoomFov();
         }
 
         private void Update()
         {
+            // Zoom (mouse wheel) is an overview-only feature; first person has no zoom.
+            if (IsFirstPerson) return;
             float wheel = Input.GetAxis("Mouse ScrollWheel");
             if (wheel > 0.01f) StepZoom(1);
             else if (wheel < -0.01f) StepZoom(-1);
@@ -75,6 +80,7 @@ namespace ClashRoyale.CameraSystem
 
         private void StepZoom(int direction)
         {
+            if (IsFirstPerson) return;
             if (direction > 0 && _zoomLevel < 2)
             {
                 _zoomLevel++;
@@ -114,14 +120,13 @@ namespace ClashRoyale.CameraSystem
             }
         }
 
-        /// <summary>Current FOV for the active zoom level in the active camera mode.</summary>
+        /// <summary>Current FOV for the active zoom level in the active camera mode.
+        /// First person is always fixed (no zoom).</summary>
         private float GetZoomFov()
         {
             if (IsFirstPerson)
             {
-                return _zoomLevel <= 0 ? firstPersonFov
-                    : _zoomLevel == 1 ? firstPersonFov * 0.74f
-                    : firstPersonFov * 0.51f;
+                return firstPersonFov;
             }
             return _zoomLevel <= 0 ? OverviewFov
                 : _zoomLevel == 1 ? 46f

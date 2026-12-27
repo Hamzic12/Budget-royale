@@ -61,6 +61,7 @@ namespace ClashRoyale.Player
         private Material _hoverRingMat;
         private UnitController _hoveredUnit;
         public UnitController HoveredUnit => _hoveredUnit;
+        private readonly List<Renderer> _hoverRendererBuffer = new List<Renderer>();
         private Transform _vmCastOrb;
         private float _vmCastOrbBaseScale = 1f;
         private string _viewModelUnitName;
@@ -1123,6 +1124,36 @@ namespace ClashRoyale.Player
                     if (hits[i].distance < closestDist)
                     {
                         closestDist = hits[i].distance;
+                        unit = candidate;
+                    }
+                }
+            }
+
+            if (unit != null) return true;
+
+            // Fallback when the physics ray missed: flyers like the Balloon sit high above
+            // their ground-root capsule (visualRoot at y=1.35), so clicking the balloon
+            // itself (or hovering it) must hit the actual visual mesh bounds. Test the
+            // renderer bounds of every friendly possessable unit and pick the nearest hit.
+            float rendererClosest = float.MaxValue;
+            List<UnitController> active = UnitController.ActiveUnits;
+            for (int i = 0; i < active.Count; i++)
+            {
+                UnitController candidate = active[i];
+                if (candidate == null || !candidate.IsPossessable || candidate.Team != TeamSide.Player) continue;
+                if (!candidate.gameObject.activeInHierarchy) continue;
+
+                _hoverRendererBuffer.Clear();
+                candidate.GetComponentsInChildren(false, _hoverRendererBuffer);
+                for (int r = 0; r < _hoverRendererBuffer.Count; r++)
+                {
+                    Renderer renderer = _hoverRendererBuffer[r];
+                    if (renderer == null || !renderer.enabled || !renderer.gameObject.activeInHierarchy) continue;
+                    if (!(renderer is MeshRenderer) && !(renderer is SkinnedMeshRenderer)) continue;
+                    if (!renderer.bounds.IntersectRay(ray, out float dist)) continue;
+                    if (dist < rendererClosest)
+                    {
+                        rendererClosest = dist;
                         unit = candidate;
                     }
                 }
