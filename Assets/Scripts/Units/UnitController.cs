@@ -23,6 +23,10 @@ namespace ClashRoyale.Units
 
         // Mega Knight covers the jump distance at this speed (tiles per second).
         private const float MegaKnightJumpSpeed = 4f;
+        // Deploy entrance: he drops from above the arena onto the deploy tile.
+        private const float MegaKnightDeployDropHeight = 5.2f;
+        private const float MegaKnightDeployDropDuration = 0.5f;
+        private const float MegaKnightLandSquashDuration = 0.26f;
         // A Mega Knight slam fills almost the whole attack cycle; this is the beat of rest left over.
         // Melee attack animations span the whole cooldown minus this rest beat at the end.
         private const float AttackRestSeconds = 0.2f;
@@ -90,6 +94,10 @@ namespace ClashRoyale.Units
         private TowerController _lockedTower;
         private UnitController _spawnParent;
         private bool _isCommittedToTower;
+        // Lane this unit was deployed in: its tower target is that lane's Princess Tower
+        // (then the King, then the other Princess). Prevents troops from crossing the
+        // whole arena to hunt the other lane's tower once their own Princess falls.
+        private LaneSide _laneSide = LaneSide.Right;
 
         private GameObject _possessPromptRoot;
         private Camera _mainCamera;
@@ -124,6 +132,9 @@ namespace ClashRoyale.Units
         private float _jumpElapsed;
         private float _jumpDuration;
         private bool _jumpDealsImpactDamage;
+        private bool _jumpIsDeployDrop;
+        private float _jumpGroundY;
+        private float _landSquashTimer;
         private float _jumpCooldownTimer;
         private float _riverJumpCooldown;
         private float _stuckTimer;
@@ -300,6 +311,8 @@ namespace ClashRoyale.Units
         {
             team = ownerTeam;
             stats = unitStats;
+            // Lane is fixed by the deploy position for the unit's whole life.
+            _laneSide = transform.position.x < 0f ? LaneSide.Left : LaneSide.Right;
 
             if (_health == null) _health = GetComponent<HealthComponent>();
             if (_agent == null) _agent = GetComponent<NavMeshAgent>();
@@ -328,13 +341,38 @@ namespace ClashRoyale.Units
             if (triggerSpawnEffects && stats != null && stats.spawnOrJumpDamage > 0f)
             {
                 float radius = stats.splashRadius > 0f ? stats.splashRadius : 1.5f;
-                SimpleProjectile.ApplySplashDamage(transform.position, radius, stats.spawnOrJumpDamage, team, stats.targetType);
-                SpellEffect.SpawnFlashRing(transform.position, radius, stats.cardTint, 0.25f);
                 if (IsMegaKnight)
                 {
-                    // Preview the smash radius on the ground as he drops in.
-                    SplashIndicator.Spawn(transform.position, radius, new Color(1f, 0.5f, 0.12f));
-                    ApplyRadialPushback(transform.position, radius, 1.0f);
+                    // Mega Knight deploy entrance: he drops from the sky onto the tile.
+                    // Show the smash radius on the ground right away, then deal the splash
+                    // damage, flash ring and radial pushback in UpdateJump when he lands.
+                    Vector3 ground = transform.position;
+                    SplashIndicator.Spawn(ground, radius, new Color(1f, 0.5f, 0.12f));
+                    _spawnAnimTimer = 0f;
+                    _landSquashTimer = 0f;
+                    _jumpGroundY = ground.y;
+                    _jumpIsDeployDrop = true;
+                    _isJumping = true;
+                    _hasNavDestination = false;
+                    _jumpStart = new Vector3(ground.x, ground.y + MegaKnightDeployDropHeight, ground.z);
+                    _jumpEnd = ground;
+                    _jumpDuration = MegaKnightDeployDropDuration;
+                    _jumpElapsed = 0f;
+                    _jumpDealsImpactDamage = true;
+                    // Preserve the post-landing deploy beat: the stun counts down while
+                    // airborne, so extend it by the drop duration.
+                    _freezeTimer = Mathf.Max(_freezeTimer, 0.7f + MegaKnightDeployDropDuration);
+                    transform.position = _jumpStart;
+                    if (_agent != null && _agent.enabled)
+                    {
+                        _agent.ResetPath();
+                        _agent.enabled = false;
+                    }
+                }
+                else
+                {
+                    SimpleProjectile.ApplySplashDamage(transform.position, radius, stats.spawnOrJumpDamage, team, stats.targetType);
+                    SpellEffect.SpawnFlashRing(transform.position, radius, stats.cardTint, 0.25f);
                 }
             }
         }
@@ -426,6 +464,9 @@ namespace ClashRoyale.Units
                 _agent.radius = Mathf.Clamp(stats.EffectiveCollisionRadius, 0.2f, 0.35f);
                 _agent.height = 1.5f;
                 _agent.stoppingDistance = Mathf.Max(0.25f, stats.attackRange * 0.8f);
+                // Hardening: only the baked walkable ground surface (area 0) is navigable,
+                // so agents can never path onto wall tops or other decoration.
+                _agent.areaMask = 1;
             }
         }
 
@@ -642,15 +683,29 @@ namespace ClashRoyale.Units
             float dt = Time.deltaTime;
 
             // Spawn pop-in (ease-out-back scale).
+            float baseScale = 1f;
             if (_spawnAnimTimer > 0f)
             {
                 _spawnAnimTimer -= dt;
                 float t = 1f - Mathf.Clamp01(_spawnAnimTimer / 0.28f);
-                model.localScale = Vector3.one * Mathf.Max(0.01f, EaseOutBack(t));
+                baseScale = Mathf.Max(0.01f, EaseOutBack(t));
+            }
+
+            // Landing squash for the Mega Knight's deploy drop (and jump landings):
+            // momentary XZ bulge + Y flatten that eases back to normal.
+            if (_landSquashTimer > 0f)
+            {
+                _landSquashTimer = Mathf.Max(0f, _landSquashTimer - dt);
+                float st = 1f - _landSquashTimer / MegaKnightLandSquashDuration;
+                float squash = Mathf.Sin(Mathf.Clamp01(st) * Mathf.PI) * 0.24f;
+                model.localScale = new Vector3(
+                    baseScale * (1f + squash * 0.55f),
+                    baseScale * (1f - squash),
+                    baseScale * (1f + squash * 0.55f));
             }
             else
             {
-                model.localScale = Vector3.one;
+                model.localScale = Vector3.one * baseScale;
             }
 
             bool heavy = IsHeavyWalker;
@@ -709,7 +764,9 @@ namespace ClashRoyale.Units
             float recovery = pose.Recovery;
 
             // Mega Knight jump: crouch on takeoff, arms raised overhead mid-air.
-            bool megaJumping = _isJumping && stats.unitName == "Mega Knight";
+            // Deploy drop is the aerial entrance variant (no takeoff crouch; starts in the air).
+            bool megaDeployDrop = _isJumping && _jumpIsDeployDrop && stats.unitName == "Mega Knight";
+            bool megaJumping = _isJumping && !_jumpIsDeployDrop && stats.unitName == "Mega Knight";
             float crouch = 0f;
             if (megaJumping && JumpProgress < 0.15f) crouch = JumpProgress / 0.15f;
 
@@ -727,7 +784,35 @@ namespace ClashRoyale.Units
             {
                 float armX;
                 float armZ;
-                if (megaJumping)
+                if (megaDeployDrop)
+                {
+                    // Falling entrance: haul both maces high overhead, then slam them down
+                    // in front right as he touches down (damage lands on touchdown).
+                    float jt = JumpProgress;
+                    if (jt < 0.72f)
+                    {
+                        float k = ProceduralAnim.EaseOutCubic(jt / 0.72f);
+                        armX = Mathf.Lerp(-70f, -168f, k);
+                        armZ = Mathf.Lerp(10f, 34f, k);
+                    }
+                    else
+                    {
+                        float k = ProceduralAnim.EaseInCubic((jt - 0.72f) / 0.28f);
+                        armX = Mathf.Lerp(-168f, -38f, k);
+                        armZ = Mathf.Lerp(34f, 0f, k);
+                    }
+                    bodyPitch += -6f * Mathf.Sin(jt * Mathf.PI);
+                }
+                else if (_landSquashTimer > 0f)
+                {
+                    // Impact recovery: hold the slammed maces low, then ease back to rest
+                    // while the body recovers from the landing squash.
+                    float k = ProceduralAnim.EaseOutCubic(1f - Mathf.Clamp01(_landSquashTimer / MegaKnightLandSquashDuration));
+                    armX = Mathf.Lerp(-38f, 0f, k);
+                    armZ = 0f;
+                    bodyDip -= 0.08f * Mathf.Sin(k * Mathf.PI);
+                }
+                else if (megaJumping)
                 {
                     float jt = JumpProgress;
                     if (jt < 0.15f)
@@ -2050,6 +2135,10 @@ namespace ClashRoyale.Units
             if (_lockedTower != null && _lockedTower.IsAlive) { bestTower = _lockedTower; bestTowerScore = lockedTowerDist; }
             if (nearestTower != null && towerDist < bestTowerScore - 0.01f) { bestTower = nearestTower; bestTowerScore = towerDist; }
 
+            // Nearest valid target wins (troop centre distance vs tower edge distance):
+            // a defender that is already there and closer than the tower is fought first;
+            // once the troop is inside tower attack range it commits to the tower and
+            // stays on it (see _isCommittedToTower above).
             if (bestUnit != null && (bestTower == null || bestUnitScore < bestTowerScore))
             {
                 _lockedUnit = bestUnit;
@@ -2198,11 +2287,11 @@ namespace ClashRoyale.Units
 
         private void BeginUnstuckSteer()
         {
-            // Steer sideways to the nearest lane first, then let normal NavMesh pathing take over.
-            // No teleport-style pushes: the unit walks around the obstacle on its own.
-            TowerController tower = FindNearestEnemyTower(out float _);
-            float destX = tower != null ? tower.transform.position.x : transform.position.x;
-            float laneX = destX >= transform.position.x ? 5.5f : -5.5f;
+            // Steer sideways to the NEAREST lane first, then let normal NavMesh pathing take
+            // over. No teleport-style pushes: the unit walks around the obstacle on its own.
+            // (The old tower-direction choice sent units east of the right tower all the
+            // way across the arena to x=-5.5 - looking like they hunted off to the other side.)
+            float laneX = transform.position.x < 0f ? -5.5f : 5.5f;
             _unstuckDestination = new Vector3(laneX, transform.position.y, transform.position.z);
             _unstuckTimer = 2f;
             _unstuckCooldown = 3f;
@@ -2275,6 +2364,9 @@ namespace ClashRoyale.Units
             _hasNavDestination = false;
             _jumpStart = transform.position;
             _jumpEnd = targetPos;
+            _jumpGroundY = transform.position.y;
+            _jumpIsDeployDrop = false;
+            _landSquashTimer = 0f;
             _jumpDuration = Mathf.Max(0.15f, duration);
             _jumpElapsed = 0f;
             _jumpDealsImpactDamage = impactDamage;
@@ -2292,28 +2384,49 @@ namespace ClashRoyale.Units
         {
             _jumpElapsed += Time.deltaTime;
             float t = Mathf.Clamp01(_jumpElapsed / _jumpDuration);
-            Vector3 pos = Vector3.Lerp(_jumpStart, _jumpEnd, t);
-            float arc = Mathf.Sin(t * Mathf.PI) * 1.25f;
-            pos.y = _jumpStart.y + arc;
-            transform.position = pos;
-            if (IsPossessed && _rb != null)
+            if (_jumpIsDeployDrop)
             {
-                // Keep the FP rigidbody glued to the arc (FixedUpdate zeroes its
-                // velocity while jumping, but position must follow the transform).
-                _rb.position = pos;
-                _rb.linearVelocity = Vector3.zero;
+                // Mega Knight deploy entrance: accelerating free-fall straight down.
+                float fall = t * t;
+                Vector3 dropPos = Vector3.Lerp(_jumpStart, _jumpEnd, fall);
+                transform.position = dropPos;
+                if (IsPossessed && _rb != null)
+                {
+                    _rb.position = dropPos;
+                    _rb.linearVelocity = Vector3.zero;
+                }
+            }
+            else
+            {
+                Vector3 pos = Vector3.Lerp(_jumpStart, _jumpEnd, t);
+                float arc = Mathf.Sin(t * Mathf.PI) * 1.25f;
+                pos.y = _jumpStart.y + arc;
+                transform.position = pos;
+                if (IsPossessed && _rb != null)
+                {
+                    // Keep the FP rigidbody glued to the arc (FixedUpdate zeroes its
+                    // velocity while jumping, but position must follow the transform).
+                    _rb.position = pos;
+                    _rb.linearVelocity = Vector3.zero;
+                }
             }
 
             if (t >= 1f)
             {
                 _isJumping = false;
+                bool wasDeployDrop = _jumpIsDeployDrop;
+                _jumpIsDeployDrop = false;
                 Vector3 land = _jumpEnd;
-                land.y = _jumpStart.y;
-                if (NavMesh.SamplePosition(land, out NavMeshHit hit, 1.5f, NavMesh.AllAreas))
+                land.y = wasDeployDrop ? _jumpGroundY : _jumpStart.y;
+                if (!wasDeployDrop && NavMesh.SamplePosition(land, out NavMeshHit hit, 1.5f, NavMesh.AllAreas))
                 {
                     land = hit.position;
                 }
                 transform.position = land;
+                if (wasDeployDrop)
+                {
+                    _landSquashTimer = MegaKnightLandSquashDuration;
+                }
 
                 if (_iceExplosionOnLand)
                 {
@@ -2576,26 +2689,46 @@ namespace ClashRoyale.Units
             return Mathf.Max(1, unitStats.footprintTiles) * _tileSize * 0.5f;
         }
 
+        /// <summary>
+        /// Tower target by lane, CR-style: this unit's own-lane Princess Tower first,
+        /// then the King Tower, then (only if the King is gone) the other Princess.
+        /// Picking purely by edge distance made troops cross the entire arena to hunt
+        /// the other lane's Princess once their own fell (e.g. after a left Princess
+        /// died, a left-lane Elite at centre-north latched onto the right Princess
+        /// instead of the much closer King).
+        /// </summary>
         private TowerController FindNearestEnemyTower(out float bestDistance)
         {
-            TowerController best = null;
-            float bestDistSq = float.MaxValue;
+            TowerController lanePrincess = null;
+            TowerController otherPrincess = null;
+            TowerController king = null;
 
             for (int i = 0; i < TowerController.ActiveTowers.Count; i++)
             {
                 TowerController tower = TowerController.ActiveTowers[i];
                 if (tower == null || !tower.IsAlive || tower.Team == team) continue;
 
-                Vector3 closest = tower.GetClosestPoint(transform.position);
-                float distSq = FlatDistanceSq(transform.position, closest);
-                if (distSq < bestDistSq)
+                if (tower.IsKingTower)
                 {
-                    bestDistSq = distSq;
-                    best = tower;
+                    king = tower;
+                }
+                else if ((tower.transform.position.x < 0f) == (_laneSide == LaneSide.Left))
+                {
+                    lanePrincess = tower;
+                }
+                else
+                {
+                    otherPrincess = tower;
                 }
             }
 
-            bestDistance = best != null ? Mathf.Sqrt(bestDistSq) : float.MaxValue;
+            TowerController best = lanePrincess != null ? lanePrincess
+                : king != null ? king
+                : otherPrincess;
+
+            bestDistance = best != null
+                ? FlatDistance(transform.position, best.GetClosestPoint(transform.position))
+                : float.MaxValue;
             return best;
         }
 

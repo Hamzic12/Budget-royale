@@ -48,14 +48,17 @@ namespace ClashRoyale.Units
             {
                 // Authored ~0.92 wide; scale to the building footprint (world size kept
                 // exact even under scaled ghost roots via the parent counter-scale).
+                // The 0.64 factor (was 0.8) makes the Cannon model 20% smaller so it sits
+                // comfortably inside its 3x3 footprint / pocket deployment zone.
                 float parentScale = Mathf.Max(0.01f, Mathf.Abs(visualRoot.lossyScale.x));
-                fbx.transform.localScale = Vector3.one * (footprintWorldSize * 0.8f / parentScale);
+                fbx.transform.localScale = Vector3.one * (footprintWorldSize * 0.64f / parentScale);
                 turret = FindDeep(fbx.transform, "Turret");
                 return;
             }
 
             // Dimensions below are authored for a 2x2 footprint (2 world units).
-            float u = Mathf.Max(0.5f, footprintWorldSize) * 0.5f;
+            // The extra 0.8 keeps the primitive Cannon 20% smaller like the FBX factor above.
+            float u = Mathf.Max(0.5f, footprintWorldSize) * 0.5f * 0.8f;
 
             CreatePrimitive(PrimitiveType.Cube, "CannonPlinth", visualRoot,
                 new Vector3(0f, 0.11f * u, 0f),

@@ -277,19 +277,50 @@ namespace ClashRoyale.Grid
             var triangles = new List<int>();
 
             float half = arenaGrid.TileSize * 0.48f;
-            // Red runs from the start of the river/bridges on the viewer's side all the way
-            // into enemy territory (pocket tiles that are deployable stay clear).
+            // Red runs from the viewer's side of the river all the way into enemy territory
+            // (pocket tiles that are deployable stay clear). River/bridge tiles are never
+            // painted red: the river itself is not "forbidden ground" (nobody - ground or
+            // flying - may deploy onto it; CanDeployAt keeps it blocked).
             int yMin = activeTeam == TeamSide.Player ? arenaGrid.RiverStartRow : 0;
             int yMaxExclusive = activeTeam == TeamSide.Player ? arenaGrid.Height : arenaGrid.RiverEndRow + 1;
+
+            // A tile stays clear when ANY valid placement covers it (union of all valid
+            // footprints), not only when a footprint anchored exactly on that tile fits.
+            // The allowance therefore looks identical for 1x1 troops and 3x3 buildings
+            // (the whole footprint must still lie inside the allowed area - the ghost
+            // clamp + CanDeployFootprint enforce that), while edge origins of a 3x3 that
+            // would spill out of the pocket no longer paint pocket tiles red.
+            var covered = new bool[arenaGrid.Width, arenaGrid.Height];
+            for (int y = yMin; y < yMaxExclusive; y++)
+            {
+                for (int x = 0; x < arenaGrid.Width; x++)
+                {
+                    Vector2Int origin = new Vector2Int(x, y);
+                    bool valid = card.category == CardCategory.Building
+                        ? arenaGrid.CanDeployFootprint(origin, activeTeam, footprint)
+                        : arenaGrid.CanDeployAt(origin, activeTeam);
+                    if (!valid) continue;
+                    int fn = card.category == CardCategory.Building ? footprint : 1;
+                    for (int dx = 0; dx < fn; dx++)
+                    {
+                        for (int dy = 0; dy < fn; dy++)
+                        {
+                            int cx = x + dx, cy = y + dy;
+                            if (cx >= 0 && cx < arenaGrid.Width && cy >= 0 && cy < arenaGrid.Height)
+                                covered[cx, cy] = true;
+                        }
+                    }
+                }
+            }
+
             for (int y = yMin; y < yMaxExclusive; y++)
             {
                 for (int x = 0; x < arenaGrid.Width; x++)
                 {
                     Vector2Int coords = new Vector2Int(x, y);
-                    bool valid = card.category == CardCategory.Building
-                        ? arenaGrid.CanDeployFootprint(coords, activeTeam, footprint)
-                        : arenaGrid.CanDeployAt(coords, activeTeam);
-                    if (valid) continue;
+                    ArenaTile tile = arenaGrid.GetTile(coords);
+                    if (tile != null && (tile.Type == TileType.River || tile.Type == TileType.Bridge)) continue;
+                    if (covered[x, y]) continue;
 
                     Vector3 worldCenter = arenaGrid.GridToWorld(coords, 0.12f);
                     Vector3 localCenter = arenaGrid.transform.InverseTransformPoint(worldCenter);
@@ -439,6 +470,51 @@ namespace ClashRoyale.Grid
             rend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         }
 
+        /// <summary>Filled cone/disc fan (radius as given) used as the very translucent
+        /// white fill between the Cannon and its range ring. Drawn with emission so it
+        /// stays pure white under any arena lighting; alpha keeps it barely visible.</summary>
+        private void AddRangeFill(string fillName, float diameter, float y, float alpha)
+        {
+            const int segments = 64;
+            float radius = diameter * 0.5f;
+            var vertices = new System.Collections.Generic.List<Vector3>();
+            var normals = new System.Collections.Generic.List<Vector3>();
+            var triangles = new System.Collections.Generic.List<int>();
+            vertices.Add(Vector3.zero);
+            normals.Add(Vector3.up);
+            for (int i = 0; i <= segments; i++)
+            {
+                float a = i / (float)segments * Mathf.PI * 2f;
+                vertices.Add(new Vector3(Mathf.Cos(a) * radius, 0f, Mathf.Sin(a) * radius));
+                normals.Add(Vector3.up);
+            }
+            for (int i = 1; i <= segments; i++)
+            {
+                triangles.Add(0);
+                triangles.Add(i + 1);
+                triangles.Add(i);
+            }
+            var mesh = new Mesh { name = fillName + "Mesh" };
+            mesh.SetVertices(vertices);
+            mesh.SetNormals(normals);
+            mesh.SetTriangles(triangles, 0);
+            mesh.RecalculateBounds();
+
+            GameObject fill = new GameObject(fillName);
+            fill.transform.SetParent(_ghostRoot.transform, false);
+            fill.transform.localPosition = new Vector3(0f, y, 0f);
+            fill.AddComponent<MeshFilter>().sharedMesh = mesh;
+            Renderer rend = fill.AddComponent<MeshRenderer>();
+            Material fillMat = CreateTransparentMaterial(new Color(1f, 1f, 1f, alpha), 3090);
+            fillMat.SetInt("_Cull", (int)UnityEngine.Rendering.CullMode.Off);
+            fillMat.SetFloat("_Glossiness", 0f);
+            fillMat.SetColor("_SpecColor", Color.black);
+            fillMat.EnableKeyword("_EMISSION");
+            fillMat.SetColor("_EmissionColor", Color.white);
+            rend.sharedMaterial = fillMat;
+            rend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        }
+
         private void RebuildPlacementGhost(UnitStats card)
         {
             _ghostCard = card;
@@ -520,12 +596,16 @@ namespace ClashRoyale.Grid
             }
 
             // Cannon: attack-range indicator in the placement preview only, so the deployer
-            // can see whether the spot reaches the lanes/enemies. Only a crisp, fully opaque
-            // white ring at the perimeter - no white disc/fill inside it.
+            // can see whether the spot reaches the lanes/enemies. A thin crisp opaque white
+            // ring marks the perimeter, with a barely-visible translucent white fill between
+            // the cannon and the ring. The fill sits just below the rim (and above tile tops)
+            // to avoid z-fighting.
             if (card.category == CardCategory.Building && card.attackRange > 0f)
             {
+                const float rimInnerRatio = 0.955f;
                 float diameter = card.attackRange * 2f / Mathf.Max(0.01f, card.visualScale);
-                AddRangeRing("CannonRangeRim", diameter, 0.90f, 0.05f, 1f);
+                AddRangeFill("CannonRangeFill", diameter * (rimInnerRatio + 0.01f), 0.048f, 0.07f);
+                AddRangeRing("CannonRangeRim", diameter, rimInnerRatio, 0.06f, 1f);
             }
 
             _ghostRoot.SetActive(false);

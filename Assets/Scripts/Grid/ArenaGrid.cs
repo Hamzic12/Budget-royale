@@ -36,11 +36,6 @@ namespace ClashRoyale.Grid
         private bool _enemyLeftPocketUnlocked;
         private bool _enemyRightPocketUnlocked;
 
-        // Tower footprints freed by FreeTowerFootprint: deployable by the attacker too.
-        private readonly HashSet<Vector2Int> _freedTowerTiles = new HashSet<Vector2Int>();
-        private readonly List<(TeamSide owner, int xMin, int xMax, int yMin, int yMax)> _freedTowerRects =
-            new List<(TeamSide, int, int, int, int)>();
-
         public int Width => width;
         public int Height => height;
         public float TileSize => tileSize;
@@ -148,6 +143,49 @@ namespace ClashRoyale.Grid
             return false;
         }
 
+        /// <summary>
+        /// The ONE deployment allowance as TILE rectangles (inclusive), identical for every
+        /// card regardless of footprint: the side's own half plus any unlocked pocket.
+        /// A placement is valid iff every tile of its footprint lies inside one of these
+        /// rectangles (and is buildable) - see CanDeployFootprint. The pocket is 4 rows
+        /// deep past the river on the unlocked lane's half.
+        /// </summary>
+        private List<(int xMin, int xMax, int yMin, int yMax)> GetAllowedTileRects(TeamSide side)
+        {
+            var rects = new List<(int, int, int, int)>();
+            int half = width / 2;
+            if (side == TeamSide.Player)
+            {
+                rects.Add((0, width - 1, 0, riverStartRow - 1));
+                if (_playerLeftPocketUnlocked)
+                    rects.Add((0, half - 1, RiverEndRow + 1, RiverEndRow + 4));
+                if (_playerRightPocketUnlocked)
+                    rects.Add((half, width - 1, RiverEndRow + 1, RiverEndRow + 4));
+            }
+            else if (side == TeamSide.Enemy)
+            {
+                rects.Add((0, width - 1, RiverEndRow + 1, height - 1));
+                if (_enemyLeftPocketUnlocked)
+                    rects.Add((0, half - 1, riverStartRow - 4, riverStartRow - 1));
+                if (_enemyRightPocketUnlocked)
+                    rects.Add((half, width - 1, riverStartRow - 4, riverStartRow - 1));
+            }
+            return rects;
+        }
+
+        /// <summary>True when the tile is inside the side's deployment allowance
+        /// (own half or an unlocked pocket), independent of any card footprint.</summary>
+        public bool IsInAllowedDeployArea(Vector2Int coords, TeamSide side)
+        {
+            if (side == TeamSide.Neutral || !IsInBounds(coords)) return false;
+            foreach (var r in GetAllowedTileRects(side))
+            {
+                if (coords.x >= r.xMin && coords.x <= r.xMax && coords.y >= r.yMin && coords.y <= r.yMax)
+                    return true;
+            }
+            return false;
+        }
+
         public bool CanDeployAt(Vector2Int coords, TeamSide side)
         {
             if (side == TeamSide.Neutral || !IsInBounds(coords))
@@ -156,45 +194,19 @@ namespace ClashRoyale.Grid
             }
 
             ArenaTile tile = GetTile(coords);
-            if (tile == null || !tile.IsBuildable)
+            if (tile == null)
             {
                 return false;
             }
 
-            // A destroyed tower's own spot is deployable (by its owner like any
-            // own-half tile, and by the attacker like an extended pocket).
-            if (_freedTowerTiles.Contains(coords)) return true;
-
-            if (side == TeamSide.Player)
+            // No deployment on the river strip for anyone - ground or flying. (The red
+            // forbidden overlay simply leaves the river unpainted.)
+            if (!tile.IsBuildable)
             {
-                if (coords.y < riverStartRow)
-                {
-                    return true;
-                }
-
-                // Clash Royale pocket rule: after destroying an enemy Princess Tower, the front corner pocket opens.
-                if (coords.y > RiverEndRow && coords.y <= RiverEndRow + 4)
-                {
-                    bool isLeftHalf = coords.x < width / 2;
-                    return isLeftHalf ? _playerLeftPocketUnlocked : _playerRightPocketUnlocked;
-                }
-
                 return false;
             }
 
-            // Enemy side
-            if (coords.y > RiverEndRow)
-            {
-                return true;
-            }
-
-            if (coords.y < riverStartRow && coords.y >= riverStartRow - 4)
-            {
-                bool isLeftHalf = coords.x < width / 2;
-                return isLeftHalf ? _enemyLeftPocketUnlocked : _enemyRightPocketUnlocked;
-            }
-
-            return false;
+            return IsInAllowedDeployArea(coords, side);
         }
 
         /// <summary>
@@ -228,32 +240,18 @@ namespace ClashRoyale.Grid
         public Vector2Int ClampToDeployableCoords(Vector2Int mouse, TeamSide side, int footprintTiles)
         {
             int n = Mathf.Max(1, footprintTiles);
-            int half = width / 2;
 
-            // Rects are (xMin, xMax, yMin, yMax) inclusive ranges for the footprint ORIGIN.
+            // Origin rects are derived from the shared TILE allowance rects by shrinking
+            // them by (n-1): a footprint is placeable exactly when all n x n of its tiles
+            // lie inside an allowed rectangle. This keeps the allowance identical for
+            // troops and 3x3 buildings alike - only the valid origins differ.
             var rects = new List<(int xMin, int xMax, int yMin, int yMax)>();
-            if (side == TeamSide.Player)
+            foreach (var t in GetAllowedTileRects(side))
             {
-                rects.Add((0, width - n, 0, riverStartRow - n));
-                if (IsPocketUnlocked(side, LaneSide.Left))
-                    rects.Add((0, half - n, RiverEndRow + 1, RiverEndRow + 5 - n));
-                if (IsPocketUnlocked(side, LaneSide.Right))
-                    rects.Add((half, width - n, RiverEndRow + 1, RiverEndRow + 5 - n));
-            }
-            else
-            {
-                rects.Add((0, width - n, RiverEndRow + 1, height - n));
-                if (IsPocketUnlocked(side, LaneSide.Left))
-                    rects.Add((0, half - n, riverStartRow - 4, riverStartRow - n));
-                if (IsPocketUnlocked(side, LaneSide.Right))
-                    rects.Add((half, width - n, riverStartRow - 4, riverStartRow - n));
-            }
-
-            // Freed enemy tower spots act as extra pocket rects for the attacker.
-            foreach (var r in _freedTowerRects)
-            {
-                if (r.owner == side) continue;
-                rects.Add((r.xMin, r.xMax - (n - 1), r.yMin, r.yMax - (n - 1)));
+                int xMax = t.xMax - (n - 1);
+                int yMax = t.yMax - (n - 1);
+                if (t.xMin <= xMax && t.yMin <= yMax)
+                    rects.Add((t.xMin, xMax, t.yMin, yMax));
             }
 
             Vector2Int best = mouse;
@@ -327,13 +325,14 @@ namespace ClashRoyale.Grid
 
         /// <summary>
         /// Frees a destroyed Princess Tower's footprint: its TowerSlot tiles become
-        /// plain grass again, so the spot is deployable/walkable like any own-half tile
-        /// (pocket rules still gate the enemy side). Called on tower death.
+        /// plain grass again, so the spot is walkable and deployable by its owner on
+        /// their own half like any other tile. The enemy side stays gated by the normal
+        /// pocket rules (destroying a tower never makes its spot deployable to the attacker).
+        /// Called on tower death.
         /// </summary>
         public void FreeTowerFootprint(TeamSide side, LaneSide lane)
         {
             EnsureInitialized();
-            int xMin = int.MaxValue, xMax = int.MinValue, yMin = int.MaxValue, yMax = int.MinValue;
             for (int x = 0; x < width; x++)
             {
                 for (int y = 0; y < height; y++)
@@ -349,12 +348,8 @@ namespace ClashRoyale.Grid
                     if (isLeft != (lane == LaneSide.Left)) continue;
                     tile.SetType(TileType.Grass, side);
                     tile.Occupant = null;
-                    _freedTowerTiles.Add(new Vector2Int(x, y));
-                    xMin = Mathf.Min(xMin, x); xMax = Mathf.Max(xMax, x);
-                    yMin = Mathf.Min(yMin, y); yMax = Mathf.Max(yMax, y);
                 }
             }
-            if (xMax >= xMin) _freedTowerRects.Add((side, xMin, xMax, yMin, yMax));
         }
 
         public void SetPocketUnlocked(TeamSide forSide, LaneSide lane, bool unlocked)

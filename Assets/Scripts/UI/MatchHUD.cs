@@ -65,6 +65,7 @@ namespace ClashRoyale.UI
         private static readonly Color EnemyWinTitleColor = new Color(1.00f, 0.52f, 0.52f, 1.00f);
 
         private static Font _pixelFont;
+        private static Sprite _whiteSprite;
         private static Sprite _elixirDropSprite;
         private static Sprite _btnGoldSprite;
         private static Sprite _btnRedSprite;
@@ -73,6 +74,19 @@ namespace ClashRoyale.UI
         private static Font PixelFont => _pixelFont != null
             ? _pixelFont
             : (_pixelFont = Resources.Load<Font>("Fonts/PressStart2P-Regular"));
+
+        private static Sprite WhiteSprite
+        {
+            get
+            {
+                if (_whiteSprite == null)
+                {
+                    Texture2D tex = Texture2D.whiteTexture;
+                    _whiteSprite = Sprite.Create(tex, new Rect(0f, 0f, tex.width, tex.height), new Vector2(0.5f, 0.5f), 100f);
+                }
+                return _whiteSprite;
+            }
+        }
 
         private static Sprite LoadUiSprite(ref Sprite cache, string name)
         {
@@ -613,6 +627,9 @@ namespace ClashRoyale.UI
             _fpHpFill.type = Image.Type.Filled;
             _fpHpFill.fillMethod = Image.FillMethod.Horizontal;
             _fpHpFill.fillOrigin = 0;
+            // Unity's Filled image type needs a sprite; without one fillAmount is ignored
+            // and the bar never updates (it stayed full forever).
+            _fpHpFill.sprite = WhiteSprite;
             _fpHpFill.color = new Color(0.9f, 0.2f, 0.15f, 0.95f);
             _fpHpFill.raycastTarget = false;
 
@@ -738,7 +755,7 @@ namespace ClashRoyale.UI
             if (possessionController != null && possessionController.IsPossessing)
             {
                 var unit = possessionController.PossessedUnit;
-                modeHintText.text = $"FIRST PERSON ({unit.Stats.unitName}) | WASD = Move | Mouse = Look | Wheel = Zoom | LMB = Attack | RMB / ESC = Detach";
+                modeHintText.text = $"FIRST PERSON ({unit.Stats.unitName}) | WASD = Move | Mouse = Look | LMB = Attack | RMB / ESC = Detach";
                 UpdateFpHpBar(unit);
                 UpdateFpVisionTint(unit);
             }
