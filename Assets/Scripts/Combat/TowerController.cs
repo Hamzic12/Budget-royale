@@ -446,15 +446,16 @@ namespace ClashRoyale.Combat
         }
 
         /// <summary>
-        /// Towers lock onto the first enemy they see and keep shooting it until it dies.
-        /// While the locked unit lives, no other enemy can steal the tower's attention.
+        /// Towers lock onto the first enemy they see and keep shooting it while it is in
+        /// range. If the locked target leaves range (still alive), the tower re-acquires
+        /// whoever is in range now instead of waiting in silence for the old target.
         /// </summary>
         private UnitController AcquireTarget()
         {
-            if (_lockedTarget != null && _lockedTarget.IsAlive && SimpleProjectile.CanHitUnit(targetType, _lockedTarget))
+            if (_lockedTarget != null && _lockedTarget.IsAlive && SimpleProjectile.CanHitUnit(targetType, _lockedTarget)
+                && IsInAttackRange(_lockedTarget))
             {
-                // Hold the lock: if the target steps out of range the tower waits for it.
-                return IsInAttackRange(_lockedTarget) ? _lockedTarget : null;
+                return _lockedTarget;
             }
 
             _lockedTarget = FindClosestEnemyInRange();

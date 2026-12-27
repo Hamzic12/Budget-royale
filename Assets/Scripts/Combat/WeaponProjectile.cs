@@ -131,13 +131,17 @@ namespace ClashRoyale.Combat
                 SpellEffect.SpawnFlashRing(_groundEnd, 0.8f, new Color(1f, 0.55f, 0.18f, 0.85f), 0.25f);
             }
 
-            if (_target != null && _target.IsAlive)
+            // These shots fly to a fixed impact point (not homing): damage the original
+            // target only if it is actually still there; otherwise whoever stands at the
+            // impact point takes it. A dodged target is not hit from across the arena.
+            Vector3 impact = _kind == Kind.BombDrop ? _groundEnd : _end;
+            if (_target != null && _target.IsAlive && FlatDistance(impact, _target.transform.position) <= 0.85f)
             {
                 _target.TakeDamage(_stats.damage);
             }
-            else if (_kind != Kind.BombDrop)
+            else
             {
-                ApplyClosestHit(_groundEnd, 0.85f);
+                ApplyClosestHit(impact, 0.85f);
             }
 
             Destroy(gameObject);
