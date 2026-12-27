@@ -122,14 +122,15 @@ namespace ClashRoyale.Combat
             Vector3 ground = new Vector3(_landPos.x, 0.04f, _landPos.z);
             SpellEffect.SpawnFlashRing(ground, Radius, new Color(1f, 0.55f, 0.18f, 0.85f), 0.4f);
 
-            // Damage opposing ground troops in the radius, then shove the survivors one tile away.
+            // Damage opposing ground troops AND ground buildings (Cannon) in the radius,
+            // then shove the surviving troops one tile away (buildings cannot be pushed).
             var targets = new List<UnitController>();
             List<UnitController> units = UnitController.ActiveUnits;
             for (int i = 0; i < units.Count; i++)
             {
                 UnitController u = units[i];
                 if (u == null || !u.IsAlive || u.Team == _owner) continue;
-                if (u.Stats == null || u.Stats.category != CardCategory.Troop || u.IsFlyingUnit) continue;
+                if (u.Stats == null || u.Stats.category == CardCategory.Spell || u.IsFlyingUnit) continue;
                 if (FlatDistance(ground, u.transform.position) <= Radius + u.CollisionRadius)
                 {
                     targets.Add(u);
@@ -145,6 +146,7 @@ namespace ClashRoyale.Combat
             {
                 UnitController u = targets[i];
                 if (u == null || !u.IsAlive) continue;
+                if (u.Stats != null && u.Stats.category == CardCategory.Building) continue;
 
                 Vector3 dir = u.transform.position - ground;
                 dir.y = 0f;

@@ -271,9 +271,11 @@ namespace ClashRoyale.Combat
                 {
                     _target.TakeDamage(_damage);
                 }
-                else
+                else if (!_hasTargetObject)
                 {
-                    // Point-aimed single-target shot (e.g. FP ranged LMB) hits closest matching target near impact
+                    // Point-aimed single-target shot (e.g. FP ranged LMB) hits closest matching target near impact.
+                    // A homing shot whose target died mid-flight fizzles at the corpse point
+                    // instead of transferring its damage to an uninvolved bystander.
                     ApplyClosestHit(impactPoint, 0.85f);
                 }
                 return;

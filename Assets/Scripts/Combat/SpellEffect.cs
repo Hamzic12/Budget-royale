@@ -282,8 +282,7 @@ namespace ClashRoyale.Combat
 
         private static void SpawnRage(UnitStats stats, Vector3 center, TeamSide team)
         {
-            // Initial spell damage
-            SimpleProjectile.ApplySplashDamage(center, stats.spellRadius, stats.damage, team, stats.targetType, SimpleProjectile.SpellTowerDamageMultiplier);
+            // Rage is a pure buff zone - it deals no damage to enemies on landing.
 
             GameObject go = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
             go.name = "Spell_RageZone";

@@ -225,7 +225,7 @@ namespace ClashRoyale.Units
                 if (!IsAlive || stats == null || IsPossessed || stats.category == CardCategory.Building) return false;
                 if (_attackAnimTimer > 0f) return true;
                 if (_lockedUnit != null && _lockedUnit.IsAlive &&
-                    FlatDistance(transform.position, _lockedUnit.transform.position) <= stats.attackRange)
+                    CalcUnitDistance(_lockedUnit) <= GetMeleeEngageRange(_lockedUnit))
                 {
                     return true;
                 }
@@ -1566,7 +1566,9 @@ namespace ClashRoyale.Units
 
             if (_attackTimer > 0f && !IsFrozen)
             {
-                _attackTimer -= Time.deltaTime;
+                // Tick the in-progress cooldown at the CURRENT speed multiplier, so Rage
+                // hastens (and Slow drags) the swing already running, not just the next one.
+                _attackTimer -= Time.deltaTime * Mathf.Max(0.25f, GetSpeedMultiplier());
             }
             if (_jumpCooldownTimer > 0f) _jumpCooldownTimer -= Time.deltaTime;
             if (_riverJumpCooldown > 0f) _riverJumpCooldown -= Time.deltaTime;
@@ -2659,22 +2661,31 @@ namespace ClashRoyale.Units
                 if (candidate == null || !candidate.IsAlive || candidate.Team == team) continue;
                 if (!SimpleProjectile.CanHitUnit(stats.targetType, candidate)) continue;
 
-                // Pure physical distance, no bonuses or score weights: for buildings the
-                // edge distance (centre distance minus the building's collision radius),
-                // otherwise centre distance. The winner is simply the smallest distance
-                // within the attacker's sight range; towers compete with their own edge
-                // distance in UpdateAI, so a BuildingsOnly troop picks the truly nearest
-                // building/tower (e.g. Hog Rider sight is exactly 9.5, nothing added).
+                // Physical distance: for buildings the edge distance (centre distance minus
+                // the building's collision radius), otherwise centre distance.
+                // Building attraction (Cannon): a BuildingsOnly attacker (Hog/Balloon)
+                // considers the building from attractRangeBonus tiles beyond its sight
+                // range and scores it at a discount (attractStrength), so the Cannon
+                // pulls building-targeting troops onto itself instead of letting them
+                // walk past it to the lane tower.
                 bool isBuilding = candidate.Stats != null && candidate.Stats.category == CardCategory.Building;
                 float edgeDistance = isBuilding
                     ? Mathf.Max(0f, Vector3.Distance(transform.position, candidate.transform.position) - candidate.CollisionRadius)
                     : Mathf.Sqrt(FlatDistanceSq(transform.position, candidate.transform.position));
 
-                if (edgeDistance > maxRange) continue;
-
-                if (edgeDistance < bestScore)
+                float rangeLimit = maxRange;
+                float score = edgeDistance;
+                if (isBuilding && stats.targetType == TargetType.BuildingsOnly)
                 {
-                    bestScore = edgeDistance;
+                    rangeLimit += candidate.Stats.attractRangeBonus;
+                    score = edgeDistance * (1f - candidate.Stats.attractStrength);
+                }
+
+                if (edgeDistance > rangeLimit) continue;
+
+                if (score < bestScore)
+                {
+                    bestScore = score;
                     bestDistance = edgeDistance;
                     best = candidate;
                 }
@@ -3183,7 +3194,9 @@ namespace ClashRoyale.Units
                 }
                 else if (stats.deathDamage > 0f)
                 {
-                    SimpleProjectile.ApplySplashDamage(transform.position, deathRadius, stats.deathDamage, team, TargetType.AirAndGround);
+                    // Death blast only hits what this unit itself could hit (e.g. Ice Golem
+                    // is ground-only - its blast must not splash flying troops).
+                    SimpleProjectile.ApplySplashDamage(transform.position, deathRadius, stats.deathDamage, team, stats.targetType);
                     SpellEffect.SpawnFlashRing(transform.position, deathRadius, stats.cardTint, 0.25f);
                 }
 

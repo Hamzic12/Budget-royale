@@ -210,11 +210,23 @@ namespace ClashRoyale.Player
 
             if (card.category == CardCategory.Building)
             {
-                // Cannon placed centrally in front of King Tower (col 8 or 9, row 23)
-                Vector2Int cannonTile = new Vector2Int(Random.value < 0.5f ? 8 : 9, 23);
-                if (!arenaGrid.CanDeployFootprint(cannonTile, TeamSide.Enemy, card.footprintTiles)) return false;
-                worldPos = arenaGrid.GetFootprintCenter(cannonTile, card.footprintTiles, 0.04f);
-                return true;
+                // Cannon placed centrally in front of King Tower (around col 8, row 23).
+                // Try a small neighbourhood of origins so an already-deployed Cannon (or
+                // another occupant) doesn't block the AI from ever playing the card.
+                int baseCol = Random.value < 0.5f ? 8 : 9;
+                int[] colOffsets = { 0, -1, 1, -2, 2, -3, 3 };
+                int[] rowOffsets = { 0, -1, 1, -2, 2 };
+                foreach (int ro in rowOffsets)
+                {
+                    foreach (int co in colOffsets)
+                    {
+                        Vector2Int cannonTile = new Vector2Int(baseCol + co, 23 + ro);
+                        if (!arenaGrid.CanDeployFootprint(cannonTile, TeamSide.Enemy, card.footprintTiles)) continue;
+                        worldPos = arenaGrid.GetFootprintCenter(cannonTile, card.footprintTiles, 0.04f);
+                        return true;
+                    }
+                }
+                return false;
             }
 
             // Troops: defend if player unit is on enemy side, else push left/right lane
@@ -223,14 +235,17 @@ namespace ClashRoyale.Player
             // Ranged troops stay one row behind the melee line (row 23, just in front of the Princess Tower).
             int row = card.IsRanged ? 23 : 20;
 
+            // Defend the lane of the DEEPEST player intruder (largest z on enemy side),
+            // not merely the first unit in spawn order that crossed the river.
+            float deepestZ = 0f;
             for (int i = 0; i < UnitController.ActiveUnits.Count; i++)
             {
                 UnitController u = UnitController.ActiveUnits[i];
-                if (u != null && u.IsAlive && u.Team == TeamSide.Player && u.transform.position.z > 0f)
+                if (u != null && u.IsAlive && u.Team == TeamSide.Player && u.transform.position.z > deepestZ)
                 {
+                    deepestZ = u.transform.position.z;
                     laneCol = u.transform.position.x < 0f ? 3 : 14;
                     row = 23;
-                    break;
                 }
             }
 
@@ -249,7 +264,8 @@ namespace ClashRoyale.Player
             }
 
             SpawnGroup(card, card.spawnCount, centerWorld, 0f);
-            if (card.secondarySpawnUnit != null && card.secondarySpawnCount > 0)
+            // Periodic spawners (Witch) spawn their minions on their own timer, not at deploy.
+            if (card.secondarySpawnUnit != null && card.secondarySpawnCount > 0 && card.periodicSpawnInterval <= 0f)
             {
                 SpawnGroup(card.secondarySpawnUnit, card.secondarySpawnCount, centerWorld + Vector3.forward * 0.85f, 0.25f);
             }

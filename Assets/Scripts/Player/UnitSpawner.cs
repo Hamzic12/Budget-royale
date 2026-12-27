@@ -83,7 +83,10 @@ namespace ClashRoyale.Player
         {
             if (unit == null) return;
             _pendingPossessUnit = unit;
-            _pendingPossessAt = Time.time + DeployPossessDelay;
+            // Mega Knight's deploy drop extends its stun (0.7s + 0.5s drop): possess only
+            // once he has actually landed and recovered, like every other troop.
+            float delay = unit.Stats != null && unit.Stats.unitName == "Mega Knight" ? 1.25f : DeployPossessDelay;
+            _pendingPossessAt = Time.time + delay;
         }
 
         public bool TrySpawnSelectedCardAtMouse(bool possessAfterDeploy = false)
@@ -169,7 +172,9 @@ namespace ClashRoyale.Player
             }
 
             primary = SpawnGroup(card, card.spawnCount, centerWorld, TeamSide.Player, 0f);
-            if (card.secondarySpawnUnit != null && card.secondarySpawnCount > 0)
+            // Periodic spawners (Witch) must NOT also get their minions instantly at
+            // deploy - their _periodicSpawnTimer produces them on its own interval.
+            if (card.secondarySpawnUnit != null && card.secondarySpawnCount > 0 && card.periodicSpawnInterval <= 0f)
             {
                 var secondary = SpawnGroup(card.secondarySpawnUnit, card.secondarySpawnCount, centerWorld - Vector3.forward * 0.85f, TeamSide.Player, 0.25f);
                 if (primary.Count > 0)

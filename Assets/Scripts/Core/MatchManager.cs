@@ -42,7 +42,9 @@ namespace ClashRoyale.Core
         public int EnemyScore { get; private set; }
         public TeamSide? Winner { get; private set; }
 
-        public bool IsMatchActive => Phase == MatchPhase.Regulation || Phase == MatchPhase.Overtime;
+        // Tiebreaker is fully playable too (triple elixir + tower drain): units, towers,
+        // AI and possession must keep working - only Ended stops the match.
+        public bool IsMatchActive => Phase == MatchPhase.Regulation || Phase == MatchPhase.Overtime || Phase == MatchPhase.Tiebreaker;
         public bool IsDoubleElixir => Phase != MatchPhase.Regulation || RemainingTime <= doubleElixirThresholdSeconds;
 
         public event Action<float, bool> OnTimerChanged;
