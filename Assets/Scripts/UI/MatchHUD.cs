@@ -106,6 +106,16 @@ namespace ClashRoyale.UI
             CreateElixirMultiplierDrop();
             CreateFpHpBar();
             CreateFpVisionTint();
+
+            // Cache crosshair images + force raycast OFF on decorative full-screen /
+            // crosshair graphics so they can never block world clicks (possession
+            // selection uses EventSystem.IsPointerOverGameObject).
+            if (firstPersonCrosshair != null)
+            {
+                _crosshairImages = firstPersonCrosshair.GetComponentsInChildren<Image>(true);
+                foreach (Image img in _crosshairImages)
+                    if (img != null) img.raycastTarget = false;
+            }
             if (doubleElixirBadge != null) doubleElixirBadge.SetActive(false);
 
             Button backToMenuButton = menuButton;
@@ -781,6 +791,7 @@ namespace ClashRoyale.UI
         {
             Cursor.lockState = CursorLockMode.None;
             Cursor.visible = true;
+            Time.timeScale = 1f;
             SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
         }
 

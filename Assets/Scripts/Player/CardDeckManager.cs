@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using ClashRoyale.Core;
+using GInput = ClashRoyale.InputSystem.GameInput;
 using ClashRoyale.Units;
 using UnityEngine;
 
@@ -16,6 +17,7 @@ namespace ClashRoyale.Player
         [SerializeField] private List<UnitStats> deck = new List<UnitStats>();
         [SerializeField] private bool shuffleOnStart = true;
         [SerializeField] private PossessionController possessionController;
+        [SerializeField] private UnitSpawner _spawner;
 
         private readonly UnitStats[] _hand = new UnitStats[HandSize];
         private readonly Queue<UnitStats> _drawQueue = new Queue<UnitStats>();
@@ -52,18 +54,18 @@ namespace ClashRoyale.Player
             if (Time.timeScale == 0f) return;
 
             // Optional quick number keys 1-4 alongside mouse clicking
-            if (Input.GetKeyDown(KeyCode.Alpha1)) SelectSlot(0);
-            else if (Input.GetKeyDown(KeyCode.Alpha2)) SelectSlot(1);
-            else if (Input.GetKeyDown(KeyCode.Alpha3)) SelectSlot(2);
-            else if (Input.GetKeyDown(KeyCode.Alpha4)) SelectSlot(3);
+            if (GInput.Alpha1Down) SelectSlot(0);
+            else if (GInput.Alpha2Down) SelectSlot(1);
+            else if (GInput.Alpha3Down) SelectSlot(2);
+            else if (GInput.Alpha4Down) SelectSlot(3);
 
             // RMB cancels the selection - except for troops, where RMB means
             // "deploy and take control after the spawn stun" (handled in UnitSpawner).
-            if (HasSelection && Input.GetKeyDown(KeyCode.Escape))
+            if (HasSelection && GInput.EscapeDown)
             {
                 ClearSelection();
             }
-            else if (HasSelection && Input.GetMouseButtonDown(1)
+            else if (HasSelection && GInput.MouseButtonDown(1)
                 && SelectedCard != null && SelectedCard.category != CardCategory.Troop)
             {
                 ClearSelection();
@@ -128,6 +130,10 @@ namespace ClashRoyale.Player
                 possessionController.ReleasePossession();
             }
 
+            // ...and cancels a queued RMB-deploy possession so it cannot hijack the
+            // cursor into that troop once the player has moved on to another card.
+            if (_spawner != null) _spawner.CancelPendingPossess();
+
             SelectedSlotIndex = slotIndex;
             OnSelectionChanged?.Invoke(SelectedSlotIndex);
         }
@@ -136,6 +142,7 @@ namespace ClashRoyale.Player
         {
             if (SelectedSlotIndex == -1) return;
             SelectedSlotIndex = -1;
+            if (_spawner != null) _spawner.CancelPendingPossess();
             OnSelectionChanged?.Invoke(SelectedSlotIndex);
         }
 

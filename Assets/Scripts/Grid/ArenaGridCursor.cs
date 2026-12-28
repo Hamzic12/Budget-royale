@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using ClashRoyale.Player;
+using GInput = ClashRoyale.InputSystem.GameInput;
 using ClashRoyale.Units;
 using UnityEngine;
 
@@ -84,7 +85,7 @@ namespace ClashRoyale.Grid
 
             if (arenaGrid == null || targetCamera == null || _cursorRenderer == null) return;
 
-            Ray ray = targetCamera.ScreenPointToRay(Input.mousePosition);
+            Ray ray = targetCamera.ScreenPointToRay(GInput.MousePosition);
             Plane arenaPlane = new Plane(arenaGrid.transform.up, arenaGrid.transform.position + Vector3.up * 0.05f);
 
             if (arenaPlane.Raycast(ray, out float distance))

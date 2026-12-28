@@ -3,6 +3,7 @@ using ClashRoyale.CameraSystem;
 using ClashRoyale.Combat;
 using ClashRoyale.Core;
 using ClashRoyale.Grid;
+using GInput = ClashRoyale.InputSystem.GameInput;
 using ClashRoyale.Units;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -217,13 +218,13 @@ namespace ClashRoyale.Player
 
         private void HandleInput()
         {
-            if (Input.GetKeyDown(KeyCode.E) && HasSelectedUnit)
+            if (GInput.EDown && HasSelectedUnit)
             {
                 PossessUnit(SelectedUnit);
                 return;
             }
 
-            if (Input.GetMouseButtonDown(1) || Input.GetKeyDown(KeyCode.Escape))
+            if (GInput.MouseButtonDown(1) || GInput.EscapeDown)
             {
                 if (IsPossessing)
                 {
@@ -236,7 +237,7 @@ namespace ClashRoyale.Player
                 return;
             }
 
-            if (IsPossessing && Input.GetMouseButton(0))
+            if (IsPossessing && GInput.MouseButton(0))
             {
                 Vector3 aimPoint = PossessedUnit.transform.position + PossessedUnit.transform.forward * Mathf.Max(2f, PossessedUnit.Stats.attackRange);
                 if (PossessedUnit.TryManualAttack(aimPoint))
@@ -248,7 +249,7 @@ namespace ClashRoyale.Player
                 return;
             }
 
-            if (Input.GetMouseButtonDown(0))
+            if (GInput.MouseButtonDown(0))
             {
                 if (IsPossessing)
                 {
@@ -281,8 +282,9 @@ namespace ClashRoyale.Player
         {
             if (!IsPossessing) return;
 
-            _yaw += Input.GetAxis("Mouse X") * mouseSensitivity;
-            _pitch = Mathf.Clamp(_pitch - Input.GetAxis("Mouse Y") * mouseSensitivity, minPitch, maxPitch);
+            Vector2 lookDelta = GInput.MouseDelta;
+            _yaw += lookDelta.x * mouseSensitivity;
+            _pitch = Mathf.Clamp(_pitch - lookDelta.y * mouseSensitivity, minPitch, maxPitch);
 
             PossessedUnit.SetYaw(_yaw);
             if (cameraController != null)
@@ -290,8 +292,8 @@ namespace ClashRoyale.Player
                 cameraController.SetFirstPersonPitch(_pitch);
             }
 
-            float h = Input.GetAxisRaw("Horizontal");
-            float v = Input.GetAxisRaw("Vertical");
+            float h = GInput.Horizontal;
+            float v = GInput.Vertical;
 
             Vector3 forward = PossessedUnit.transform.forward;
             forward.y = 0f;
@@ -647,15 +649,16 @@ namespace ClashRoyale.Player
             float breathe = Mathf.Sin(Time.time * 1.7f) * 0.003f * (1f - speedNorm);
 
             // Weapon sway: lags behind mouse look, then springs back to rest.
-            float lookX = Input.GetAxisRaw("Mouse X");
-            float lookY = Input.GetAxisRaw("Mouse Y");
+            Vector2 lookDelta = GInput.MouseDelta;
+            float lookX = lookDelta.x;
+            float lookY = lookDelta.y;
             Vector2 swayTarget = new Vector2(
                 Mathf.Clamp(-lookX * 0.012f, -0.032f, 0.032f),
                 Mathf.Clamp(-lookY * 0.01f, -0.024f, 0.024f));
             _viewModelSway = Vector2.SmoothDamp(_viewModelSway, swayTarget, ref _viewModelSwayVelocity, 0.07f, Mathf.Infinity, dt);
 
             // Lean the weapon into A/D strafing.
-            float strafe = Input.GetAxisRaw("Horizontal");
+            float strafe = GInput.Horizontal;
             _strafeTilt = Mathf.SmoothDamp(_strafeTilt, strafe * 6f, ref _strafeTiltVelocity, 0.12f, Mathf.Infinity, dt);
 
             // Identical three-phase swing to the third-person model.
@@ -1104,7 +1107,7 @@ namespace ClashRoyale.Player
 
         public bool TryHitFriendlyUnit(out UnitController unit)
         {
-            return TryHitFriendlyUnitAtScreenPoint(Input.mousePosition, out unit);
+            return TryHitFriendlyUnitAtScreenPoint(GInput.MousePosition, out unit);
         }
 
         public bool TryHitFriendlyUnitAtScreenPoint(Vector2 screenPoint, out UnitController unit)
