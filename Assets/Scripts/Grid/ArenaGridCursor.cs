@@ -322,12 +322,17 @@ namespace ClashRoyale.Grid
                 {
                     Vector2Int coords = new Vector2Int(x, y);
                     ArenaTile tile = arenaGrid.GetTile(coords);
-                    if (tile != null && (tile.Type == TileType.River || tile.Type == TileType.Bridge))
+                    if (tile != null && tile.Type == TileType.River)
                     {
-                        // River strip: red while that lane's pocket is locked, clear once
+                        // River water: red while that lane's pocket is locked, clear once
                         // unlocked (deploy stays blocked either way - tint only).
                         bool laneUnlocked = coords.x < arenaGrid.Width / 2 ? leftPocketUnlocked : rightPocketUnlocked;
                         if (laneUnlocked) continue;
+                    }
+                    else if (tile != null && tile.Type == TileType.Bridge)
+                    {
+                        // Bridge: deployable (clear) only on an unlocked lane; red while locked.
+                        if (covered[x, y]) continue;
                     }
                     else if (covered[x, y]) continue;
 

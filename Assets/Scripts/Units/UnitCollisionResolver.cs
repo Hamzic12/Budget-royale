@@ -273,24 +273,9 @@ namespace ClashRoyale.Units
                 if (unit == null || !unit.IsAlive || unit.Stats == null) continue;
                 if (unit.IsBuildingUnit || unit.IsFlyingUnit || unit.IsJumping) continue;
 
-                // Immovable buildings (Cannon): push the troop out 100%.
-                for (int j = 0; j < units.Count; j++)
-                {
-                    UnitController building = units[j];
-                    if (building == null || building == unit || !building.IsAlive || !building.IsBuildingUnit) continue;
-
-                    float buildingRadius = Mathf.Max(1, building.Stats.footprintTiles) * _tileSize * 0.5f;
-                    float minDist = buildingRadius + unit.CollisionRadius;
-
-                    Vector3 delta = unit.transform.position - building.transform.position;
-                    delta.y = 0f;
-                    float distSq = delta.sqrMagnitude;
-                    if (distSq >= minDist * minDist) continue;
-
-                    float dist = Mathf.Sqrt(distSq);
-                    Vector3 dir = dist > 0.0001f ? delta / dist : DeterministicNormal(building, unit);
-                    AddOffset(unit, dir * (minDist - dist));
-                }
+                // Buildings (Cannon) deliberately do NOT push troops out: a Cannon must
+                // never block movement. Troops may walk through its footprint freely;
+                // only the Cannon's own attack range / damage interaction matters.
 
                 // Towers are deliberately not pushed here: they are baked NavMesh obstacles, and an
                 // extra expanded-rectangle push fights the agent in the tight strip behind a King Tower.
