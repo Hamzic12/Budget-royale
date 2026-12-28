@@ -271,6 +271,9 @@ namespace ClashRoyale.Grid
             // them by (n-1): a footprint is placeable exactly when all n x n of its tiles
             // lie inside an allowed rectangle. This keeps the allowance identical for
             // troops and 3x3 buildings alike - only the valid origins differ.
+            // Rects that shrink to nothing (the 2-row bridge rect for n=3) are DROPPED
+            // as standalone rects, but their tiles still contribute via the spiral
+            // fallback below (and via overlaps with own-half/pocket rects when adjacent).
             var rects = new List<(int xMin, int xMax, int yMin, int yMax)>();
             foreach (var t in GetAllowedTileRects(side))
             {
@@ -278,6 +281,23 @@ namespace ClashRoyale.Grid
                 int yMax = t.yMax - (n - 1);
                 if (t.xMin <= xMax && t.yMin <= yMax)
                     rects.Add((t.xMin, xMax, t.yMin, yMax));
+            }
+
+            // Bridge-straddle origins: a 3x3 Cannon cannot fit INSIDE the 2-row bridge
+            // rect, but it CAN straddle bank+bridge (e.g. origin rows 14/15/16 when the
+            // lane pocket is unlocked, with every tile individually allowed). Add those
+            // origin rows explicitly so hovering the bridge clamps onto them instead of
+            // only reaching them via the spiral fallback.
+            if (n > 1)
+            {
+                bool leftUnlocked = side == TeamSide.Player ? _playerLeftPocketUnlocked : _enemyLeftPocketUnlocked;
+                bool rightUnlocked = side == TeamSide.Player ? _playerRightPocketUnlocked : _enemyRightPocketUnlocked;
+                if (leftUnlocked)
+                    rects.Add((leftBridgeStartCol, leftBridgeStartCol + bridgeWidth - n,
+                        riverStartRow - n + 1, RiverEndRow));
+                if (rightUnlocked)
+                    rects.Add((rightBridgeStartCol, rightBridgeStartCol + bridgeWidth - n,
+                        riverStartRow - n + 1, RiverEndRow));
             }
 
             Vector2Int best = mouse;

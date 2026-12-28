@@ -230,6 +230,13 @@ namespace ClashRoyale.Units
                 {
                     return true;
                 }
+                // Ranged troops count as attacking while ANY valid enemy is inside their
+                // sight range (they stand and shoot instead of being shoved around), even
+                // if that enemy isn't this unit's current lock.
+                if (stats.IsRanged && FindNearestValidEnemyUnit(stats.sightRange, out _, out _) != null)
+                {
+                    return true;
+                }
                 if (_lockedTower != null && _lockedTower.IsAlive)
                 {
                     float d = FlatDistance(transform.position, _lockedTower.GetClosestPoint(transform.position));
@@ -2368,13 +2375,15 @@ namespace ClashRoyale.Units
                 return;
             }
 
-            // Hog Rider direct river jump
+            // Hog Rider direct river jump. The band check uses the DESTINATION too, so a
+            // Hog whose NavMesh destination is a rerouted far-bank point (around a bridge,
+            // after a respawn warp, ...) still jumps instead of walking the long way round.
             if (stats.canJumpRiver && _riverJumpCooldown <= 0f)
             {
                 float myZ = transform.position.z;
                 float destZ = worldDestination.z;
-                bool crossingRiver = (myZ < -0.9f && destZ > 0.9f && myZ > -2.3f) ||
-                                     (myZ > 0.9f && destZ < -0.9f && myZ < 2.3f);
+                bool crossingRiver = (myZ < -0.9f && destZ > 0.9f) ||
+                                     (myZ > 0.9f && destZ < -0.9f);
                 if (crossingRiver && !IsOverBridge(transform.position.x))
                 {
                     float targetZ = myZ < 0f ? 1.55f : -1.55f;
