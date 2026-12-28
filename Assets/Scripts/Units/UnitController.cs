@@ -1747,6 +1747,9 @@ namespace ClashRoyale.Units
             if (dir.z > 0f && z > -2.3f && z < -0.55f) landZ = 1.55f;
             else if (dir.z < 0f && z < 2.3f && z > 0.55f) landZ = -1.55f;
             else return false;
+            // A friendly ground troop ahead with the river in front of it blocks the
+            // leap: the Hog has to follow the normal walkable route (bridge) instead.
+            if (HasFriendlyGroundTroopAheadTowardRiver(Mathf.Sign(dir.z))) return false;
             Vector3 landPos = new Vector3(_rb.position.x, _rb.position.y, landZ);
             if (!NavMesh.SamplePosition(landPos, out NavMeshHit landHit, 1.5f, NavMesh.AllAreas)) return false;
 
@@ -1754,6 +1757,45 @@ namespace ClashRoyale.Units
             BeginJump(landHit.position, 0.42f, false);
             _riverJumpCooldown = 2f;
             return true;
+        }
+
+        /// <summary>
+        /// True when a friendly GROUND troop is in front of this river-jumper on the same
+        /// lane, still on this bank with the river directly ahead of it (between the Hog
+        /// and the near river bank in the crossing direction). In that case the Hog cannot
+        /// leap the river and must walk the normal allowed route (bridge) like the troop
+        /// ahead. Flying units and buildings never count as blockers.
+        /// </summary>
+        private bool HasFriendlyGroundTroopAheadTowardRiver(float dirZ)
+        {
+            if (Mathf.Abs(dirZ) < 0.01f) return false;
+            if (_arenaGrid == null) _arenaGrid = FindAnyObjectByType<ArenaGrid>();
+            if (_arenaGrid == null) return false;
+
+            Vector3 pos = transform.position;
+            float minZ = _arenaGrid.GridToWorld(new Vector2Int(0, _arenaGrid.RiverStartRow)).z;
+            float maxZ = _arenaGrid.GridToWorld(new Vector2Int(0, _arenaGrid.RiverEndRow)).z;
+            float nearEdgeZ;
+            if (pos.z < minZ) nearEdgeZ = minZ;
+            else if (pos.z > maxZ) nearEdgeZ = maxZ;
+            else return false; // already on / past the river strip
+
+            // The troop must be strictly ahead of the Hog along the crossing direction and
+            // not yet across the near river bank (river still in front of that troop).
+            // A tiny tolerance keeps a troop standing right on the bank counted.
+            const float edgeTolerance = 0.15f;
+            for (int i = 0; i < ActiveUnits.Count; i++)
+            {
+                UnitController u = ActiveUnits[i];
+                if (u == null || u == this || !u.IsAlive || u.Team != team) continue;
+                if (u.IsFlyingUnit || u.IsBuildingUnit) continue; // air and buildings don't count
+                if (u._laneSide != _laneSide) continue;
+                float uZ = u.transform.position.z;
+                float ahead = (uZ - pos.z) * dirZ;
+                float beforeBankEdge = (nearEdgeZ + dirZ * edgeTolerance - uZ) * dirZ;
+                if (ahead > 0.05f && beforeBankEdge >= 0f) return true;
+            }
+            return false;
         }
 
         public void SetYaw(float yawDegrees)
@@ -2384,9 +2426,10 @@ namespace ClashRoyale.Units
                 float destZ = worldDestination.z;
                 bool crossingRiver = (myZ < -0.9f && destZ > 0.9f) ||
                                      (myZ > 0.9f && destZ < -0.9f);
-                if (crossingRiver && !IsOverBridge(transform.position.x))
+                float targetZ = myZ < 0f ? 1.55f : -1.55f;
+                if (crossingRiver && !IsOverBridge(transform.position.x) &&
+                    !HasFriendlyGroundTroopAheadTowardRiver(Mathf.Sign(targetZ - myZ)))
                 {
-                    float targetZ = myZ < 0f ? 1.55f : -1.55f;
                     Vector3 landPos = new Vector3(transform.position.x, transform.position.y, targetZ);
                     if (NavMesh.SamplePosition(landPos, out NavMeshHit landHit, 1.5f, NavMesh.AllAreas))
                     {

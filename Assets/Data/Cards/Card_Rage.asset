@@ -16,7 +16,7 @@ MonoBehaviour:
   elixirCost: 2
   category: 2
   maxHealth: 1
-  damage: 192
+  damage: 179
   hitSpeed: 0
   attackRange: 0
   sightRange: 0

@@ -33,6 +33,8 @@ namespace ClashRoyale.Grid
         private Material _runtimeMaterial;
         private Renderer _spellRadiusRenderer;
         private Material _spellRadiusMaterial;
+        private Renderer _spellRimRenderer;
+        private Material _spellRimMaterial;
         private Renderer _logPreviewRenderer;
         private Material _logPreviewMaterial;
         private GameObject _logGhost;
@@ -189,21 +191,16 @@ namespace ClashRoyale.Grid
             if (isLog)
             {
                 _spellRadiusRenderer.enabled = false;
+                if (_spellRimRenderer != null) _spellRimRenderer.enabled = false;
 
-                // Log preview like troop ghosts: the actual log model at the clamped
-                // cast origin (semi-transparent, reddened when the spot is invalid),
-                // drawn on top of the flat path rectangle below showing how far it rolls.
+                // Ghost log at the clamped cast origin, on top of the white path preview.
+                // No red tint: the Log preview stays white whether the spot is valid or not.
                 if (_logGhost != null && _logGhostMaterials.Count > 0)
                 {
                     _logGhost.transform.position = arenaGrid.GridToWorld(coords, 0.45f);
                     _logGhost.SetActive(true);
                     for (int i = 0; i < _logGhostMaterials.Count; i++)
-                    {
-                        Color baseColor = _logGhostBaseColors[i];
-                        _logGhostMaterials[i].color = valid
-                            ? baseColor
-                            : Color.Lerp(baseColor, new Color(0.95f, 0.2f, 0.2f, 1f), 0.55f);
-                    }
+                        _logGhostMaterials[i].color = _logGhostBaseColors[i];
                 }
 
                 float dirZ = activeTeam == TeamSide.Player ? 1f : -1f;
@@ -217,7 +214,8 @@ namespace ClashRoyale.Grid
                     _logPreviewRenderer.transform.localScale = new Vector3(width, 0.02f, depth);
                     if (_logPreviewMaterial != null)
                     {
-                        _logPreviewMaterial.color = valid ? spellRadiusValidColor : spellRadiusInvalidColor;
+                        // White at the original preview opacity, valid or invalid.
+                        _logPreviewMaterial.color = new Color(1f, 1f, 1f, spellRadiusValidColor.a);
                     }
                 }
                 return;
@@ -230,19 +228,31 @@ namespace ClashRoyale.Grid
             _spellRadiusRenderer.transform.position = center;
             _spellRadiusRenderer.transform.localScale = new Vector3(width, 0.02f, depth);
 
+            // Tint by validity: valid = white fill/rim; invalid = red-tinted (same alphas).
+            Color fillColor = valid ? new Color(1f, 1f, 1f, 0.07f) : new Color(1f, 0.35f, 0.3f, 0.10f);
+            Color rimColor = valid ? new Color(1f, 1f, 1f, 0.75f) : new Color(1f, 0.35f, 0.3f, 0.85f);
             if (_spellRadiusMaterial != null)
             {
-                _spellRadiusMaterial.color = valid ? spellRadiusValidColor : spellRadiusInvalidColor;
+                _spellRadiusMaterial.color = fillColor;
+                _spellRadiusMaterial.SetColor("_EmissionColor", fillColor);
             }
+            if (_spellRimMaterial != null)
+            {
+                _spellRimMaterial.color = rimColor;
+                _spellRimMaterial.SetColor("_EmissionColor", rimColor);
+            }
+            if (_spellRimRenderer != null) _spellRimRenderer.enabled = true;
         }
 
         private void UpdateForbiddenDeploymentOverlay()
         {
             UnitStats card = (deckManager != null && deckManager.HasSelection) ? deckManager.SelectedCard : null;
+            // The Log does not use the red forbidden overlay: its cast-origin ghost,
+            // white path preview and valid/invalid tint convey placement instead.
             bool shouldShow = card != null
                 && arenaGrid != null
                 && !card.canDeployAnywhere
-                && (card.category != CardCategory.Spell || card.isLineKnockbackSpell);
+                && card.category != CardCategory.Spell;
 
             if (!shouldShow || _forbiddenRenderer == null)
             {
@@ -718,6 +728,11 @@ namespace ClashRoyale.Grid
                 _spellRadiusRenderer.enabled = false;
             }
 
+            if (_spellRimRenderer != null)
+            {
+                _spellRimRenderer.enabled = false;
+            }
+
             if (_logPreviewRenderer != null)
             {
                 _logPreviewRenderer.enabled = false;
@@ -745,16 +760,83 @@ namespace ClashRoyale.Grid
 
         private void CreateSpellRadiusDisc()
         {
+            // Idempotent: remove stale preview objects from earlier calls first.
+            var staleDisc = new List<Transform>();
+            foreach (Transform child in transform.GetComponentsInChildren<Transform>(true))
+            {
+                if (child.name == "SpellRadiusPreview" || child.name == "SpellRadiusRim")
+                    staleDisc.Add(child);
+            }
+            foreach (var s in staleDisc)
+            {
+                if (s != null) DestroyImmediate(s.gameObject);
+            }
+            _spellRadiusRenderer = null;
+            _spellRimRenderer = null;
+
+            // Filled disc (very translucent, like the Cannon fill) + thin white rim ring
+            // on the perimeter (lightly translucent like the Cannon rim, clearly stronger
+            // than the fill). Both scale together via the parent transforms in Update.
             GameObject visual = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
             visual.name = "SpellRadiusPreview";
             visual.transform.SetParent(transform, false);
             Destroy(visual.GetComponent<Collider>());
 
             _spellRadiusRenderer = visual.GetComponent<Renderer>();
-            _spellRadiusMaterial = CreateTransparentMaterial(spellRadiusValidColor, 3100);
+            _spellRadiusMaterial = CreateTransparentMaterial(new Color(1f, 1f, 1f, 0.07f), 3090);
+            _spellRadiusMaterial.SetInt("_Cull", (int)UnityEngine.Rendering.CullMode.Off);
+            _spellRadiusMaterial.SetFloat("_Glossiness", 0f);
+            _spellRadiusMaterial.SetColor("_SpecColor", Color.black);
+            _spellRadiusMaterial.EnableKeyword("_EMISSION");
+            _spellRadiusMaterial.SetColor("_EmissionColor", Color.white);
             _spellRadiusRenderer.sharedMaterial = _spellRadiusMaterial;
             _spellRadiusRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             _spellRadiusRenderer.enabled = false;
+
+            // Thin rim: annulus mesh. The Cylinder primitive has radius 0.5 at scale 1,
+            // and the disc is scaled by (diameter, ., diameter) in Update - so the rim
+            // mesh must use outer radius 0.5 in local space to sit exactly ON the effect
+            // boundary (outerR=1 previously made it 2x too large, outside the effect zone).
+            const int segments = 64;
+            var rimVertices = new System.Collections.Generic.List<Vector3>();
+            var rimNormals = new System.Collections.Generic.List<Vector3>();
+            var rimTriangles = new System.Collections.Generic.List<int>();
+            float outerR = 0.5f, innerR = 0.5f * 0.955f;
+            for (int i = 0; i <= segments; i++)
+            {
+                float a = i / (float)segments * Mathf.PI * 2f;
+                float cos = Mathf.Cos(a), sin = Mathf.Sin(a);
+                rimVertices.Add(new Vector3(cos * innerR, 0f, sin * innerR));
+                rimVertices.Add(new Vector3(cos * outerR, 0f, sin * outerR));
+                rimNormals.Add(Vector3.up);
+                rimNormals.Add(Vector3.up);
+            }
+            for (int i = 0; i < segments; i++)
+            {
+                int b = i * 2;
+                rimTriangles.Add(b); rimTriangles.Add(b + 2); rimTriangles.Add(b + 1);
+                rimTriangles.Add(b + 1); rimTriangles.Add(b + 2); rimTriangles.Add(b + 3);
+            }
+            var rimMesh = new Mesh { name = "SpellRadiusRimMesh" };
+            rimMesh.SetVertices(rimVertices);
+            rimMesh.SetNormals(rimNormals);
+            rimMesh.SetTriangles(rimTriangles, 0);
+            rimMesh.RecalculateBounds();
+
+            GameObject rim = new GameObject("SpellRadiusRim");
+            rim.transform.SetParent(visual.transform, false);
+            rim.transform.localPosition = new Vector3(0f, 0.62f, 0f);
+            rim.AddComponent<MeshFilter>().sharedMesh = rimMesh;
+            _spellRimRenderer = rim.AddComponent<MeshRenderer>();
+            _spellRimMaterial = CreateTransparentMaterial(new Color(1f, 1f, 1f, 0.75f), 3100);
+            _spellRimMaterial.SetInt("_Cull", (int)UnityEngine.Rendering.CullMode.Off);
+            _spellRimMaterial.SetFloat("_Glossiness", 0f);
+            _spellRimMaterial.SetColor("_SpecColor", Color.black);
+            _spellRimMaterial.EnableKeyword("_EMISSION");
+            _spellRimMaterial.SetColor("_EmissionColor", Color.white);
+            _spellRimRenderer.sharedMaterial = _spellRimMaterial;
+            _spellRimRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            _spellRimRenderer.enabled = false;
         }
 
         private void CreateLogPreview()
@@ -837,6 +919,7 @@ namespace ClashRoyale.Grid
             }
             _logGhostMaterials.Clear();
             _logGhostBaseColors.Clear();
+
             if (_runtimeMaterial != null)
             {
                 Destroy(_runtimeMaterial);
@@ -845,6 +928,11 @@ namespace ClashRoyale.Grid
             if (_spellRadiusMaterial != null)
             {
                 Destroy(_spellRadiusMaterial);
+            }
+
+            if (_spellRimMaterial != null)
+            {
+                Destroy(_spellRimMaterial);
             }
 
             if (_logPreviewMaterial != null)

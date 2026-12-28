@@ -282,7 +282,17 @@ namespace ClashRoyale.Combat
 
         private static void SpawnRage(UnitStats stats, Vector3 center, TeamSide team)
         {
-            // Rage is a pure buff zone - it deals no damage to enemies on landing.
+            // Level 11 Rage deals 179 area damage to enemies on landing (troops and,
+            // with the standard spell multiplier, enemy towers). Friendly units are
+            // only buffed inside the zone and never damaged.
+            SimpleProjectile.ApplySplashDamage(
+                new Vector3(center.x, 0f, center.z),
+                stats.spellRadius,
+                stats.damage,
+                team,
+                stats.targetType,
+                SimpleProjectile.SpellTowerDamageMultiplier);
+            SpawnFlashRing(center, stats.spellRadius, stats.cardTint, 0.3f);
 
             GameObject go = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
             go.name = "Spell_RageZone";
