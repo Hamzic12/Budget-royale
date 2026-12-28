@@ -93,6 +93,7 @@ namespace ClashRoyale.Units
         private UnitController _lockedUnit;
         private TowerController _lockedTower;
         private UnitController _spawnParent;
+        private UnitController _minionPrefab;
         private bool _isCommittedToTower;
         // Lane this unit was deployed in: its tower target is that lane's Princess Tower
         // (then the King, then the other Princess). Prevents troops from crossing the
@@ -1192,10 +1193,12 @@ namespace ClashRoyale.Units
             _visualFreezeTimer = Mathf.Max(_visualFreezeTimer, duration);
         }
 
-        /// <summary>Brief stagger from spell impact: cannot move or attack while it lasts.</summary>
+        /// <summary>Brief stagger from spell impact: cannot move or attack while it lasts.
+        /// Buildings (Cannon) are immovable - the Log must not freeze them (damage still applies).</summary>
         public void ApplyStagger(float duration)
         {
             if (!IsAlive) return;
+            if (stats != null && stats.category == CardCategory.Building) return;
             _freezeTimer = Mathf.Max(_freezeTimer, duration);
         }
 
@@ -1652,12 +1655,41 @@ namespace ClashRoyale.Units
 
                 if (stats.canJumpRiver && TryBeginManualRiverJump(dir)) return;
 
-                if (stats.isFlying || stats.canJumpRiver)
+                if (stats.isFlying)
                 {
-                    // Flying / river-jumper stays inside arena bounds
+                    // Flying stays inside arena bounds
                     nextPos.x = Mathf.Clamp(nextPos.x, -8.5f, 8.5f);
                     nextPos.z = Mathf.Clamp(nextPos.z, -15.5f, 15.5f);
                     _rb.linearVelocity = (nextPos - _rb.position) / Time.fixedDeltaTime;
+                }
+                else if (stats.canJumpRiver)
+                {
+                    // River-jumper (Hog): crossing happens ONLY via the jump above or over
+                    // a bridge (NavMesh). Any step that would leave the mesh (river water /
+                    // sideways along the strip while jump is on cooldown) is blocked -
+                    // he must not walk across the river on foot.
+                    if (NavMesh.SamplePosition(nextPos, out NavMeshHit hogHit, 0.45f, NavMesh.AllAreas))
+                    {
+                        Vector3 clampedStep = hogHit.position - _rb.position;
+                        clampedStep.y = 0f;
+                        _rb.linearVelocity = clampedStep / Time.fixedDeltaTime;
+                    }
+                    else
+                    {
+                        // No mesh ahead: allow sliding along the bank toward a bridge/jump
+                        // spot only if that perpendicular step stays on the mesh.
+                        Vector3 slidePos = new Vector3(nextPos.x, _rb.position.y, _rb.position.z);
+                        if (NavMesh.SamplePosition(slidePos, out NavMeshHit slideHit, 0.45f, NavMesh.AllAreas))
+                        {
+                            Vector3 slideStep = slideHit.position - _rb.position;
+                            slideStep.y = 0f;
+                            _rb.linearVelocity = slideStep / Time.fixedDeltaTime;
+                        }
+                        else
+                        {
+                            _rb.linearVelocity = Vector3.zero;
+                        }
+                    }
                 }
                 else if (NavMesh.SamplePosition(nextPos, out NavMeshHit hit, 0.45f, NavMesh.AllAreas))
                 {
@@ -2075,6 +2107,20 @@ namespace ClashRoyale.Units
 
             if (!stats.isFlying && (_agent == null || !_agent.enabled || !_agent.isOnNavMesh))
             {
+                // Off-mesh recovery: a formation offset that landed over the river / a
+                // carve hole / off the mesh would otherwise freeze this unit forever.
+                // Snap it to the nearest NavMesh point (wider radius) once per frame max.
+                if (_agent != null && !_agent.enabled && !_isJumping)
+                {
+                    _agent.enabled = true;
+                }
+                if (_agent != null && _agent.enabled && !_agent.isOnNavMesh && !_isJumping
+                    && NavMesh.SamplePosition(transform.position, out NavMeshHit rescueHit, 3.0f, NavMesh.AllAreas))
+                {
+                    _agent.Warp(rescueHit.position);
+                    transform.position = rescueHit.position;
+                    _hasNavDestination = false;
+                }
                 return;
             }
 
@@ -2346,11 +2392,12 @@ namespace ClashRoyale.Units
                     ? navHit.position
                     : worldDestination;
                 // Re-setting the destination every frame resets the agent's steering and can
-                // stall fast units sharing a lane; only repath when the target actually moved.
+                // stall fast units sharing a lane; only repath when the target actually
+                // moved. An unreachable destination (PathPartial/Invalid) must NOT retrigger
+                // every frame - that burns a full pathfind per frame per unit.
                 if (!_hasNavDestination ||
                     Vector3.Distance(dest, _lastNavDestination) > 0.4f ||
-                    !_agent.hasPath ||
-                    _agent.pathStatus != NavMeshPathStatus.PathComplete)
+                    !_agent.hasPath)
                 {
                     _agent.SetDestination(dest);
                     _lastNavDestination = dest;
@@ -2626,6 +2673,14 @@ namespace ClashRoyale.Units
 
         private void SpawnPeriodicMinions()
         {
+            // Cache the prefab once (was a scene-wide FindAnyObjectByType per minion).
+            if (_minionPrefab == null)
+            {
+                var spawner = FindAnyObjectByType<ClashRoyale.Player.UnitSpawner>();
+                _minionPrefab = spawner != null ? spawner.UnitPrefab : null;
+            }
+            if (_minionPrefab == null) return;
+
             for (int i = 0; i < stats.secondarySpawnCount; i++)
             {
                 float angle = (i / (float)stats.secondarySpawnCount) * Mathf.PI * 2f;
@@ -2636,13 +2691,7 @@ namespace ClashRoyale.Units
                     pos = hit.position;
                 }
 
-                // Clone this prefab's clean structure via spawner lookup or instantiate from self?
-                // Using UnitSpawner prefab reference or simple self-clone disabled? Better: find prefab via UnitSpawner!
-                var spawner = FindAnyObjectByType<ClashRoyale.Player.UnitSpawner>();
-                UnitController prefab = spawner != null ? spawner.UnitPrefab : null;
-                if (prefab == null) return;
-
-                UnitController minion = Instantiate(prefab, pos, transform.rotation);
+                UnitController minion = Instantiate(_minionPrefab, pos, transform.rotation);
                 minion.name = $"{team}_{stats.secondarySpawnUnit.unitName}";
                 minion.SetSpawnParent(this);
                 minion.Initialize(team, stats.secondarySpawnUnit, false);
@@ -3194,9 +3243,11 @@ namespace ClashRoyale.Units
                 }
                 else if (stats.deathDamage > 0f)
                 {
-                    // Death blast only hits what this unit itself could hit (e.g. Ice Golem
-                    // is ground-only - its blast must not splash flying troops).
-                    SimpleProjectile.ApplySplashDamage(transform.position, deathRadius, stats.deathDamage, team, stats.targetType);
+                    // Death blast hits ground troops + buildings (incl. towers): filter as
+                    // Ground - NOT stats.targetType, since a BuildingsOnly attacker (Ice
+                    // Golem) would otherwise only ever damage buildings (round-1 fix was
+                    // incomplete). Flying troops are still excluded.
+                    SimpleProjectile.ApplySplashDamage(transform.position, deathRadius, stats.deathDamage, team, TargetType.Ground);
                     SpellEffect.SpawnFlashRing(transform.position, deathRadius, stats.cardTint, 0.25f);
                 }
 

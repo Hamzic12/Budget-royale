@@ -407,8 +407,14 @@ namespace ClashRoyale.UI
             text.resizeTextMaxSize = Mathf.Max(10, text.fontSize);
         }
 
+        private bool _subscribed;
+
         private void OnEnable()
         {
+            // Subscribe exactly once (guarded): repeated enable/disable cycles must not
+            // stack duplicate handlers that make every hand change refresh twice.
+            if (_subscribed) return;
+            _subscribed = true;
             if (deckManager != null)
             {
                 deckManager.OnHandChanged += RefreshAll;
@@ -422,15 +428,8 @@ namespace ClashRoyale.UI
 
         private void OnDisable()
         {
-            if (deckManager != null)
-            {
-                deckManager.OnHandChanged -= RefreshAll;
-                deckManager.OnSelectionChanged -= HandleSelectionChanged;
-            }
-            if (matchManager != null)
-            {
-                matchManager.OnElixirChanged -= HandleElixirChanged;
-            }
+            // Deliberately no unsubscribe: the subscription is established once for the
+            // object's lifetime (scene-lifetime UI), guarded by _subscribed.
         }
 
         private void Start()

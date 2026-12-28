@@ -1,4 +1,5 @@
 using UnityEngine;
+using GInput = ClashRoyale.InputSystem.GameInput;
 
 namespace ClashRoyale.CameraSystem
 {
@@ -73,7 +74,7 @@ namespace ClashRoyale.CameraSystem
         {
             // Zoom (mouse wheel) is an overview-only feature; first person has no zoom.
             if (IsFirstPerson) return;
-            float wheel = Input.GetAxis("Mouse ScrollWheel");
+            float wheel = GInput.ScrollWheel;
             if (wheel > 0.01f) StepZoom(1);
             else if (wheel < -0.01f) StepZoom(-1);
         }
@@ -112,7 +113,7 @@ namespace ClashRoyale.CameraSystem
             if (_arenaGrid == null) _arenaGrid = FindAnyObjectByType<ClashRoyale.Grid.ArenaGrid>();
             float planeY = _arenaGrid != null ? _arenaGrid.transform.position.y : 0f;
             var plane = new Plane(Vector3.up, new Vector3(0f, planeY, 0f));
-            Ray ray = _camera.ScreenPointToRay(Input.mousePosition);
+            Ray ray = _camera.ScreenPointToRay(GInput.MousePosition);
             if (plane.Raycast(ray, out float enter))
             {
                 _zoomTarget = ray.GetPoint(enter);

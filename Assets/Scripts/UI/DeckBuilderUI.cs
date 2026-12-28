@@ -184,10 +184,12 @@ namespace ClashRoyale.UI
                 possessionController.ReleasePossession();
             }
 
-            // Pause gameplay when opened inside a match
-            if (deckManager != null)
+            // Pause gameplay when opened inside a match context (deckManager present).
+            // Remember the pre-pause scale only the first time so a re-Open can't
+            // overwrite it with 0.
+            if (deckManager != null && !_pausedGame)
             {
-                _previousTimeScale = Time.timeScale;
+                _previousTimeScale = Time.timeScale > 0f ? Time.timeScale : 1f;
                 Time.timeScale = 0f;
                 _pausedGame = true;
             }
@@ -234,18 +236,27 @@ namespace ClashRoyale.UI
         public void LoadCustomDeck()
         {
             _workingDeck.Clear();
-            if (GameSession.CustomDeck != null && GameSession.CustomDeck.Count > 0)
+            // ActiveDeck/CustomDeck are EMPTY lists (not null) until the player confirms
+            // a deck once - fall back through both, then to the current working deck's
+            // preset, instead of presenting an empty 0/8 editor that looks broken.
+            List<UnitStats> source = null;
+            if (GameSession.CustomDeck != null && GameSession.CustomDeck.Count > 0) source = GameSession.CustomDeck;
+            else if (GameSession.ActiveDeck != null && GameSession.ActiveDeck.Count > 0) source = GameSession.ActiveDeck;
+            else if (cardDatabase != null)
             {
-                _workingDeck.AddRange(GameSession.CustomDeck);
+                var preset = cardDatabase.GetPreset("Hog 2.6");
+                if (preset != null) source = preset.cards;
             }
+            if (source != null) _workingDeck.AddRange(source);
             RefreshUI();
         }
 
         private void OnActiveCardClicked(UnitStats card)
         {
+            // Edits live ONLY in _workingDeck until Confirm - Cancel must discard them.
+            // (Writing GameSession.CustomDeck here made "Cancel" silently keep the edits.)
             if (_workingDeck.Remove(card))
             {
-                GameSession.CustomDeck = new List<UnitStats>(_workingDeck);
                 RefreshUI();
             }
         }
@@ -255,7 +266,6 @@ namespace ClashRoyale.UI
             if (card == null || _workingDeck.Count >= 8 || _workingDeck.Contains(card)) return;
 
             _workingDeck.Add(card);
-            GameSession.CustomDeck = new List<UnitStats>(_workingDeck);
             RefreshUI();
         }
 
@@ -286,7 +296,9 @@ namespace ClashRoyale.UI
                 windowRoot.SetActive(false);
             }
 
-            if (_pausedGame)
+            // Always restore when we paused (even if _pausedGame was somehow lost):
+            // a builder closed with timeScale 0 leaves the game frozen on a black frame.
+            if (_pausedGame || Time.timeScale == 0f)
             {
                 Time.timeScale = _previousTimeScale > 0f ? _previousTimeScale : 1f;
                 _pausedGame = false;

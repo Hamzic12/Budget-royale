@@ -263,6 +263,19 @@ namespace ClashRoyale.Player
                 return;
             }
 
+            // Goblin Gang mirrors the player's two-row deploy (3 stabbers + 3 spears behind),
+            // with spawn-parent set so the spears don't body-block the stabbers.
+            if (card.unitName == "Goblin Gang" && card.secondarySpawnUnit != null && card.secondarySpawnCount > 0)
+            {
+                var primary = SpawnGroup(card, card.spawnCount, centerWorld, 0f);
+                var secondary = SpawnGroup(card.secondarySpawnUnit, card.secondarySpawnCount, centerWorld - Vector3.forward * 0.85f, 0.25f);
+                if (primary.Count > 0)
+                {
+                    for (int i = 0; i < secondary.Count; i++) secondary[i].SetSpawnParent(primary[0]);
+                }
+                return;
+            }
+
             SpawnGroup(card, card.spawnCount, centerWorld, 0f);
             // Periodic spawners (Witch) spawn their minions on their own timer, not at deploy.
             if (card.secondarySpawnUnit != null && card.secondarySpawnCount > 0 && card.periodicSpawnInterval <= 0f)
@@ -271,8 +284,9 @@ namespace ClashRoyale.Player
             }
         }
 
-        private void SpawnGroup(UnitStats stats, int count, Vector3 center, float ringOffset)
+        private System.Collections.Generic.List<UnitController> SpawnGroup(UnitStats stats, int count, Vector3 center, float ringOffset)
         {
+            var spawnedList = new System.Collections.Generic.List<UnitController>();
             for (int i = 0; i < count; i++)
             {
                 Vector3 offset = Vector3.zero;
@@ -284,7 +298,8 @@ namespace ClashRoyale.Player
 
                 Vector3 pos = center + offset;
                 if (!stats.isFlying && stats.category != CardCategory.Building &&
-                    NavMesh.SamplePosition(pos, out NavMeshHit hit, 1.5f, NavMesh.AllAreas))
+                    (NavMesh.SamplePosition(pos, out NavMeshHit hit, 1.5f, NavMesh.AllAreas) ||
+                     NavMesh.SamplePosition(pos, out hit, 3.0f, NavMesh.AllAreas)))
                 {
                     pos = hit.position;
                 }
@@ -292,7 +307,9 @@ namespace ClashRoyale.Player
                 UnitController spawned = Instantiate(unitPrefab, pos, Quaternion.Euler(0f, 180f, 0f));
                 spawned.name = $"Enemy_{stats.unitName}";
                 spawned.Initialize(TeamSide.Enemy, stats, i == 0);
+                spawnedList.Add(spawned);
             }
+            return spawnedList;
         }
     }
 }

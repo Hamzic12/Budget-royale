@@ -1,5 +1,6 @@
 using ClashRoyale.Combat;
 using ClashRoyale.Core;
+using GInput = ClashRoyale.InputSystem.GameInput;
 using ClashRoyale.Grid;
 using ClashRoyale.Units;
 using UnityEngine;
@@ -51,7 +52,7 @@ namespace ClashRoyale.Player
             // Right-click on a selected TROOP card: deploy normally, then take control
             // of the spawned troop after its spawn stun (spells/buildings keep the
             // usual RMB-cancel behaviour in CardDeckManager).
-            if (Input.GetMouseButtonDown(1))
+            if (GInput.MouseButtonDown(1))
             {
                 UnitStats card = deckManager.SelectedCard;
                 if (card != null && card.category == CardCategory.Troop)
@@ -61,7 +62,7 @@ namespace ClashRoyale.Player
                 return;
             }
 
-            if (!Input.GetMouseButtonDown(0)) return;
+            if (!GInput.MouseButtonDown(0)) return;
             TrySpawnSelectedCardAtMouse(false);
         }
 
@@ -77,6 +78,12 @@ namespace ClashRoyale.Player
             UnitController unit = _pendingPossessUnit;
             _pendingPossessUnit = null;
             if (possessionController != null) possessionController.PossessUnit(unit);
+        }
+
+        /// <summary>Cancels a queued RMB-deploy possession (e.g. player selects another card).</summary>
+        public void CancelPendingPossess()
+        {
+            _pendingPossessUnit = null;
         }
 
         private void QueuePossessAfterDeploy(UnitController unit)
@@ -99,7 +106,7 @@ namespace ClashRoyale.Player
 
             if (!matchManager.CanAfford(card.elixirCost)) return false;
 
-            Ray ray = mainCamera.ScreenPointToRay(Input.mousePosition);
+            Ray ray = mainCamera.ScreenPointToRay(GInput.MousePosition);
             Plane arenaPlane = new Plane(arenaGrid.transform.up, arenaGrid.transform.position + Vector3.up * 0.04f);
             if (!arenaPlane.Raycast(ray, out float enter)) return false;
 
