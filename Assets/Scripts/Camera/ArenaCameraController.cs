@@ -281,7 +281,9 @@ namespace ClashRoyale.CameraSystem
             // View centre on the ground: green playfield bottom edge lands just above the HUD.
             // The -0.08 bias compensates perspective, which stretches the near (bottom)
             // edge further down-screen than the linear estimate (centre shifts player-side).
-            float centreZLocal = groundSpan * (0.49f - hud - 0.055f) - arenaD * 0.5f;
+            // Shifted 1.25 tiles south of the original centre (toward the blue/Player King).
+            const float SouthShiftTiles = 1.25f;
+            float centreZLocal = groundSpan * (0.49f - hud - 0.055f) - arenaD * 0.5f - SouthShiftTiles * tile;
 
             float pitchRad = OverviewPitch * Mathf.Deg2Rad;
             Vector3 centre = _arenaGrid.transform.position;

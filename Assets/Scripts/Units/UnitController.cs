@@ -435,12 +435,12 @@ namespace ClashRoyale.Units
                     _obstacle.radius = footprintWorld * 0.5f - 0.05f;
                     _obstacle.height = Mathf.Max(1.5f, footprintWorld * 0.75f);
                     _obstacle.center = new Vector3(0f, 0.75f, 0f);
-                    // Carve the building out of the NavMesh (like towers) so agents path
-                    // AROUND it instead of straight through it. Without carving, a Cannon
-                    // placed in the narrow strip behind the King sealed that corridor
-                    // physically while NavMesh still routed troops through it - they
-                    // pushed against the Cannon forever instead of going the other way.
-                    _obstacle.carving = true;
+                    // NO carve and NO collider push: the Cannon must not block movement.
+                    // NavMesh routes straight through its footprint and the soft-collision
+                    // resolver deliberately skips buildings, so a Cannon parked behind the
+                    // King can never seal a corridor or stall a lane.
+                    // (Towers still carve - they are arena fixtures, not cards.)
+                    _obstacle.carving = false;
 
                     if (_capsuleCollider != null)
                     {
@@ -1150,6 +1150,9 @@ namespace ClashRoyale.Units
 
             if (bodyRenderer != null)
             {
+                // _propBlock is created in Awake; guard anyway so Initialize can never
+                // throw ArgumentNullException if called before Awake ran.
+                if (_propBlock == null) _propBlock = new MaterialPropertyBlock();
                 bodyRenderer.GetPropertyBlock(_propBlock);
                 _propBlock.SetColor("_Color", teamColor);
                 bodyRenderer.SetPropertyBlock(_propBlock);

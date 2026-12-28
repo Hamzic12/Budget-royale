@@ -148,7 +148,9 @@ namespace ClashRoyale.Grid
         /// card regardless of footprint: the side's own half plus any unlocked pocket.
         /// A placement is valid iff every tile of its footprint lies inside one of these
         /// rectangles (and is buildable) - see CanDeployFootprint. The pocket is 4 rows
-        /// deep past the river on the unlocked lane's half.
+        /// deep past the river on the unlocked lane's half. Bridge tiles over the river
+        /// count as allowed only for the lane whose pocket is unlocked - river water
+        /// itself NEVER counts.
         /// </summary>
         private List<(int xMin, int xMax, int yMin, int yMax)> GetAllowedTileRects(TeamSide side)
         {
@@ -158,23 +160,36 @@ namespace ClashRoyale.Grid
             {
                 rects.Add((0, width - 1, 0, riverStartRow - 1));
                 if (_playerLeftPocketUnlocked)
+                {
                     rects.Add((0, half - 1, RiverEndRow + 1, RiverEndRow + 4));
+                    rects.Add((leftBridgeStartCol, leftBridgeStartCol + bridgeWidth - 1, riverStartRow, RiverEndRow));
+                }
                 if (_playerRightPocketUnlocked)
+                {
                     rects.Add((half, width - 1, RiverEndRow + 1, RiverEndRow + 4));
+                    rects.Add((rightBridgeStartCol, rightBridgeStartCol + bridgeWidth - 1, riverStartRow, RiverEndRow));
+                }
             }
             else if (side == TeamSide.Enemy)
             {
                 rects.Add((0, width - 1, RiverEndRow + 1, height - 1));
                 if (_enemyLeftPocketUnlocked)
+                {
                     rects.Add((0, half - 1, riverStartRow - 4, riverStartRow - 1));
+                    rects.Add((leftBridgeStartCol, leftBridgeStartCol + bridgeWidth - 1, riverStartRow, RiverEndRow));
+                }
                 if (_enemyRightPocketUnlocked)
+                {
                     rects.Add((half, width - 1, riverStartRow - 4, riverStartRow - 1));
+                    rects.Add((rightBridgeStartCol, rightBridgeStartCol + bridgeWidth - 1, riverStartRow, RiverEndRow));
+                }
             }
             return rects;
         }
 
         /// <summary>True when the tile is inside the side's deployment allowance
-        /// (own half or an unlocked pocket), independent of any card footprint.</summary>
+        /// (own half, an unlocked pocket, or an unlocked lane's bridge), independent
+        /// of any card footprint. River water is never allowed.</summary>
         public bool IsInAllowedDeployArea(Vector2Int coords, TeamSide side)
         {
             if (side == TeamSide.Neutral || !IsInBounds(coords)) return false;
@@ -199,8 +214,19 @@ namespace ClashRoyale.Grid
                 return false;
             }
 
-            // No deployment on the river strip for anyone - ground or flying. (The red
-            // forbidden overlay simply leaves the river unpainted.)
+            // River water is never deployable - ground or flying.
+            if (tile.Type == TileType.River)
+            {
+                return false;
+            }
+
+            // Bridge tiles are deployable only within an unlocked pocket lane (then they
+            // count via IsInAllowedDeployArea); otherwise the strip stays blocked.
+            if (tile.Type == TileType.Bridge)
+            {
+                return tile.Occupant == null && IsInAllowedDeployArea(coords, side);
+            }
+
             if (!tile.IsBuildable)
             {
                 return false;
