@@ -279,9 +279,11 @@ namespace ClashRoyale.Grid
 
             float half = arenaGrid.TileSize * 0.48f;
             // Red runs from the viewer's side of the river all the way into enemy territory
-            // (pocket tiles that are deployable stay clear). River/bridge tiles are never
-            // painted red: the river itself is not "forbidden ground" (nobody - ground or
-            // flying - may deploy onto it; CanDeployAt keeps it blocked).
+            // (pocket tiles that are deployable stay clear). The river strip itself is
+            // painted red too while the lane's pocket is still locked - it reads as part
+            // of the forbidden zone across the river. Once that lane's pocket unlocks
+            // (enemy Princess destroyed), the strip tint disappears, but deployment
+            // there stays blocked (CanDeployAt: river is never buildable).
             int yMin = activeTeam == TeamSide.Player ? arenaGrid.RiverStartRow : 0;
             int yMaxExclusive = activeTeam == TeamSide.Player ? arenaGrid.Height : arenaGrid.RiverEndRow + 1;
 
@@ -320,8 +322,14 @@ namespace ClashRoyale.Grid
                 {
                     Vector2Int coords = new Vector2Int(x, y);
                     ArenaTile tile = arenaGrid.GetTile(coords);
-                    if (tile != null && (tile.Type == TileType.River || tile.Type == TileType.Bridge)) continue;
-                    if (covered[x, y]) continue;
+                    if (tile != null && (tile.Type == TileType.River || tile.Type == TileType.Bridge))
+                    {
+                        // River strip: red while that lane's pocket is locked, clear once
+                        // unlocked (deploy stays blocked either way - tint only).
+                        bool laneUnlocked = coords.x < arenaGrid.Width / 2 ? leftPocketUnlocked : rightPocketUnlocked;
+                        if (laneUnlocked) continue;
+                    }
+                    else if (covered[x, y]) continue;
 
                     Vector3 worldCenter = arenaGrid.GridToWorld(coords, 0.12f);
                     Vector3 localCenter = arenaGrid.transform.InverseTransformPoint(worldCenter);
@@ -329,12 +337,20 @@ namespace ClashRoyale.Grid
                 }
             }
 
-            if (_forbiddenMesh != null) Destroy(_forbiddenMesh);
-            _forbiddenMesh = new Mesh
+            // Reuse the mesh (Clear + refill) instead of Destroy/new each rebuild:
+            // avoids allocation churn and Destroy() errors if ever called in edit mode.
+            if (_forbiddenMesh == null)
             {
-                name = "ForbiddenDeploymentOverlayMesh",
-                hideFlags = HideFlags.DontSave
-            };
+                _forbiddenMesh = new Mesh
+                {
+                    name = "ForbiddenDeploymentOverlayMesh",
+                    hideFlags = HideFlags.DontSave
+                };
+            }
+            else
+            {
+                _forbiddenMesh.Clear();
+            }
             _forbiddenMesh.SetVertices(vertices);
             _forbiddenMesh.SetNormals(normals);
             _forbiddenMesh.SetUVs(0, uvs);
@@ -451,9 +467,9 @@ namespace ClashRoyale.Grid
             ring.transform.localPosition = new Vector3(0f, y, 0f);
             ring.AddComponent<MeshFilter>().sharedMesh = mesh;
             Renderer rend = ring.AddComponent<MeshRenderer>();
-            // Unlit-bright, solid white rim: emission keeps it pure white under any arena
-            // lighting, and opaque blending makes it fully solid ("HODNĚ opaque") instead
-            // of a washed-out translucent band.
+            // Unlit-bright white rim: emission keeps it pure white under any arena
+            // lighting. Alpha < 1 uses normal transparent blending (lightly translucent,
+            // still far more opaque than the barely-visible fill inside).
             Material rimMat = CreateTransparentMaterial(new Color(1f, 1f, 1f, alpha), 3100);
             rimMat.SetInt("_Cull", (int)UnityEngine.Rendering.CullMode.Off);
             rimMat.SetFloat("_Glossiness", 0f);
@@ -597,16 +613,16 @@ namespace ClashRoyale.Grid
             }
 
             // Cannon: attack-range indicator in the placement preview only, so the deployer
-            // can see whether the spot reaches the lanes/enemies. A thin crisp opaque white
-            // ring marks the perimeter, with a barely-visible translucent white fill between
-            // the cannon and the ring. The fill sits just below the rim (and above tile tops)
-            // to avoid z-fighting.
+            // can see whether the spot reaches the lanes/enemies. The rim is mostly opaque
+            // (lightly translucent, clearly stronger than the fill), while the fill between
+            // the cannon and the ring stays barely visible. The fill sits just below the
+            // rim (and above tile tops) to avoid z-fighting.
             if (card.category == CardCategory.Building && card.attackRange > 0f)
             {
                 const float rimInnerRatio = 0.955f;
                 float diameter = card.attackRange * 2f / Mathf.Max(0.01f, card.visualScale);
                 AddRangeFill("CannonRangeFill", diameter * (rimInnerRatio + 0.01f), 0.048f, 0.07f);
-                AddRangeRing("CannonRangeRim", diameter, rimInnerRatio, 0.06f, 1f);
+                AddRangeRing("CannonRangeRim", diameter, rimInnerRatio, 0.06f, 0.75f);
             }
 
             _ghostRoot.SetActive(false);
