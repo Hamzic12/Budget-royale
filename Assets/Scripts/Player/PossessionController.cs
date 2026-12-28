@@ -283,8 +283,9 @@ namespace ClashRoyale.Player
             if (!IsPossessing) return;
 
             Vector2 lookDelta = GInput.MouseDelta;
-            _yaw += lookDelta.x * mouseSensitivity;
-            _pitch = Mathf.Clamp(_pitch - lookDelta.y * mouseSensitivity, minPitch, maxPitch);
+            float lookSensitivity = mouseSensitivity * ClashRoyale.Core.GameSettings.MouseSensitivityMultiplier;
+            _yaw += lookDelta.x * lookSensitivity;
+            _pitch = Mathf.Clamp(_pitch - lookDelta.y * lookSensitivity, minPitch, maxPitch);
 
             PossessedUnit.SetYaw(_yaw);
             if (cameraController != null)

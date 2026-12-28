@@ -20,6 +20,12 @@ namespace ClashRoyale.UI
         [SerializeField] private Button startButton;
         [SerializeField] private Button exitButton;
 
+        [Header("Settings (authored in scene)")]
+        [SerializeField] private Button settingsButton;
+        [SerializeField] private GameObject settingsPanel;
+        [SerializeField] private Slider sensitivitySlider;
+        [SerializeField] private Text sensitivityValueText;
+
         [Header("Levels Page")]
         [SerializeField] private LevelData level1Data;
         [SerializeField] private LevelData level2Data;
@@ -42,6 +48,19 @@ namespace ClashRoyale.UI
 
             if (startButton != null) startButton.onClick.AddListener(ShowLevels);
             if (exitButton != null) exitButton.onClick.AddListener(QuitGame);
+            if (settingsButton != null) settingsButton.onClick.AddListener(OpenSettings);
+
+            // Settings panel + slider are authored in the scene; just wire the slider
+            // and start hidden.
+            if (sensitivitySlider != null)
+            {
+                sensitivitySlider.minValue = 0.25f;
+                sensitivitySlider.maxValue = 3f;
+                sensitivitySlider.value = GameSettings.MouseSensitivityMultiplier;
+                sensitivitySlider.onValueChanged.AddListener(OnSensitivityChanged);
+            }
+            if (settingsPanel != null) settingsPanel.SetActive(false);
+            RefreshSensitivityLabel();
             if (levelsBackButton != null) levelsBackButton.onClick.AddListener(ShowMain);
             if (levelsDeckCardButton != null) levelsDeckCardButton.onClick.AddListener(OpenDeckBuilder);
 
@@ -65,10 +84,39 @@ namespace ClashRoyale.UI
             UpdateDeckCardSummary();
         }
 
+        private void OnSensitivityChanged(float value)
+        {
+            GameSettings.MouseSensitivityMultiplier = value;
+            RefreshSensitivityLabel();
+        }
+
+        private void RefreshSensitivityLabel()
+        {
+            if (sensitivityValueText != null)
+                sensitivityValueText.text = GameSettings.MouseSensitivityMultiplier.ToString("F2") + "x";
+        }
+
+        public void OpenSettings()
+        {
+            if (settingsPanel != null)
+            {
+                settingsPanel.SetActive(true);
+                if (sensitivitySlider != null)
+                    sensitivitySlider.value = GameSettings.MouseSensitivityMultiplier;
+                RefreshSensitivityLabel();
+            }
+        }
+
+        public void CloseSettings()
+        {
+            if (settingsPanel != null) settingsPanel.SetActive(false);
+        }
+
         public void ShowMain()
         {
             if (mainPanel != null) mainPanel.SetActive(true);
             if (levelsPanel != null) levelsPanel.SetActive(false);
+            CloseSettings();
         }
 
         public void ShowLevels()
