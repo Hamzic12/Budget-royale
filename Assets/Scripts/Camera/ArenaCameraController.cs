@@ -84,9 +84,23 @@ namespace ClashRoyale.CameraSystem
             if (IsFirstPerson) return;
             if (direction > 0 && _zoomLevel < 2)
             {
+                bool wasDefaultCentre = _zoomAtDefaultCentre;
                 _zoomLevel++;
-                // Zoom in centres on the mouse ground point.
-                if (!IsFirstPerson) CaptureZoomTargetFromMouse();
+                // Zoom in centres on the mouse ground point. At the maximum step (old
+                // full-zoom behaviour) recentre on the arena middle instead of leaving
+                // the view pinned to wherever the mouse happened to be.
+                if (!IsFirstPerson)
+                {
+                    if (_zoomLevel >= 2 || wasDefaultCentre)
+                    {
+                        _zoomTarget = _arenaGrid != null ? _arenaGrid.transform.position : _lastViewCentre;
+                        _zoomAtDefaultCentre = false;
+                    }
+                    else
+                    {
+                        CaptureZoomTargetFromMouse();
+                    }
+                }
                 ApplyZoomFov();
             }
             else if (direction < 0 && _zoomLevel > 0)

@@ -45,6 +45,7 @@ namespace ClashRoyale.Grid
         private int _overlayFootprint;
         private bool _overlayLeftPocketUnlocked;
         private bool _overlayRightPocketUnlocked;
+        private int _overlayOccupancyHash;
         private bool _overlayBuilt;
         private GameObject _ghostRoot;
         private UnitStats _ghostCard;
@@ -256,12 +257,14 @@ namespace ClashRoyale.Grid
                 : 1;
             bool leftPocketUnlocked = arenaGrid.IsPocketUnlocked(activeTeam, LaneSide.Left);
             bool rightPocketUnlocked = arenaGrid.IsPocketUnlocked(activeTeam, LaneSide.Right);
+            int occupancyHash = ComputeOccupancyHash();
 
             if (_overlayBuilt
                 && _overlayCard == card
                 && _overlayFootprint == footprint
                 && _overlayLeftPocketUnlocked == leftPocketUnlocked
-                && _overlayRightPocketUnlocked == rightPocketUnlocked)
+                && _overlayRightPocketUnlocked == rightPocketUnlocked
+                && _overlayOccupancyHash == occupancyHash)
             {
                 _forbiddenRenderer.enabled = _forbiddenMesh != null && _forbiddenMesh.vertexCount > 0;
                 return;
@@ -294,7 +297,15 @@ namespace ClashRoyale.Grid
             // clamp + CanDeployFootprint enforce that), while edge origins of a 3x3 that
             // would spill out of the pocket no longer paint pocket tiles red.
             var covered = new bool[arenaGrid.Width, arenaGrid.Height];
-            for (int y = yMin; y < yMaxExclusive; y++)
+            // Origin loop starts a footprint BELOW the painted band so straddle origins
+            // anchored on the own bank (rows 13-14 for a 3x3) still mark bridge tiles covered.
+            int originYMin = card.category == CardCategory.Building
+                ? Mathf.Max(0, yMin - (footprint - 1))
+                : yMin;
+            int originYMaxExclusive = card.category == CardCategory.Building && activeTeam == TeamSide.Player
+                ? yMin + 1
+                : yMaxExclusive;
+            for (int y = originYMin; y < originYMaxExclusive; y++)
             {
                 for (int x = 0; x < arenaGrid.Width; x++)
                 {
@@ -372,7 +383,26 @@ namespace ClashRoyale.Grid
             _overlayFootprint = footprint;
             _overlayLeftPocketUnlocked = leftPocketUnlocked;
             _overlayRightPocketUnlocked = rightPocketUnlocked;
+            _overlayOccupancyHash = ComputeOccupancyHash();
             _overlayBuilt = true;
+        }
+
+        /// <summary>Cheap fingerprint of tile occupancy so the overlay rebuilds when a
+        /// Cannon deploys/dies on a pocket or bridge tile while a card stays selected
+        /// (previously the red/clear painting went stale until selection changed).</summary>
+        private int ComputeOccupancyHash()
+        {
+            int hash = 17;
+            for (int y = 0; y < arenaGrid.Height; y++)
+            {
+                for (int x = 0; x < arenaGrid.Width; x++)
+                {
+                    ArenaTile tile = arenaGrid.GetTile(x, y);
+                    if (tile != null && tile.Occupant != null)
+                        hash = hash * 31 + (x * 131 + y * 17 + tile.Occupant.GetEntityId().GetHashCode());
+                }
+            }
+            return hash;
         }
 
         private static void AddForbiddenQuad(

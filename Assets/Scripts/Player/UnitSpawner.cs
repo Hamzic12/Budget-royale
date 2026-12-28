@@ -11,7 +11,10 @@ namespace ClashRoyale.Player
 {
     /// <summary>
     /// Spawns Troops (single/multi-count + secondary), Buildings (Cannon), and Spells from the selected card.
+    /// Runs BEFORE PossessionController so an LMB deploy consumes the card selection
+    /// first and the same click can't also select the just-spawned troop for possession.
     /// </summary>
+    [DefaultExecutionOrder(-100)]
     public class UnitSpawner : MonoBehaviour
     {
         [SerializeField] private MatchManager matchManager;

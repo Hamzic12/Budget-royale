@@ -37,6 +37,10 @@ namespace ClashRoyale.Player
                 possessionController = FindAnyObjectByType<PossessionController>();
             }
 
+            // _spawner is not serialized in the scene - resolve it so pending-possession
+            // cancellation (SelectSlot/ClearSelection) actually fires.
+            if (_spawner == null) _spawner = FindAnyObjectByType<UnitSpawner>();
+
             if (GameSession.ActiveDeck != null && GameSession.ActiveDeck.Count == 8)
             {
                 deck = new List<UnitStats>(GameSession.ActiveDeck);
