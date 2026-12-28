@@ -47,8 +47,21 @@ namespace ClashRoyale.UI
         private static Sprite _cardFrameSprite;
         private static Sprite _slotSprite;
         private static Sprite _elixirSprite;
+        private static Sprite _roundedMaskSprite;
         private static readonly Color LabelOutlineColor = new Color(0.03f, 0.05f, 0.16f, 0.98f);
         private static readonly Color LabelShadowColor = new Color(0.031f, 0.071f, 0.188f, 0.98f); // #081230
+
+        // Unpicked card slot: icon fills the recessed interior panel (x 24..232,
+        // y 22..292 in the 256x320 slot sprite), leaving the beveled border visible.
+        // Picked/chosen card frame: icon sits inside the metal frame's transparent
+        // window. Same anchors as the in-game hand cards.
+        private static readonly Vector2 SlotIconAnchorMin = new Vector2(0.09375f, 0.0875f);
+        private static readonly Vector2 SlotIconAnchorMax = new Vector2(0.90625f, 0.93125f);
+        private static readonly Vector2 FrameIconAnchorMin = new Vector2(0.09f, 0.072f);
+        private static readonly Vector2 FrameIconAnchorMax = new Vector2(0.91f, 0.928f);
+        private static readonly Color DimmedSlotColor = new Color(0.45f, 0.48f, 0.55f, 0.9f);
+        private static readonly Color DimmedIconColor = new Color(0.52f, 0.52f, 0.58f, 0.85f);
+        private static readonly Color DimmedBadgeColor = new Color(0.55f, 0.55f, 0.6f, 0.9f);
         private const float PillDesignHeight = 96f; // native height of UI_Filter_Pill (256x96)
         private const int PillFontSize = 13;
         private const float PillLabelY = 1.5f;
@@ -377,8 +390,8 @@ namespace ClashRoyale.UI
                     UnitStats card = source[i];
                     if (card == null) continue;
 
-                    bool alreadyInDeck = !isActiveDeck && _workingDeck.Contains(card);
-                    CreateCardTile(container, card, isActiveDeck, alreadyInDeck);
+                    bool inActiveDeck = !isActiveDeck && _workingDeck.Contains(card);
+                    CreateCardTile(container, card, isActiveDeck, inActiveDeck);
                     created++;
                 }
             }
@@ -401,6 +414,65 @@ namespace ClashRoyale.UI
             return 1f;
         }
 
+        /// <summary>Rounded-rectangle 9-slice sprite used as an alpha mask for card icons.</summary>
+        private static Sprite RoundedMaskSprite
+        {
+            get
+            {
+                if (_roundedMaskSprite != null) return _roundedMaskSprite;
+
+                const int size = 64;
+                const int radius = 20;
+                Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, false)
+                {
+                    name = "DeckCardIconRoundedMask",
+                    wrapMode = TextureWrapMode.Clamp,
+                    filterMode = FilterMode.Bilinear,
+                    hideFlags = HideFlags.HideAndDontSave
+                };
+                Color32[] pixels = new Color32[size * size];
+                float half = size * 0.5f;
+                for (int y = 0; y < size; y++)
+                {
+                    for (int x = 0; x < size; x++)
+                    {
+                        float px = Mathf.Abs(x + 0.5f - half) - (half - radius);
+                        float py = Mathf.Abs(y + 0.5f - half) - (half - radius);
+                        float outside = Mathf.Sqrt(Mathf.Max(px, 0f) * Mathf.Max(px, 0f) + Mathf.Max(py, 0f) * Mathf.Max(py, 0f));
+                        float inside = Mathf.Min(Mathf.Max(px, py), 0f);
+                        float distance = outside + inside - radius;
+                        byte alpha = (byte)Mathf.RoundToInt(Mathf.Clamp01(0.5f - distance) * 255f);
+                        pixels[y * size + x] = new Color32(255, 255, 255, alpha);
+                    }
+                }
+                tex.SetPixels32(pixels);
+                tex.Apply();
+
+                _roundedMaskSprite = Sprite.Create(
+                    tex,
+                    new Rect(0f, 0f, size, size),
+                    new Vector2(0.5f, 0.5f),
+                    100f,
+                    0,
+                    SpriteMeshType.FullRect,
+                    new Vector4(radius, radius, radius, radius));
+                _roundedMaskSprite.name = "DeckCardIconRoundedMask";
+                _roundedMaskSprite.hideFlags = HideFlags.HideAndDontSave;
+                return _roundedMaskSprite;
+            }
+        }
+
+        /// <summary>Keeps the mask corner radius proportional to the grid cell (same ratio as hand cards).</summary>
+        private static float TileIconCornerMultiplier(Transform container)
+        {
+            GridLayoutGroup grid = container != null ? container.GetComponent<GridLayoutGroup>() : null;
+            if (grid != null && grid.cellSize.y > 0f)
+            {
+                return 240f / grid.cellSize.y;
+            }
+            return 3f;
+        }
+
         private void CreateEmptySlot(Transform parent)
         {
             GameObject go = new GameObject("EmptySlot");
@@ -421,14 +493,21 @@ namespace ClashRoyale.UI
             img.raycastTarget = false;
         }
 
-        private void CreateCardTile(Transform parent, UnitStats card, bool isActiveDeck, bool dimmedInCatalog)
+        private void CreateCardTile(Transform parent, UnitStats card, bool isActiveDeck, bool inActiveDeck)
         {
             GameObject go = new GameObject($"Card_{card.unitName}");
             go.transform.SetParent(parent, false);
 
             float tilePpm = TilePixelsPerUnitMultiplier(parent);
 
-            // Neutral recessed card slot instead of the old coloured square.
+            // Chosen (in the active deck) cards use the gold card frame. Cards
+            // that are not in the active deck use the plain card slot look and
+            // are only greyed out once the active deck is full (8/8); while
+            // there is still room they stay in normal colours.
+            bool chosen = isActiveDeck || inActiveDeck;
+            bool dimmed = !chosen && _workingDeck.Count >= 8;
+
+            // Card slot base (visible as-is on unchosen cards, and behind the frame when chosen).
             Image bg = go.AddComponent<Image>();
             _slotSprite ??= Resources.Load<Sprite>("UI/UI_CardSlot_Empty");
             if (_slotSprite != null)
@@ -436,49 +515,70 @@ namespace ClashRoyale.UI
                 bg.sprite = _slotSprite;
                 bg.type = Image.Type.Sliced;
                 bg.pixelsPerUnitMultiplier = tilePpm;
-                bg.color = dimmedInCatalog ? new Color(0.45f, 0.48f, 0.55f, 0.9f) : Color.white;
+                bg.color = dimmed ? DimmedSlotColor : Color.white;
             }
             else
             {
-                bg.color = dimmedInCatalog ? new Color(0.08f, 0.10f, 0.15f, 0.75f) : new Color(0.05f, 0.08f, 0.14f, 1f);
+                bg.color = dimmed ? new Color(0.08f, 0.10f, 0.15f, 0.75f) : new Color(0.05f, 0.08f, 0.14f, 1f);
             }
 
             Button btn = go.AddComponent<Button>();
-            btn.interactable = isActiveDeck || (!dimmedInCatalog && _workingDeck.Count < 8);
+            // Chosen catalog cards stay "interactable" so Button tint does not
+            // darken them; clicking them is a no-op in OnCatalogCardClicked.
+            // Unchosen catalog cards are only clickable while the deck has room.
+            btn.interactable = chosen || _workingDeck.Count < 8;
             btn.onClick.AddListener(() =>
             {
                 if (isActiveDeck) OnActiveCardClicked(card);
                 else OnCatalogCardClicked(card);
             });
 
-            // Icon art fills the frame window (frame window is x 9%..91%, y 7.2%..92.8%).
+            // Icon art fills the slot interior (unchosen) or the frame window
+            // (chosen) and is clipped to rounded corners through a Mask so it
+            // fits the card shape cleanly without square corners poking out.
             Sprite icon = FbxModels.LoadCardIcon(card);
             if (icon != null)
             {
+                GameObject maskGo = new GameObject("CardIconMask", typeof(RectTransform), typeof(Image), typeof(Mask));
+                maskGo.transform.SetParent(go.transform, false);
+                var mrt = maskGo.GetComponent<RectTransform>();
+                mrt.anchorMin = chosen ? FrameIconAnchorMin : SlotIconAnchorMin;
+                mrt.anchorMax = chosen ? FrameIconAnchorMax : SlotIconAnchorMax;
+                mrt.offsetMin = Vector2.zero;
+                mrt.offsetMax = Vector2.zero;
+                Image maskImg = maskGo.GetComponent<Image>();
+                maskImg.sprite = RoundedMaskSprite;
+                maskImg.type = Image.Type.Sliced;
+                maskImg.pixelsPerUnitMultiplier = TileIconCornerMultiplier(parent);
+                maskImg.color = Color.white;
+                maskImg.raycastTarget = false;
+                Mask mask = maskGo.GetComponent<Mask>();
+                mask.showMaskGraphic = false;
+
                 GameObject iconGo = new GameObject("CardIcon", typeof(RectTransform), typeof(Image));
-                iconGo.transform.SetParent(go.transform, false);
+                iconGo.transform.SetParent(maskGo.transform, false);
                 var irt = iconGo.GetComponent<RectTransform>();
-                irt.anchorMin = new Vector2(0.09f, 0.072f);
-                irt.anchorMax = new Vector2(0.91f, 0.928f);
+                irt.anchorMin = Vector2.zero;
+                irt.anchorMax = Vector2.one;
                 irt.offsetMin = Vector2.zero;
                 irt.offsetMax = Vector2.zero;
                 Image img = iconGo.GetComponent<Image>();
                 img.sprite = icon;
-                // Stretch the square icon art to fill the whole portrait frame window
+                // Stretch the square icon art to fill the whole slot / frame window
                 // (no empty bars above/below the art).
                 img.preserveAspect = false;
                 img.raycastTarget = false;
-                img.color = dimmedInCatalog ? new Color(0.52f, 0.52f, 0.58f, 0.85f) : Color.white;
+                img.color = dimmed ? DimmedIconColor : Color.white;
             }
             else
             {
                 AddLabel(go.transform, card.unitName.ToUpperInvariant(), 10, TextAnchor.MiddleCenter, new Vector2(0.09f, 0.15f), new Vector2(0.91f, 0.85f),
-                    Vector2.zero, Color.white, LabelShadowColor, false, 1.5f);
+                    Vector2.zero, dimmed ? new Color(0.62f, 0.64f, 0.70f, 0.9f) : Color.white, LabelShadowColor, false, 1.5f);
             }
 
-            // Metal card frame over the icon art (transparent centre window).
+            // Metal card frame only on chosen cards, above the icon art (transparent centre window).
             _cardFrameSprite ??= Resources.Load<Sprite>("UI/UI_CardFrame_Metal");
-            if (_cardFrameSprite != null)
+            if (chosen && _cardFrameSprite != null)
             {
                 GameObject frameGo = new GameObject("CardFrame", typeof(RectTransform), typeof(Image));
                 frameGo.transform.SetParent(go.transform, false);
@@ -493,7 +593,7 @@ namespace ClashRoyale.UI
                 fimg.pixelsPerUnitMultiplier = tilePpm;
                 fimg.preserveAspect = false;
                 fimg.raycastTarget = false;
-                fimg.color = dimmedInCatalog ? new Color(0.45f, 0.47f, 0.54f, 0.85f) : Color.white;
+                fimg.color = Color.white;
             }
 
             // Elixir drop cost badge in the top-left corner, above the frame.
@@ -511,7 +611,7 @@ namespace ClashRoyale.UI
             {
                 bImg.sprite = _elixirSprite;
                 bImg.preserveAspect = true;
-                bImg.color = dimmedInCatalog ? new Color(0.55f, 0.55f, 0.6f, 0.9f) : Color.white;
+                bImg.color = dimmed ? DimmedBadgeColor : Color.white;
             }
             else
             {

@@ -24,7 +24,9 @@ namespace ClashRoyale.UI
             public Text statsText;
             // Created at runtime when the scene slot has none; shows the card icon sprite.
             public Image iconImage;
-            // Runtime-created metal frame overlay with a transparent centre window.
+            // Retained only for serialized compatibility. Selection now swaps this
+            // slot's background sprite between card slot and card frame instead of
+            // layering a second frame/highlight image over it.
             public Image frameImage;
         }
 
@@ -52,10 +54,20 @@ namespace ClashRoyale.UI
         private const float NextWidth = 48f;
         private const float NextHeight = 60f;
 
+        // Unpicked card slot: icon fills exactly the recessed interior panel
+        // (x 24..232, y 22..292 in the 256x320 slot sprite), leaving the entire
+        // beveled border visible. Selected card frame: icon sits inside the metal
+        // frame's transparent window so the gold border stays visible.
+        private static readonly Vector2 SlotIconAnchorMin = new Vector2(0.09375f, 0.0875f);
+        private static readonly Vector2 SlotIconAnchorMax = new Vector2(0.90625f, 0.93125f);
+        private static readonly Vector2 FrameIconAnchorMin = new Vector2(0.09f, 0.072f);
+        private static readonly Vector2 FrameIconAnchorMax = new Vector2(0.91f, 0.928f);
+
         private static Font _pixelFont;
         private static Sprite _slotSprite;
         private static Sprite _frameSprite;
         private static Sprite _elixirSprite;
+        private static Sprite _roundedMaskSprite;
 
         private static readonly Color LabelOutlineColor = new Color(0.02f, 0.03f, 0.10f, 0.98f);
         private static readonly Color BadgeOutlineColor = new Color(0.16f, 0.03f, 0.24f, 0.98f);
@@ -98,25 +110,135 @@ namespace ClashRoyale.UI
             AddOutline(text, outlineColor, outlineDistance);
         }
 
-        /// <summary>Icon art fills the transparent window of UI_CardFrame_Metal (x 9..91%, y 7.2..92.8%).</summary>
-        private static Image EnsureIconImage(Transform parent, Image existing)
+        /// <summary>Rounded-rectangle 9-slice sprite used as an alpha mask for card icons.</summary>
+        private static Sprite RoundedMaskSprite
         {
+            get
+            {
+                if (_roundedMaskSprite != null) return _roundedMaskSprite;
+
+                const int size = 64;
+                const int radius = 20;
+                Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, false)
+                {
+                    name = "CardIconRoundedMask",
+                    wrapMode = TextureWrapMode.Clamp,
+                    filterMode = FilterMode.Bilinear,
+                    hideFlags = HideFlags.HideAndDontSave
+                };
+                Color32[] pixels = new Color32[size * size];
+                float half = size * 0.5f;
+                for (int y = 0; y < size; y++)
+                {
+                    for (int x = 0; x < size; x++)
+                    {
+                        float px = Mathf.Abs(x + 0.5f - half) - (half - radius);
+                        float py = Mathf.Abs(y + 0.5f - half) - (half - radius);
+                        float outside = Mathf.Sqrt(Mathf.Max(px, 0f) * Mathf.Max(px, 0f) + Mathf.Max(py, 0f) * Mathf.Max(py, 0f));
+                        float inside = Mathf.Min(Mathf.Max(px, py), 0f);
+                        float distance = outside + inside - radius;
+                        byte alpha = (byte)Mathf.RoundToInt(Mathf.Clamp01(0.5f - distance) * 255f);
+                        pixels[y * size + x] = new Color32(255, 255, 255, alpha);
+                    }
+                }
+                tex.SetPixels32(pixels);
+                tex.Apply();
+
+                _roundedMaskSprite = Sprite.Create(
+                    tex,
+                    new Rect(0f, 0f, size, size),
+                    new Vector2(0.5f, 0.5f),
+                    100f,
+                    0,
+                    SpriteMeshType.FullRect,
+                    new Vector4(radius, radius, radius, radius));
+                _roundedMaskSprite.name = "CardIconRoundedMask";
+                _roundedMaskSprite.hideFlags = HideFlags.HideAndDontSave;
+                return _roundedMaskSprite;
+            }
+        }
+
+        /// <summary>
+        /// Icon fills the card slot/frame window completely, clipped to rounded
+        /// corners through a Mask so it matches the slot's shape instead of being
+        /// shrunk down to avoid the corners.
+        /// </summary>
+        private static void SetIconMaskBounds(Transform parent, bool frameWindow)
+        {
+            if (parent == null) return;
+            Transform maskTransform = parent.Find("CardIconMask");
+            if (!(maskTransform is RectTransform maskRt)) return;
+            maskRt.anchorMin = frameWindow ? FrameIconAnchorMin : SlotIconAnchorMin;
+            maskRt.anchorMax = frameWindow ? FrameIconAnchorMax : SlotIconAnchorMax;
+            maskRt.offsetMin = Vector2.zero;
+            maskRt.offsetMax = Vector2.zero;
+        }
+
+        private static Image EnsureIconImage(Transform parent, Image existing, float maskCornerMultiplier)
+        {
+            if (parent == null) return null;
+
+            Transform maskTransform = parent.Find("CardIconMask");
+            if (maskTransform == null)
+            {
+                GameObject maskGo = new GameObject("CardIconMask", typeof(RectTransform), typeof(Image), typeof(Mask));
+                maskGo.transform.SetParent(parent, false);
+                maskTransform = maskGo.transform;
+            }
+
+            var maskRt = (RectTransform)maskTransform;
+            maskRt.anchorMin = SlotIconAnchorMin;
+            maskRt.anchorMax = SlotIconAnchorMax;
+            maskRt.offsetMin = Vector2.zero;
+            maskRt.offsetMax = Vector2.zero;
+            maskRt.localScale = Vector3.one;
+            maskRt.localRotation = Quaternion.identity;
+
+            Image maskImage = maskTransform.GetComponent<Image>();
+            if (maskImage == null) maskImage = maskTransform.gameObject.AddComponent<Image>();
+            maskImage.sprite = RoundedMaskSprite;
+            maskImage.type = Image.Type.Sliced;
+            maskImage.pixelsPerUnitMultiplier = maskCornerMultiplier;
+            maskImage.color = Color.white;
+            maskImage.raycastTarget = false;
+
+            Mask mask = maskTransform.GetComponent<Mask>();
+            if (mask == null) mask = maskTransform.gameObject.AddComponent<Mask>();
+            mask.showMaskGraphic = false;
+
             Image img = existing;
             if (img == null)
             {
-                if (parent == null) return null;
+                Transform found = maskTransform.Find("CardIcon");
+                if (found != null) img = found.GetComponent<Image>();
+            }
+            if (img == null)
+            {
+                Transform legacy = parent.Find("CardIcon");
+                if (legacy != null) img = legacy.GetComponent<Image>();
+            }
+            if (img == null)
+            {
                 GameObject go = new GameObject("CardIcon", typeof(RectTransform), typeof(Image));
-                go.transform.SetParent(parent, false);
+                go.transform.SetParent(maskTransform, false);
                 img = go.GetComponent<Image>();
             }
+            if (img.transform.parent != maskTransform)
+            {
+                img.transform.SetParent(maskTransform, false);
+            }
+
             var rt = (RectTransform)img.transform;
-            rt.anchorMin = new Vector2(0.09f, 0.072f);
-            rt.anchorMax = new Vector2(0.91f, 0.928f);
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
             rt.offsetMin = Vector2.zero;
             rt.offsetMax = Vector2.zero;
+            rt.localScale = Vector3.one;
+            rt.localRotation = Quaternion.identity;
             img.preserveAspect = false;
             img.raycastTarget = false;
-            img.transform.SetSiblingIndex(0);
+
+            maskTransform.SetSiblingIndex(0);
             return img;
         }
 
@@ -181,7 +303,7 @@ namespace ClashRoyale.UI
                     ? view.button.transform
                     : (view.background != null ? view.background.transform : null);
                 Transform iconParent = view.background != null ? view.background.transform : slotRoot;
-                view.iconImage = EnsureIconImage(iconParent, view.iconImage);
+                view.iconImage = EnsureIconImage(iconParent, view.iconImage, 3f);
                 StyleHandSlot(view, slotRoot);
             }
 
@@ -225,24 +347,7 @@ namespace ClashRoyale.UI
                 rt.anchoredPosition = new Vector2(x, cardCenterY);
 
                 Transform highlight = tray != null ? tray.Find($"CardSlot_{i}_Highlight") : null;
-                if (highlight is RectTransform hrt)
-                {
-                    hrt.anchorMin = hrt.anchorMax = new Vector2(0.5f, 1f);
-                    hrt.pivot = new Vector2(0.5f, 0.5f);
-                    hrt.sizeDelta = new Vector2(CardWidth + 8f, CardHeight + 8f);
-                    hrt.anchoredPosition = new Vector2(x, cardCenterY);
-                    // Rounded golden selection rim matching the card frame shape.
-                    Image hImg = highlight.GetComponent<Image>();
-                    if (hImg != null)
-                    {
-                        hImg.sprite = LoadSprite(ref _frameSprite, "UI_CardFrame_Metal");
-                        hImg.type = Image.Type.Sliced;
-                        hImg.pixelsPerUnitMultiplier = Mathf.Min(256f / (CardWidth + 8f), 320f / (CardHeight + 8f));
-                        hImg.preserveAspect = false;
-                        hImg.color = new Color(1f, 0.86f, 0.22f, 1f);
-                        hImg.raycastTarget = false;
-                    }
-                }
+                if (highlight != null) highlight.gameObject.SetActive(false);
             }
             _nextX = startX + totalWidth - NextWidth * 0.5f;
         }
@@ -260,10 +365,9 @@ namespace ClashRoyale.UI
                 bg.color = Color.white;
             }
 
-            if (slotRoot != null)
-            {
-                view.frameImage = EnsureFrameImage(slotRoot, view.frameImage, ppm);
-            }
+            // Do not create a separate frame overlay. The background created above is
+            // the one card image swapped between slot/frame sprites on selection.
+            view.frameImage = null;
 
             if (view.costText != null)
             {
@@ -340,8 +444,16 @@ namespace ClashRoyale.UI
                 bg.color = Color.white;
             }
 
-            _nextCardIcon = EnsureIconImage(nextPanel, _nextCardIcon);
-            _nextCardFrame = EnsureFrameImage(nextPanel, _nextCardFrame, ppm);
+            _nextCardIcon = EnsureIconImage(nextPanel, _nextCardIcon, 4f);
+            // Next is never selected: always the empty card slot, never card frame.
+            _nextCardFrame = null;
+            Transform staleFrame = nextPanel.Find("CardFrame");
+            if (staleFrame != null)
+            {
+                Image staleImg = staleFrame.GetComponent<Image>();
+                if (staleImg != null) staleImg.enabled = false;
+                staleFrame.gameObject.SetActive(false);
+            }
 
             if (nextCardCostText != null)
             {
@@ -487,23 +599,24 @@ namespace ClashRoyale.UI
 
                 if (view.background != null)
                 {
-                    // Neutral recessed card slot instead of the old per-card colour block.
+                    // One image only: card slot when unpicked, card frame when chosen.
+                    // Swap the sprite itself so the two assets never stack.
+                    Sprite slotSprite = LoadSprite(ref _slotSprite, "UI_CardSlot_Empty");
+                    Sprite frameSprite = LoadSprite(ref _frameSprite, "UI_CardFrame_Metal");
+                    bool showFrame = isSelected && frameSprite != null;
+                    view.background.sprite = showFrame ? frameSprite : slotSprite;
+                    view.background.type = Image.Type.Sliced;
                     view.background.color = !hasCard
                         ? new Color(0.78f, 0.81f, 0.88f, 0.95f)
                         : (affordable ? Color.white : new Color(0.56f, 0.57f, 0.63f, 0.95f));
+                    // Icon fills almost the whole slot; in frame mode it stays inside
+                    // the transparent window so the gold frame border is not covered.
+                    SetIconMaskBounds(view.background.transform, showFrame);
                 }
 
-                if (view.frameImage != null)
-                {
-                    view.frameImage.color = !hasCard
-                        ? new Color(0.80f, 0.82f, 0.88f, 0.9f)
-                        : (affordable ? Color.white : new Color(0.58f, 0.58f, 0.64f, 0.95f));
-                }
-
-                if (view.selectedHighlight != null)
-                {
-                    view.selectedHighlight.SetActive(isSelected);
-                }
+                // Legacy serialized overlay/highlight objects must never be visible.
+                if (view.frameImage != null) view.frameImage.enabled = false;
+                if (view.selectedHighlight != null) view.selectedHighlight.SetActive(false);
             }
 
             UnitStats next = deckManager.NextCard;
@@ -516,6 +629,20 @@ namespace ClashRoyale.UI
                 Sprite icon = next != null ? LoadCardIcon(next) : null;
                 _nextCardIcon.sprite = icon;
                 _nextCardIcon.enabled = icon != null;
+            }
+
+            // Next always stays on the empty card slot (never swaps to card frame).
+            {
+                Transform nextPanel = nextCardNameText != null ? nextCardNameText.transform.parent : null;
+                Image nextBg = nextPanel != null ? nextPanel.GetComponent<Image>() : null;
+                if (nextBg != null)
+                {
+                    nextBg.sprite = LoadSprite(ref _slotSprite, "UI_CardSlot_Empty");
+                    nextBg.type = Image.Type.Sliced;
+                    nextBg.pixelsPerUnitMultiplier = Mathf.Min(256f / NextWidth, 320f / NextHeight);
+                    SetIconMaskBounds(nextPanel, false);
+                }
+                if (_nextCardFrame != null) _nextCardFrame.enabled = false;
             }
         }
     }
