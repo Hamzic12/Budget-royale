@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using ClashRoyale.Core;
 using ClashRoyale.Grid;
 using ClashRoyale.Units;
 using UnityEngine;
@@ -28,7 +29,19 @@ namespace ClashRoyale.Combat
         private int _spawnCount;
         private UnitController _spawnPrefab;
         private bool _fbxLog;
+        private int _spawnEpoch;
         private readonly HashSet<HealthComponent> _hitOnce = new HashSet<HealthComponent>();
+
+        private void Awake()
+        {
+            _spawnEpoch = MatchManager.CombatEffectEpoch;
+        }
+
+        private bool IsStale()
+        {
+            if (_spawnEpoch != MatchManager.CombatEffectEpoch) return true;
+            return MatchManager.Active != null && !MatchManager.Active.IsMatchActive;
+        }
 
         public static void Cast(UnitStats spellStats, Vector3 targetWorldPos, TeamSide casterTeam, UnitController unitPrefab)
         {
@@ -303,14 +316,9 @@ namespace ClashRoyale.Combat
             Renderer r = go.GetComponent<Renderer>();
             if (r != null)
             {
-                Material mat = new Material(Shader.Find("Standard"));
-                mat.SetFloat("_Mode", 3f);
-                mat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
-                mat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
-                mat.SetInt("_ZWrite", 0);
-                mat.EnableKeyword("_ALPHABLEND_ON");
-                mat.renderQueue = 3000;
-                mat.color = new Color(0.82f, 0.20f, 0.95f, 0.38f);
+                // Transparent PreviewOverlay material: works in builds too (Standard's
+                // runtime _ALPHABLEND_ON variant is stripped from players).
+                Material mat = OverlayMaterial.Create(new Color(0.82f, 0.20f, 0.95f, 0.38f), 3000);
                 r.sharedMaterial = mat;
                 r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             }
@@ -324,6 +332,12 @@ namespace ClashRoyale.Combat
 
         private void Update()
         {
+            if (IsStale())
+            {
+                Destroy(gameObject);
+                return;
+            }
+
             if (_mode == Mode.Impact)
             {
                 _timer += Time.deltaTime;

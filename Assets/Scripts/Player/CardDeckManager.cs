@@ -128,10 +128,18 @@ namespace ClashRoyale.Player
             // ends by playing the card, picking another one, or an explicit cancel (RMB/Esc).
             if (SelectedSlotIndex == slotIndex) return;
 
-            // Selecting a card detaches from any possessed unit so the player can place immediately
-            if (possessionController != null && possessionController.IsPossessing)
+            // Selecting a card detaches from any possessed unit so the player can place immediately,
+            // and drops a click-selected troop so its [E] prompt can't linger behind the card.
+            if (possessionController != null)
             {
-                possessionController.ReleasePossession();
+                if (possessionController.IsPossessing)
+                {
+                    possessionController.ReleasePossession();
+                }
+                else if (possessionController.HasSelectedUnit)
+                {
+                    possessionController.ClearSelection();
+                }
             }
 
             // ...and cancels a queued RMB-deploy possession so it cannot hijack the

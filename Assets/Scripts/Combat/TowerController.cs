@@ -42,6 +42,10 @@ namespace ClashRoyale.Combat
         private MatchManager _matchManager;
         private ArenaGrid _arenaGrid;
         private float _attackTimer;
+        // Total length (real seconds) of the cooldown currently in progress, including
+        // the Rage/Slow rate. The archer draw animation is driven from this effective
+        // cooldown so it always releases exactly when the next shot is ready.
+        private float _attackCooldownDuration = 0.8f;
         private float _freezeTimer;
         // Freeze tint (light blue, like frozen troops) so players can tell a frozen
         // tower at a glance. HP bar renderers are excluded.
@@ -123,6 +127,7 @@ namespace ClashRoyale.Combat
             _collider = GetComponent<Collider>();
             _matchManager = FindAnyObjectByType<MatchManager>();
             _arenaGrid = FindAnyObjectByType<ArenaGrid>();
+            _attackCooldownDuration = Mathf.Max(0.1f, hitSpeed);
 
             _health.Initialize(team, maxHealth);
 
@@ -303,14 +308,23 @@ namespace ClashRoyale.Combat
             if (!IsAlive || !_isWeaponActive || IsFrozen) return;
             if (_matchManager != null && !_matchManager.IsMatchActive) return;
 
+            // Rage speeds the tower's shots up, slow slows them down (same
+            // semantics as troop move speed: factor = rageMult * (1 - slowAmt)).
+            float rateFactor = GetAttackRateFactor();
+            float effectiveDuration = Mathf.Max(0.1f, hitSpeed) / Mathf.Max(0.01f, rateFactor);
+
             if (_attackTimer > 0f)
             {
-                // Rage speeds the tower's shots up, slow slows them down (same
-                // semantics as troop move speed: factor = rageMult * (1 - slowAmt)).
-                float rateFactor = 1f;
-                if (_rageTimer > 0f) rateFactor *= _rageMultiplier;
-                if (_slowTimer > 0f) rateFactor *= Mathf.Max(0f, 1f - _slowAmount);
-                _attackTimer -= Time.deltaTime * rateFactor;
+                if (_attackCooldownDuration > 0.001f &&
+                    !Mathf.Approximately(effectiveDuration, _attackCooldownDuration))
+                {
+                    // Rage/Slow started or ended mid-cooldown: rescale the remaining
+                    // real time so the cooldown finishes at the same fraction of the
+                    // new effective duration (and the draw animation stays in sync).
+                    _attackTimer *= effectiveDuration / _attackCooldownDuration;
+                    _attackCooldownDuration = effectiveDuration;
+                }
+                _attackTimer -= Time.deltaTime;
             }
 
             UnitController target = AcquireTarget();
@@ -321,9 +335,18 @@ namespace ClashRoyale.Combat
 
             if (_attackTimer <= 0f)
             {
-                _attackTimer = Mathf.Max(0.1f, hitSpeed);
+                _attackCooldownDuration = effectiveDuration;
+                _attackTimer = effectiveDuration;
                 FireAt(target.Health);
             }
+        }
+
+        private float GetAttackRateFactor()
+        {
+            float rateFactor = 1f;
+            if (_rageTimer > 0f) rateFactor *= _rageMultiplier;
+            if (_slowTimer > 0f) rateFactor *= Mathf.Max(0f, 1f - _slowAmount);
+            return rateFactor;
         }
 
         private void RefreshFreezeRenderers()
@@ -436,6 +459,7 @@ namespace ClashRoyale.Combat
         {
             if (_isWeaponActive) return;
             _isWeaponActive = true;
+            _attackCooldownDuration = Mathf.Max(0.15f, hitSpeed);
             _attackTimer = 0.15f;
             if (_health != null) _health.SetHealthBarVisible(true);
 
@@ -562,11 +586,12 @@ namespace ClashRoyale.Combat
                 recoil = Mathf.Clamp01(_archerRecoilTimer / 0.18f) * 0.06f;
             }
 
-            // Shot cycle straight from the attack cooldown: right after firing the arrow
+            // Shot cycle straight from the effective cooldown: right after firing the arrow
             // is gone while she recovers; in the last stretch of the cooldown the arrow
             // returns (nocked) and she draws the bow fully, releasing exactly when the
-            // next shot is ready. No smoothing lag - timing follows hitSpeed exactly.
-            float cycle = 1f - Mathf.Clamp01(_attackTimer / Mathf.Max(0.1f, hitSpeed));
+            // next shot is ready. No smoothing lag - timing follows the Rage/Slow-scaled
+            // attack cooldown, not the raw hitSpeed.
+            float cycle = 1f - Mathf.Clamp01(_attackTimer / Mathf.Max(0.01f, _attackCooldownDuration));
             const float drawStart = 0.6f;
             bool hasTarget = _archerHasTarget && !IsFrozen;
             float drawT = Mathf.Clamp01((cycle - drawStart) / (1f - drawStart));

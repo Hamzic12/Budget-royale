@@ -1,3 +1,4 @@
+using ClashRoyale.Core;
 using UnityEngine;
 
 namespace ClashRoyale.Combat
@@ -25,16 +26,9 @@ namespace ClashRoyale.Combat
 
             Renderer renderer = go.GetComponent<Renderer>();
             SplashIndicator indicator = go.AddComponent<SplashIndicator>();
-            indicator._material = new Material(Shader.Find("Standard"));
-            indicator._material.SetFloat("_Mode", 3f);
-            indicator._material.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
-            indicator._material.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
-            indicator._material.SetInt("_ZWrite", 0);
-            indicator._material.EnableKeyword("_ALPHABLEND_ON");
-            indicator._material.DisableKeyword("_ALPHATEST_ON");
-            indicator._material.DisableKeyword("_ALPHAPREMULTIPLY_ON");
-            indicator._material.color = new Color(color.r, color.g, color.b, StartAlpha);
-            indicator._material.renderQueue = 3200;
+            // Transparent PreviewOverlay material: works in builds too (Standard's
+            // runtime _ALPHABLEND_ON variant is stripped from players).
+            indicator._material = OverlayMaterial.Create(new Color(color.r, color.g, color.b, StartAlpha), 3200);
 
             if (renderer != null)
             {

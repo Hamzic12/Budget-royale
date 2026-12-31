@@ -273,9 +273,9 @@ namespace ClashRoyale.Units
                 if (unit == null || !unit.IsAlive || unit.Stats == null) continue;
                 if (unit.IsBuildingUnit || unit.IsFlyingUnit || unit.IsJumping) continue;
 
-                // Buildings (Cannon) deliberately do NOT push troops out: a Cannon must
-                // never block movement. Troops may walk through its footprint freely;
-                // only the Cannon's own attack range / damage interaction matters.
+                // Buildings (Cannon) are not soft-pushed here: their NavMeshObstacle
+                // carving keeps agents from walking through them (they route around the
+                // ~1.92-wide model), so an extra push-out would fight the NavMesh path.
 
                 // Towers are deliberately not pushed here: they are baked NavMesh obstacles, and an
                 // extra expanded-rectangle push fights the agent in the tight strip behind a King Tower.

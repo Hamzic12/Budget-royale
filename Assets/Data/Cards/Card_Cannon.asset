@@ -29,8 +29,8 @@ MonoBehaviour:
   canDeployAnywhere: 0
   lifetimeSeconds: 30
   footprintTiles: 3
-  attractRangeBonus: 3
-  attractStrength: 0.4
+  attractRangeBonus: 0
+  attractStrength: 0
   mass: 999
   collisionRadius: 1.3
   isSuicideAttack: 0

@@ -97,8 +97,9 @@ namespace ClashRoyale.Player
         {
             if (_currentElixirFloat >= maxElixir) return;
 
-            bool isDouble = matchManager != null && matchManager.IsDoubleElixir;
-            float interval = isDouble ? doubleElixirRegenInterval : normalRegenInterval;
+            float interval = matchManager != null
+                ? matchManager.ElixirRegenInterval
+                : normalRegenInterval;
             _currentElixirFloat = Mathf.Min(maxElixir, _currentElixirFloat + Time.deltaTime / interval);
         }
 

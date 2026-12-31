@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using ClashRoyale.Core;
 using ClashRoyale.Player;
 using GInput = ClashRoyale.InputSystem.GameInput;
 using ClashRoyale.Units;
@@ -107,11 +108,13 @@ namespace ClashRoyale.Grid
                     // and into an unlocked pocket when one is open on that lane. The Log
                     // (line spell) follows the same troop rules; other spells hover free
                     // and only turn invalid outside the caster's own half.
-                    Vector2Int deployCoords = coords;
+                    // Multi-tile footprints (Cannon 3x3) are centered on the tile under the
+                    // mouse, so the cursor sits on the middle tile of the footprint grid.
+                    Vector2Int deployCoords = ArenaGrid.FootprintOriginAtMouse(coords, footprint);
                     if (hoveredCard != null && !hoveredCard.canDeployAnywhere &&
                         (hoveredCard.category != CardCategory.Spell || hoveredCard.isLineKnockbackSpell))
                     {
-                        deployCoords = arenaGrid.ClampToDeployableCoords(coords, activeTeam, footprint);
+                        deployCoords = arenaGrid.ClampToDeployableCoords(deployCoords, activeTeam, footprint);
                     }
                     _hoveredCoords = deployCoords;
                     _cursorRenderer.enabled = true;
@@ -234,12 +237,10 @@ namespace ClashRoyale.Grid
             if (_spellRadiusMaterial != null)
             {
                 _spellRadiusMaterial.color = fillColor;
-                _spellRadiusMaterial.SetColor("_EmissionColor", fillColor);
             }
             if (_spellRimMaterial != null)
             {
                 _spellRimMaterial.color = rimColor;
-                _spellRimMaterial.SetColor("_EmissionColor", rimColor);
             }
             if (_spellRimRenderer != null) _spellRimRenderer.enabled = true;
         }
@@ -247,12 +248,15 @@ namespace ClashRoyale.Grid
         private void UpdateForbiddenDeploymentOverlay()
         {
             UnitStats card = (deckManager != null && deckManager.HasSelection) ? deckManager.SelectedCard : null;
-            // The Log does not use the red forbidden overlay: its cast-origin ghost,
-            // white path preview and valid/invalid tint convey placement instead.
+            // Free-cast spells (Fireball, Rocket, Rage, Goblin Barrel) skip the overlay.
+            // The Log follows troop placement rules (own half + unlocked pocket/bridge
+            // only), so it gets the same red forbidden bounds: the whole enemy side and
+            // river are red while the lane pocket is locked; an unlocked pocket and its
+            // bridge stay clear.
             bool shouldShow = card != null
                 && arenaGrid != null
                 && !card.canDeployAnywhere
-                && card.category != CardCategory.Spell;
+                && (card.category != CardCategory.Spell || card.isLineKnockbackSpell);
 
             if (!shouldShow || _forbiddenRenderer == null)
             {
@@ -308,12 +312,16 @@ namespace ClashRoyale.Grid
             // would spill out of the pocket no longer paint pocket tiles red.
             var covered = new bool[arenaGrid.Width, arenaGrid.Height];
             // Origin loop starts a footprint BELOW the painted band so straddle origins
-            // anchored on the own bank (rows 13-14 for a 3x3) still mark bridge tiles covered.
+            // anchored on the own bank (rows 13-14 for a 3x3) still mark bridge tiles covered,
+            // and runs through every origin whose footprint can reach the painted band -
+            // including unlocked pocket origins (rows 17-18 on the player side) and
+            // bridge/pocket straddle origins, so a 3x3 building spot in an unlocked pocket
+            // never stays painted red.
             int originYMin = card.category == CardCategory.Building
                 ? Mathf.Max(0, yMin - (footprint - 1))
                 : yMin;
-            int originYMaxExclusive = card.category == CardCategory.Building && activeTeam == TeamSide.Player
-                ? yMin + 1
+            int originYMaxExclusive = card.category == CardCategory.Building
+                ? Mathf.Min(yMaxExclusive, arenaGrid.Height - (footprint - 1))
                 : yMaxExclusive;
             for (int y = originYMin; y < originYMaxExclusive; y++)
             {
@@ -512,21 +520,14 @@ namespace ClashRoyale.Grid
             ring.transform.localPosition = new Vector3(0f, y, 0f);
             ring.AddComponent<MeshFilter>().sharedMesh = mesh;
             Renderer rend = ring.AddComponent<MeshRenderer>();
-            // Unlit-bright white rim: emission keeps it pure white under any arena
-            // lighting. Alpha < 1 uses normal transparent blending (lightly translucent,
-            // still far more opaque than the barely-visible fill inside).
+            // Unlit-bright white rim (PreviewOverlay shader): stays pure white under any
+            // arena lighting and blends transparently in builds too. Alpha < 1 uses
+            // normal transparent blending (lightly translucent, still far more opaque
+            // than the barely-visible fill inside).
             Material rimMat = CreateTransparentMaterial(new Color(1f, 1f, 1f, alpha), 3100);
-            rimMat.SetInt("_Cull", (int)UnityEngine.Rendering.CullMode.Off);
-            rimMat.SetFloat("_Glossiness", 0f);
-            rimMat.SetColor("_SpecColor", Color.black);
-            rimMat.EnableKeyword("_EMISSION");
-            rimMat.SetColor("_EmissionColor", Color.white);
             if (alpha >= 0.999f)
             {
-                rimMat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.One);
-                rimMat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.Zero);
-                rimMat.SetInt("_ZWrite", 1);
-                rimMat.DisableKeyword("_ALPHABLEND_ON");
+                OverlayMaterial.SetBlend(rimMat, UnityEngine.Rendering.BlendMode.One, UnityEngine.Rendering.BlendMode.Zero, 1);
             }
             rend.sharedMaterial = rimMat;
             rend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
@@ -568,11 +569,6 @@ namespace ClashRoyale.Grid
             fill.AddComponent<MeshFilter>().sharedMesh = mesh;
             Renderer rend = fill.AddComponent<MeshRenderer>();
             Material fillMat = CreateTransparentMaterial(new Color(1f, 1f, 1f, alpha), 3090);
-            fillMat.SetInt("_Cull", (int)UnityEngine.Rendering.CullMode.Off);
-            fillMat.SetFloat("_Glossiness", 0f);
-            fillMat.SetColor("_SpecColor", Color.black);
-            fillMat.EnableKeyword("_EMISSION");
-            fillMat.SetColor("_EmissionColor", Color.white);
             rend.sharedMaterial = fillMat;
             rend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         }
@@ -680,12 +676,8 @@ namespace ClashRoyale.Grid
                 // Range preview discs keep their own white opacity (not the ghost dimming).
                 if (renderer.gameObject.name.StartsWith("CannonRange")) continue;
 
-                Material mat = new Material(renderer.sharedMaterial);
-                SetupTransparentMaterial(mat);
-                mat.renderQueue = 3200;
+                Material mat = OverlayMaterial.CreateGhost(renderer.sharedMaterial, 0.35f, 3200);
                 Color c = mat.color;
-                c.a = 0.35f;
-                mat.color = c;
 
                 renderer.sharedMaterial = mat;
                 renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
@@ -708,17 +700,6 @@ namespace ClashRoyale.Grid
             }
             _ghostMaterials.Clear();
             _ghostColors.Clear();
-        }
-
-        private static void SetupTransparentMaterial(Material material)
-        {
-            if (material.HasProperty("_Mode")) material.SetFloat("_Mode", 3f);
-            if (material.HasProperty("_SrcBlend")) material.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
-            if (material.HasProperty("_DstBlend")) material.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
-            if (material.HasProperty("_ZWrite")) material.SetInt("_ZWrite", 0);
-            material.EnableKeyword("_ALPHABLEND_ON");
-            material.DisableKeyword("_ALPHATEST_ON");
-            material.DisableKeyword("_ALPHAPREMULTIPLY_ON");
         }
 
         private void HideSpellPreview()
@@ -784,11 +765,6 @@ namespace ClashRoyale.Grid
 
             _spellRadiusRenderer = visual.GetComponent<Renderer>();
             _spellRadiusMaterial = CreateTransparentMaterial(new Color(1f, 1f, 1f, 0.07f), 3090);
-            _spellRadiusMaterial.SetInt("_Cull", (int)UnityEngine.Rendering.CullMode.Off);
-            _spellRadiusMaterial.SetFloat("_Glossiness", 0f);
-            _spellRadiusMaterial.SetColor("_SpecColor", Color.black);
-            _spellRadiusMaterial.EnableKeyword("_EMISSION");
-            _spellRadiusMaterial.SetColor("_EmissionColor", Color.white);
             _spellRadiusRenderer.sharedMaterial = _spellRadiusMaterial;
             _spellRadiusRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             _spellRadiusRenderer.enabled = false;
@@ -829,11 +805,6 @@ namespace ClashRoyale.Grid
             rim.AddComponent<MeshFilter>().sharedMesh = rimMesh;
             _spellRimRenderer = rim.AddComponent<MeshRenderer>();
             _spellRimMaterial = CreateTransparentMaterial(new Color(1f, 1f, 1f, 0.75f), 3100);
-            _spellRimMaterial.SetInt("_Cull", (int)UnityEngine.Rendering.CullMode.Off);
-            _spellRimMaterial.SetFloat("_Glossiness", 0f);
-            _spellRimMaterial.SetColor("_SpecColor", Color.black);
-            _spellRimMaterial.EnableKeyword("_EMISSION");
-            _spellRimMaterial.SetColor("_EmissionColor", Color.white);
             _spellRimRenderer.sharedMaterial = _spellRimMaterial;
             _spellRimRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             _spellRimRenderer.enabled = false;
@@ -865,10 +836,7 @@ namespace ClashRoyale.Grid
                 foreach (Renderer r in logInst.GetComponentsInChildren<Renderer>(true))
                 {
                     if (r == null || r.sharedMaterial == null) continue;
-                    Material mat = new Material(r.sharedMaterial);
-                    SetupTransparentMaterial(mat);
-                    mat.renderQueue = 3200;
-                    mat.color = new Color(mat.color.r, mat.color.g, mat.color.b, 0.8f);
+                    Material mat = OverlayMaterial.CreateGhost(r.sharedMaterial, 0.8f, 3200);
                     r.sharedMaterial = mat;
                     r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                     _logGhostMaterials.Add(mat);
@@ -888,9 +856,6 @@ namespace ClashRoyale.Grid
 
             _forbiddenRenderer = visual.AddComponent<MeshRenderer>();
             _forbiddenMaterial = CreateTransparentMaterial(forbiddenDeploymentColor, 2900);
-            _forbiddenMaterial.SetInt("_Cull", (int)UnityEngine.Rendering.CullMode.Off);
-            _forbiddenMaterial.SetFloat("_Glossiness", 0f);
-            _forbiddenMaterial.SetColor("_SpecColor", Color.black);
             _forbiddenRenderer.sharedMaterial = _forbiddenMaterial;
             _forbiddenRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             _forbiddenRenderer.enabled = false;
@@ -898,17 +863,9 @@ namespace ClashRoyale.Grid
 
         private static Material CreateTransparentMaterial(Color color, int renderQueue)
         {
-            Material material = new Material(Shader.Find("Standard"));
-            material.SetFloat("_Mode", 3f);
-            material.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
-            material.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
-            material.SetInt("_ZWrite", 0);
-            material.DisableKeyword("_ALPHATEST_ON");
-            material.EnableKeyword("_ALPHABLEND_ON");
-            material.DisableKeyword("_ALPHAPREMULTIPLY_ON");
-            material.renderQueue = renderQueue;
-            material.color = color;
-            return material;
+            // Unlit PreviewOverlay shader (Resources): transparent blending is baked into
+            // the shader, so it renders identically in the Editor and in player builds.
+            return OverlayMaterial.Create(color, renderQueue);
         }
 
         private void OnDestroy()
