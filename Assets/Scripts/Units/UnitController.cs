@@ -438,32 +438,36 @@ namespace ClashRoyale.Units
                     int footprint = Mathf.Max(1, stats.footprintTiles);
                     float footprintWorld = footprint * _tileSize;
 
-                    // Carved obstacle matches the visible Cannon model (~1.92 world units
-                    // for a 3x3 footprint, see BuildingVisuals.CannonModelWidthFactor) and
-                    // sits slightly inside it - NOT the whole 3x3 deploy footprint. Troops
-                    // therefore route around the Cannon instead of walking through it,
-                    // while the lane stays wide enough to pass. Destroying the Cannon
-                    // removes the carve immediately (the obstacle lives on this object).
+                    // Pathing obstacle is a small BOX (0.80 tiles for a 3x3 footprint, see
+                    // BuildingVisuals.CannonObstacleWidthFactor). Unity carves the obstacle
+                    // expanded by the agent radius (+0.5 per side), so this ends up as a
+                    // ~1.8 x 1.8 hole - just under the 1.92-tile model, while the outer 8
+                    // tiles of the 3x3 deploy footprint stay mostly walkable (their centres
+                    // are on the NavMesh) and the carve stays inside the 3x3 footprint.
+                    // Destroying the Cannon removes the carve immediately (the obstacle
+                    // lives on this object).
                     float modelWidth = footprintWorld * BuildingVisuals.CannonModelWidthFactor;
-                    float obstacleRadius = Mathf.Max(0.25f, modelWidth * 0.5f - 0.05f);
-                    float obstacleHeight = Mathf.Max(2f, modelWidth);
+                    float obstacleWidth = Mathf.Max(0.4f, footprintWorld * BuildingVisuals.CannonObstacleWidthFactor);
+                    float obstacleHeight = Mathf.Max(2f, obstacleWidth);
 
                     _obstacle = GetComponent<NavMeshObstacle>();
                     if (_obstacle == null) _obstacle = gameObject.AddComponent<NavMeshObstacle>();
-                    _obstacle.shape = NavMeshObstacleShape.Capsule;
-                    _obstacle.radius = obstacleRadius;
-                    _obstacle.height = obstacleHeight;
+                    _obstacle.shape = NavMeshObstacleShape.Box;
+                    _obstacle.size = new Vector3(obstacleWidth, obstacleHeight, obstacleWidth);
                     // Bottom sits below the navmesh plane so the carve always registers,
                     // even though the building root is placed at y = 0.04.
                     _obstacle.center = new Vector3(0f, 0.5f, 0f);
                     _obstacle.carving = true;
+                    _obstacle.carveOnlyStationary = true;
                     _obstacle.carvingMoveThreshold = 0.1f;
                     _obstacle.carvingTimeToStationary = 0f;
 
                     if (_capsuleCollider != null)
                     {
-                        _capsuleCollider.radius = footprintWorld * 0.45f;
-                        _capsuleCollider.height = Mathf.Max(1.5f, footprintWorld * 0.9f);
+                        // Collision/selection capsule follows the visible model, not the
+                        // full 3x3 footprint (deploy occupancy still uses footprintTiles).
+                        _capsuleCollider.radius = Mathf.Max(0.25f, modelWidth * 0.5f);
+                        _capsuleCollider.height = Mathf.Max(1.5f, modelWidth);
                         _capsuleCollider.center = new Vector3(0f, _capsuleCollider.height * 0.5f, 0f);
                     }
                 }
