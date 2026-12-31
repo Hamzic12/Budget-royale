@@ -15,6 +15,14 @@ namespace ClashRoyale.Units
         /// visible model.</summary>
         public const float CannonModelWidthFactor = 0.64f;
 
+        /// <summary>Width of the Cannon's pathing obstacle (NavMeshObstacle) relative to its 3x3
+        /// footprint: 0.8/3 = 0.80 tiles. Unity's carving expands the hole by the agent radius
+        /// (+0.5 tiles per side incl. voxel rasterisation), so 0.80 becomes a ~1.8 x 1.8 carved
+        /// hole - still just under the 1.92-tile model, but leaving the outer 8 tiles of the 3x3
+        /// deploy footprint mostly walkable (edge tiles ~60%, corner tiles ~84%; their centres are
+        /// on the NavMesh). The deploy footprint itself remains 3x3.</summary>
+        public const float CannonObstacleWidthFactor = 0.8f / 3f;
+
         private static readonly Dictionary<Color, Material> MaterialCache = new Dictionary<Color, Material>();
 
         private static readonly Color StoneColor = new Color(0.19f, 0.20f, 0.22f);
