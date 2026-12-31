@@ -14,6 +14,9 @@ namespace ClashRoyale.Combat
     {
         // The Log rolls at this speed (tiles per second).
         private const float LogSpeedTilesPerSecond = 3.33f;
+        // Falling spell projectile speeds (tiles per second).
+        private const float FireballSpeedTilesPerSecond = 13.5f;
+        private const float RocketSpeedTilesPerSecond = 7f;
 
         private enum Mode { Impact, RollingLog, RageZone, BarrelFlight, RageFlight }
 
@@ -111,7 +114,8 @@ namespace ClashRoyale.Combat
             fx._startPos = startPos;
             fx._targetPos = endPos;
             float distance = Vector3.Distance(startPos, fx._targetPos);
-            fx._duration = Mathf.Clamp(distance / 25f, 0.35f, 1.1f);
+            float speed = isRocket ? RocketSpeedTilesPerSecond : FireballSpeedTilesPerSecond;
+            fx._duration = Mathf.Max(0.05f, distance / speed);
             fx._timer = 0f;
         }
 

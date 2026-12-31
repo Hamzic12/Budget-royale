@@ -862,10 +862,12 @@ namespace ClashRoyale.UI
 
         private static void ReturnToMenu()
         {
+            // "Back to Menu" on the end banner should land on the level select, not
+            // the main menu root. Same target as the Leave button.
             Cursor.lockState = CursorLockMode.None;
             Cursor.visible = true;
             Time.timeScale = 1f;
-            GameSession.OpenLevelsOnMenuLoad = false;
+            GameSession.OpenLevelsOnMenuLoad = true;
             SceneManager.LoadScene("MainMenu");
         }
 
