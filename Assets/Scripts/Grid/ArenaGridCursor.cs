@@ -586,8 +586,10 @@ namespace ClashRoyale.Grid
 
             if (card.category == CardCategory.Building)
             {
-                float footprintWorld = Mathf.Max(1, card.footprintTiles) * arenaGrid.TileSize;
-                BuildingVisuals.BuildCannon(_ghostRoot.transform, footprintWorld, activeTeam, out _, out _);
+                // Same canonical collision width as the spawned building: the ghost model
+                // width matches the runtime model and its CapsuleCollider/carved hole.
+                float collisionWidth = BuildingVisuals.GetCannonCollisionWidth(card);
+                BuildingVisuals.BuildCannon(_ghostRoot.transform, collisionWidth, activeTeam, out _, out _);
             }
             else
             {
@@ -661,6 +663,9 @@ namespace ClashRoyale.Grid
             if (card.category == CardCategory.Building && card.attackRange > 0f)
             {
                 const float rimInnerRatio = 0.955f;
+                // Ghost root is scaled by visualScale, so divide the diameter by it: the rim
+                // lands at world radius = card.attackRange, matching the Cannon's centre-based
+                // targeting range in UnitController.UpdateStationaryBuildingAI.
                 float diameter = card.attackRange * 2f / Mathf.Max(0.01f, card.visualScale);
                 AddRangeFill("CannonRangeFill", diameter * (rimInnerRatio + 0.01f), 0.048f, 0.07f);
                 AddRangeRing("CannonRangeRim", diameter, rimInnerRatio, 0.06f, 0.75f);

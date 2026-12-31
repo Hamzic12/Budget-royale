@@ -10,18 +10,22 @@ namespace ClashRoyale.Units
     /// </summary>
     public static class BuildingVisuals
     {
-        /// <summary>World width of the Cannon model relative to its 3x3 footprint (0.64 = 1.92 tiles
-        /// for a 3x3 footprint). Shared with UnitController's NavMeshObstacle so the carve matches the
-        /// visible model.</summary>
-        public const float CannonModelWidthFactor = 0.64f;
+        /// <summary>Authored X width of the Cannon FBX at scale 1 (measured on the model).</summary>
+        public const float CannonFbxAuthoredWidth = 0.92f;
 
-        /// <summary>Width of the Cannon's pathing obstacle (NavMeshObstacle) relative to its 3x3
-        /// footprint: 0.8/3 = 0.80 tiles. Unity's carving expands the hole by the agent radius
-        /// (+0.5 tiles per side incl. voxel rasterisation), so 0.80 becomes a ~1.8 x 1.8 carved
-        /// hole - still just under the 1.92-tile model, but leaving the outer 8 tiles of the 3x3
-        /// deploy footprint mostly walkable (edge tiles ~60%, corner tiles ~84%; their centres are
-        /// on the NavMesh). The deploy footprint itself remains 3x3.</summary>
-        public const float CannonObstacleWidthFactor = 0.8f / 3f;
+        /// <summary>Per-side expansion Unity applies when carving a NavMeshObstacle (agent radius
+        /// plus voxel rasterisation). The raw obstacle box must be this much smaller per side than
+        /// the collision hole it should carve, so rawWidth = collisionWidth - 2 * this.</summary>
+        public const float CarvingExpansionPerSide = 0.5f;
+
+        /// <summary>Canonical Cannon width in tiles: the collision diameter. The runtime model,
+        /// placement ghost, CapsuleCollider and NavMeshObstacle carve are all derived from it so
+        /// they match the card's collision width exactly.</summary>
+        public static float GetCannonCollisionWidth(UnitStats stats)
+        {
+            if (stats == null) return 1.92f;
+            return Mathf.Max(0.4f, stats.EffectiveCollisionRadius * 2f);
+        }
 
         private static readonly Dictionary<Color, Material> MaterialCache = new Dictionary<Color, Material>();
 
@@ -46,32 +50,33 @@ namespace ClashRoyale.Units
         }
 
         /// <summary>
-        /// Builds a Cannon model sized to <paramref name="footprintWorldSize"/> world units.
-        /// Returns the rotating turret pivot and the renderer used for team tinting.
-        /// Uses the Blender FBX Cannon (Root -> Base -> Turret -> Barrel) when available.
+        /// Builds a Cannon model whose visible width equals <paramref name="collisionWidth"/> world
+        /// units (the canonical collision width from the card). Returns the rotating turret pivot
+        /// and the renderer used for team tinting. Uses the Blender FBX Cannon (Root -> Base ->
+        /// Turret -> Barrel) when available.
         /// </summary>
-        public static void BuildCannon(Transform visualRoot, float footprintWorldSize, TeamSide team, out Transform turret, out Renderer carriageRenderer)
+        public static void BuildCannon(Transform visualRoot, float collisionWidth, TeamSide team, out Transform turret, out Renderer carriageRenderer)
         {
             turret = null;
             carriageRenderer = null;
             if (visualRoot == null) return;
 
+            float targetWorldWidth = Mathf.Max(0.4f, collisionWidth);
+
             GameObject fbx = FbxModels.Instantiate("Cannon", visualRoot, team);
             if (fbx != null)
             {
-                // Authored ~0.92 wide; scale to the building footprint (world size kept
-                // exact even under scaled ghost roots via the parent counter-scale).
-                // The 0.64 factor (was 0.8) makes the Cannon model 20% smaller so it sits
-                // comfortably inside its 3x3 footprint / pocket deployment zone.
+                // The FBX is authored 0.92 wide at scale 1. Scale it so the world X width is
+                // exactly the collision width, also under scaled ghost roots (counter-scale).
                 float parentScale = Mathf.Max(0.01f, Mathf.Abs(visualRoot.lossyScale.x));
-                fbx.transform.localScale = Vector3.one * (footprintWorldSize * CannonModelWidthFactor / parentScale);
+                fbx.transform.localScale = Vector3.one * (targetWorldWidth / (CannonFbxAuthoredWidth * parentScale));
                 turret = FindDeep(fbx.transform, "Turret");
                 return;
             }
 
-            // Dimensions below are authored for a 2x2 footprint (2 world units).
-            // The extra 0.8 keeps the primitive Cannon 20% smaller like the FBX factor above.
-            float u = Mathf.Max(0.5f, footprintWorldSize) * 0.5f * 0.8f;
+            // Primitive fallback: the plinth is 1.64 * u wide, so make that equal to the
+            // collision width to keep the fallback model the same size as the FBX one.
+            float u = targetWorldWidth / 1.64f;
 
             CreatePrimitive(PrimitiveType.Cube, "CannonPlinth", visualRoot,
                 new Vector3(0f, 0.11f * u, 0f),
