@@ -482,7 +482,12 @@ namespace ClashRoyale.Units
                 _agent.obstacleAvoidanceType = ObstacleAvoidanceType.NoObstacleAvoidance;
                 _agent.radius = Mathf.Clamp(stats.EffectiveCollisionRadius, 0.2f, 0.35f);
                 _agent.height = 1.5f;
-                _agent.stoppingDistance = Mathf.Max(0.25f, stats.attackRange * 0.8f);
+                // The AI stops the agent manually once the target is inside attack range
+                // (EngageLockedUnit / EngageLockedTower). A large stoppingDistance made the
+                // agent halt short of the range gate: against a carved tower a melee unit
+                // (notably P.E.K.K.A, range 1.2) stopped at ~1.44 tiles, never attacked,
+                // and looped in stuck recovery forever. Keep only a tiny final tolerance.
+                _agent.stoppingDistance = 0.05f;
                 // Hardening: only the baked walkable ground surface (area 0) is navigable,
                 // so agents can never path onto wall tops or other decoration.
                 _agent.areaMask = 1;
@@ -2149,9 +2154,16 @@ namespace ClashRoyale.Units
                 return;
             }
 
-            if (_lockedUnit != null && !_lockedUnit.IsAlive) _lockedUnit = null;
+            if (_lockedUnit != null && !_lockedUnit.IsAlive)
+            {
+                // Target died mid-swing: drop the swing so the retarget does not freeze
+                // the unit facing the corpse for the rest of its (long) attack animation.
+                CancelActiveSwing();
+                _lockedUnit = null;
+            }
             if (_lockedTower != null && !_lockedTower.IsAlive)
             {
+                CancelActiveSwing();
                 _lockedTower = null;
                 _isCommittedToTower = false;
             }
@@ -2338,9 +2350,21 @@ namespace ClashRoyale.Units
             }
         }
 
+        private void CancelActiveSwing()
+        {
+            _attackAnimTimer = 0f;
+            _pendingHitQueued = false;
+            _pendingHitTarget = null;
+        }
+
         private void CheckStuck()
         {
-            if (stats == null || stats.isFlying || IsFrozen || _isJumping || IsPossessed)
+            // Only time frames where the unit actually TRIED to move. Standing still
+            // while attacking (or finishing a swing after retargeting) used to fill the
+            // stuck window with a stale sample position, so the first ~0.3 s of chasing
+            // a new target looked like "no movement" and fired a false 2 s side-step,
+            // most visibly on slow P.E.K.K.A (0.75 tiles/s -> under 0.35 in that time).
+            if (stats == null || stats.isFlying || IsFrozen || _isJumping || IsPossessed || !_wantsToMove)
             {
                 _stuckTimer = 0f;
                 _stuckSamplePos = transform.position;
@@ -2351,7 +2375,7 @@ namespace ClashRoyale.Units
             if (_stuckTimer < 1f) return;
 
             float moved = FlatDistance(transform.position, _stuckSamplePos);
-            bool stuck = _wantsToMove && _unstuckCooldown <= 0f && moved < 0.35f;
+            bool stuck = _unstuckCooldown <= 0f && moved < 0.35f;
             _stuckSamplePos = transform.position;
             _stuckTimer = 0f;
 
