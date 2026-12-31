@@ -21,6 +21,10 @@ namespace ClashRoyale.Units
     {
         private const int Iterations = 2;
         private const float MaxPushPerIteration = 0.5f;
+        // Sideways component added to the radial separation when two units are not
+        // fighting each other, so a head-on collision breaks into a pass instead of
+        // cancelling both units' forward movement (Hog Rider vs Hog Rider deadlock).
+        private const float TangentialSlideStrength = 0.5f;
 
         private static UnitCollisionResolver _instance;
 
@@ -233,6 +237,54 @@ namespace ClashRoyale.Units
                 shareA = 1f;
                 dirA = SlideDirection(-normalAB, a);
             }
+
+            // Units that are not attacking each other (e.g. Hog Rider vs Hog Rider or
+            // Ice Golem vs Ice Golem - both BuildingsOnly) deadlocked head-on: equal
+            // forward movement plus equal radial push-out cancelled to zero. Blend a
+            // tangent (each unit's right-hand side) into the separation force so the
+            // frontal vector breaks sideways immediately and the two pass by each other.
+            if (!AreAttackingEachOther(a, b, aAttacking, bAttacking))
+            {
+                if (shareA > 0.0001f)
+                {
+                    Vector3 tangentA = RightTangent(a);
+                    if (tangentA.sqrMagnitude > 0.0001f)
+                    {
+                        dirA = (dirA + tangentA * TangentialSlideStrength).normalized;
+                    }
+                }
+                if (shareB > 0.0001f)
+                {
+                    Vector3 tangentB = RightTangent(b);
+                    if (tangentB.sqrMagnitude > 0.0001f)
+                    {
+                        dirB = (dirB + tangentB * TangentialSlideStrength).normalized;
+                    }
+                }
+            }
+        }
+
+        private static bool AreAttackingEachOther(UnitController a, UnitController b, bool aAttacking, bool bAttacking)
+        {
+            if (a.Team == b.Team) return false;
+            // "Attacking each other" means one is actively fighting the other as its
+            // locked unit. BuildingsOnly units never lock troops, so two enemy Hog
+            // Riders / Ice Golems are not attacking each other even near a tower; two
+            // units busy shooting their own towers are not fighting each other either.
+            return (aAttacking && a.LockedUnit == b)
+                || (bAttacking && b.LockedUnit == a);
+        }
+
+        // "Right" from the unit's point of view: cross(up, direction to its target).
+        // Opposing units therefore get opposite world-space tangents and slide apart.
+        private static Vector3 RightTangent(UnitController unit)
+        {
+            Vector3 dir = unit.PlanarTargetDirection;
+            dir.y = 0f;
+            if (dir.sqrMagnitude < 0.0001f) return Vector3.zero;
+            Vector3 tangent = Vector3.Cross(Vector3.up, dir.normalized);
+            tangent.y = 0f;
+            return tangent.sqrMagnitude > 0.0001f ? tangent.normalized : Vector3.zero;
         }
 
         // A heavier building-targeting unit (e.g. Hog Rider) keeps running at the tower and

@@ -31,6 +31,14 @@ namespace ClashRoyale.Units
         // Melee attack animations span the whole cooldown minus this rest beat at the end.
         private const float AttackRestSeconds = 0.2f;
 
+        // Deadlock safety: if a moving unit that is not in attack range of its target
+        // moves less than AntiStuckMoveThreshold within AntiStuckWindow, give it a short
+        // one-shot sideways impulse perpendicular to its target direction.
+        private const float AntiStuckWindow = 0.25f;
+        private const float AntiStuckMoveThreshold = 0.05f;
+        private const float AntiStuckImpulseDistance = 0.4f;
+        private const float AntiStuckCooldownSeconds = 0.5f;
+
         [Header("Configuration")]
         [SerializeField] private UnitStats stats;
         [SerializeField] private TeamSide team = TeamSide.Player;
@@ -145,6 +153,9 @@ namespace ClashRoyale.Units
         private Vector3 _lastNavDestination;
         private bool _hasNavDestination;
         private Vector3 _stuckSamplePos;
+        private float _antiStuckTimer;
+        private float _antiStuckCooldown;
+        private Vector3 _antiStuckSamplePos;
         private bool _wantsToMove;
         private float _animPhase;
         private float _moveBlend;
@@ -185,6 +196,8 @@ namespace ClashRoyale.Units
 
         public UnitStats Stats => stats;
         public TeamSide Team => team;
+        /// <summary>Deterministic team index: Player = 0, Enemy = 1 (used for side-stepping).</summary>
+        public int TeamId => team == TeamSide.Enemy ? 1 : 0;
         public HealthComponent Health => _health;
         public float MaxHealth => _health != null ? _health.MaxHealth : (stats != null ? stats.maxHealth : 0f);
         public float CurrentHealth => _health != null ? _health.CurrentHealth : 0f;
@@ -257,6 +270,40 @@ namespace ClashRoyale.Units
                 else if (_agent != null && _agent.enabled) v = _agent.velocity;
                 v.y = 0f;
                 return v;
+            }
+        }
+
+        /// <summary>Normalized planar direction from this unit toward its current target
+        /// (locked unit/tower, else current nav destination, else velocity/forward).</summary>
+        public Vector3 PlanarTargetDirection
+        {
+            get
+            {
+                Vector3 dir = Vector3.zero;
+                if (_lockedTower != null && _lockedTower.IsAlive)
+                {
+                    dir = _lockedTower.GetClosestPoint(transform.position) - transform.position;
+                }
+                else if (_lockedUnit != null && _lockedUnit.IsAlive)
+                {
+                    dir = _lockedUnit.transform.position - transform.position;
+                }
+                else if (_hasNavDestination)
+                {
+                    dir = _lastNavDestination - transform.position;
+                }
+                dir.y = 0f;
+                if (dir.sqrMagnitude < 0.0001f)
+                {
+                    dir = PlanarVelocity;
+                    dir.y = 0f;
+                }
+                if (dir.sqrMagnitude < 0.0001f)
+                {
+                    dir = transform.forward;
+                    dir.y = 0f;
+                }
+                return dir.sqrMagnitude > 0.0001f ? dir.normalized : Vector3.forward;
             }
         }
 
@@ -333,6 +380,9 @@ namespace ClashRoyale.Units
                 _periodicSpawnTimer = stats.periodicSpawnInterval;
                 _stuckSamplePos = transform.position;
                 _stuckTimer = 0f;
+                _antiStuckSamplePos = transform.position;
+                _antiStuckTimer = 0f;
+                _antiStuckCooldown = 0f;
 
                 // Deploy stun: troops cannot move, attack or spawn minions for a beat after landing.
                 if (stats.category == CardCategory.Troop)
@@ -1361,6 +1411,8 @@ namespace ClashRoyale.Units
                 _unstuckTimer = 0f;
                 _stuckTimer = 0f;
                 _stuckSamplePos = transform.position;
+                _antiStuckTimer = 0f;
+                _antiStuckSamplePos = transform.position;
                 ApplyStagger(KnockbackStaggerSeconds);
                 return;
             }
@@ -1395,6 +1447,8 @@ namespace ClashRoyale.Units
             _unstuckTimer = 0f;
             _stuckTimer = 0f;
             _stuckSamplePos = transform.position;
+            _antiStuckTimer = 0f;
+            _antiStuckSamplePos = transform.position;
         }
 
         private void StopAgentForKnockback()
@@ -1604,6 +1658,7 @@ namespace ClashRoyale.Units
             if (_jumpCooldownTimer > 0f) _jumpCooldownTimer -= Time.deltaTime;
             if (_riverJumpCooldown > 0f) _riverJumpCooldown -= Time.deltaTime;
             if (_unstuckCooldown > 0f) _unstuckCooldown -= Time.deltaTime;
+            if (_antiStuckCooldown > 0f) _antiStuckCooldown -= Time.deltaTime;
 
             UpdateAttackAnimation();
 
@@ -1630,6 +1685,7 @@ namespace ClashRoyale.Units
             {
                 UpdateAI();
                 CheckStuck();
+                CheckAntiStuckSideImpulse();
             }
         }
 
@@ -2382,6 +2438,94 @@ namespace ClashRoyale.Units
             _stuckTimer = 0f;
 
             if (stuck) BeginUnstuckSteer();
+        }
+
+        private bool IsTargetInAttackRange()
+        {
+            if (stats == null) return false;
+            if (_lockedUnit != null && _lockedUnit.IsAlive)
+            {
+                return CalcUnitDistance(_lockedUnit) <= GetMeleeEngageRange(_lockedUnit);
+            }
+            if (_lockedTower != null && _lockedTower.IsAlive)
+            {
+                float d = FlatDistance(transform.position, _lockedTower.GetClosestPoint(transform.position));
+                return d <= stats.attackRange + 0.15f;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Short-window deadlock catch: a unit that is trying to walk (BuildingsOnly, or any
+        /// unit not yet inside attack range of its target) but barely moved over 0.25 s gets
+        /// a one-shot sideways impulse perpendicular to its target direction. Team 0 always
+        /// goes +side, team 1 the opposite side, so two head-on enemies separate instead of
+        /// mirroring each other back into the same overlap.
+        /// </summary>
+        private void CheckAntiStuckSideImpulse()
+        {
+            if (stats == null || IsFrozen || _isJumping || IsPossessed || !_wantsToMove)
+            {
+                _antiStuckTimer = 0f;
+                _antiStuckSamplePos = transform.position;
+                return;
+            }
+
+            bool buildingsOnly = stats.targetType == TargetType.BuildingsOnly;
+            if (!buildingsOnly && IsTargetInAttackRange())
+            {
+                _antiStuckTimer = 0f;
+                _antiStuckSamplePos = transform.position;
+                return;
+            }
+
+            _antiStuckTimer += Time.deltaTime;
+            if (_antiStuckTimer < AntiStuckWindow) return;
+
+            float moved = FlatDistance(transform.position, _antiStuckSamplePos);
+            _antiStuckTimer = 0f;
+            _antiStuckSamplePos = transform.position;
+
+            if (moved >= AntiStuckMoveThreshold) return;
+            if (_antiStuckCooldown > 0f) return;
+
+            ApplyAntiStuckSideImpulse();
+        }
+
+        private void ApplyAntiStuckSideImpulse()
+        {
+            Vector3 dir = PlanarTargetDirection;
+            dir.y = 0f;
+            if (dir.sqrMagnitude < 0.0001f)
+            {
+                dir = transform.forward;
+                dir.y = 0f;
+            }
+            if (dir.sqrMagnitude < 0.0001f) dir = Vector3.forward;
+            dir.Normalize();
+
+            // Deterministic side by team: Player (TeamId 0) -> +1, Enemy (TeamId 1) -> -1.
+            // Choose the team's preferred world axis, projected perpendicular to the target
+            // direction (and swap to Z when the target runs along X). Opposing units thus
+            // always get opposite lateral directions.
+            float side = TeamId == 0 ? 1f : -1f;
+            Vector3 preferred = new Vector3(side, 0f, 0f);
+            if (Mathf.Abs(Vector3.Dot(preferred, dir)) > 0.9f)
+            {
+                preferred = new Vector3(0f, 0f, side);
+            }
+            Vector3 impulseDir = preferred - Vector3.Dot(preferred, dir) * dir;
+            impulseDir.y = 0f;
+            if (impulseDir.sqrMagnitude < 0.0001f)
+            {
+                impulseDir = Vector3.Cross(Vector3.up, dir);
+            }
+            if (impulseDir.sqrMagnitude < 0.0001f) impulseDir = Vector3.right;
+
+            ApplyPushOffset(impulseDir.normalized * AntiStuckImpulseDistance);
+            _antiStuckCooldown = AntiStuckCooldownSeconds;
+            _antiStuckTimer = 0f;
+            _antiStuckSamplePos = transform.position;
         }
 
         private void BeginUnstuckSteer()
