@@ -263,6 +263,17 @@ namespace ClashRoyale.Grid
         /// along the boundary (X follows the mouse) and an open pocket captures it instead.
         /// Used by both the placement ghost and the actual spawn click.
         /// </summary>
+        /// <summary>
+        /// Converts the mouse/hover tile into the footprint origin so the hovered tile
+        /// is the MIDDLE tile of an odd-sized footprint (Cannon 3x3: mouse on center tile).
+        /// </summary>
+        public static Vector2Int FootprintOriginAtMouse(Vector2Int mouse, int footprintTiles)
+        {
+            int n = Mathf.Max(1, footprintTiles);
+            int offset = (n - 1) / 2;
+            return new Vector2Int(mouse.x - offset, mouse.y - offset);
+        }
+
         public Vector2Int ClampToDeployableCoords(Vector2Int mouse, TeamSide side, int footprintTiles)
         {
             int n = Mathf.Max(1, footprintTiles);

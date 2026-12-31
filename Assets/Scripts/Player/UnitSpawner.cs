@@ -37,10 +37,11 @@ namespace ClashRoyale.Player
             if (possessionController == null) possessionController = FindAnyObjectByType<PossessionController>();
         }
 
-        // RMB-deploy: the spawned troop is taken over (FP) once its deploy stun ends.
+        // RMB-deploy: the spawned troop is queued for takeover (FP) only once its
+        // deploy cooldown/stun has finished, so right-click deploy follows the same
+        // deployment beat as a normal deploy before the camera enters first person.
         private UnitController _pendingPossessUnit;
         private float _pendingPossessAt;
-        private const float DeployPossessDelay = 0.72f; // deploy stun is 0.7s
 
         private void Update()
         {
@@ -93,10 +94,11 @@ namespace ClashRoyale.Player
         {
             if (unit == null) return;
             _pendingPossessUnit = unit;
-            // Mega Knight's deploy drop extends its stun (0.7s + 0.5s drop): possess only
-            // once he has actually landed and recovered, like every other troop.
-            float delay = unit.Stats != null && unit.Stats.unitName == "Mega Knight" ? 1.25f : DeployPossessDelay;
-            _pendingPossessAt = Time.time + delay;
+            // Wait out the unit's deploy stun/cooldown (0.7 s for normal troops, plus the
+            // landing drop for Mega Knight) before taking control. Possession only starts
+            // after that timer expires, exactly like a player who deploys and then clicks
+            // the unit for [E] once it becomes controllable.
+            _pendingPossessAt = Time.time + Mathf.Max(0f, unit.FreezeRemaining);
         }
 
         public bool TrySpawnSelectedCardAtMouse(bool possessAfterDeploy = false)
@@ -122,6 +124,7 @@ namespace ClashRoyale.Player
             if (!card.canDeployAnywhere && (card.category != CardCategory.Spell || card.isLineKnockbackSpell))
             {
                 int fp = card.category == CardCategory.Building ? card.footprintTiles : 1;
+                coords = ArenaGrid.FootprintOriginAtMouse(coords, fp);
                 coords = arenaGrid.ClampToDeployableCoords(coords, TeamSide.Player, fp);
             }
 

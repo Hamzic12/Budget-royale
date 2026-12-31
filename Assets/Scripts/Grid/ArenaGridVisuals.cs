@@ -285,34 +285,48 @@ namespace ClashRoyale.Grid
             Transform borders = GetOrCreateChild(BordersName);
             float totalW = _grid.Width * _grid.TileSize;
             float totalH = _grid.Height * _grid.TileSize;
-            float wallThickness = 0.8f * _grid.TileSize;
-            float wallHeight = 0.7f;
 
+            // Grey outer wall: thick enough to cover the terrain hole left by hiding
+            // ArenaEmbankment (hole is 22 x 36, arena is 18 x 32) and so tall that the
+            // outside is barely visible over it and nobody (even jumping troops) can
+            // clear it. It also extends well below ground to close the hole from the side.
+            const float outerHalfW = 11.4f;
+            const float outerHalfD = 18.4f;
+            const float wallHeight = 2.4f;
+            const float wallBottom = -3.0f;
+            float wallThicknessX = outerHalfW - totalW * 0.5f;
+            float wallThicknessZ = outerHalfD - totalH * 0.5f;
+            float wallCenterY = (wallHeight + wallBottom) * 0.5f;
+            float wallYSize = wallHeight - wallBottom;
+
+            // Side walls run the full outer depth (they also cover the four corners).
             ConfigurePrimitiveBox(
                 GetOrCreateChild("BorderLeft", borders),
-                new Vector3(-(totalW * 0.5f + wallThickness * 0.5f), wallHeight * 0.25f, 0f),
-                new Vector3(wallThickness, wallHeight, totalH + wallThickness * 2f),
+                new Vector3(-(totalW * 0.5f + wallThicknessX * 0.5f), wallCenterY, 0f),
+                new Vector3(wallThicknessX, wallYSize, outerHalfD * 2f),
                 borderMaterial
             );
 
             ConfigurePrimitiveBox(
                 GetOrCreateChild("BorderRight", borders),
-                new Vector3(totalW * 0.5f + wallThickness * 0.5f, wallHeight * 0.25f, 0f),
-                new Vector3(wallThickness, wallHeight, totalH + wallThickness * 2f),
+                new Vector3(totalW * 0.5f + wallThicknessX * 0.5f, wallCenterY, 0f),
+                new Vector3(wallThicknessX, wallYSize, outerHalfD * 2f),
                 borderMaterial
             );
 
+            // Front/back walls span only the arena width so they butt against the sides
+            // instead of overlapping them (no coplanar top-face z-fighting at the corners).
             ConfigurePrimitiveBox(
                 GetOrCreateChild("BorderBottom", borders),
-                new Vector3(0f, wallHeight * 0.25f, -(totalH * 0.5f + wallThickness * 0.5f)),
-                new Vector3(totalW, wallHeight, wallThickness),
+                new Vector3(0f, wallCenterY, -(totalH * 0.5f + wallThicknessZ * 0.5f)),
+                new Vector3(totalW, wallYSize, wallThicknessZ),
                 borderMaterial
             );
 
             ConfigurePrimitiveBox(
                 GetOrCreateChild("BorderTop", borders),
-                new Vector3(0f, wallHeight * 0.25f, totalH * 0.5f + wallThickness * 0.5f),
-                new Vector3(totalW, wallHeight, wallThickness),
+                new Vector3(0f, wallCenterY, totalH * 0.5f + wallThicknessZ * 0.5f),
+                new Vector3(totalW, wallYSize, wallThicknessZ),
                 borderMaterial
             );
         }
@@ -351,6 +365,19 @@ namespace ClashRoyale.Grid
 
             Place("Env_SurroundingBattlefield");
             Place("Env_Trees_And_Rocks");
+
+            // The Blender embankment ring around the arena hole reads as a weird
+            // green/khaki band outside the grey border - hide it; the widened grey
+            // ArenaBorders wall now closes the hole instead.
+            Transform embankment = env.Find("Env_SurroundingBattlefield/ArenaEmbankment");
+            if (embankment == null)
+            {
+                foreach (Transform t in env.GetComponentsInChildren<Transform>(true))
+                {
+                    if (t.name == "ArenaEmbankment") { embankment = t; break; }
+                }
+            }
+            if (embankment != null) embankment.gameObject.SetActive(false);
 
             // Terrain material built from the shipped textures (the FBX embedded
             // material may not resolve external PNGs after import).

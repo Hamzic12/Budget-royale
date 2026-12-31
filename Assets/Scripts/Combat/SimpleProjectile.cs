@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using ClashRoyale.Combat;
+using ClashRoyale.Core;
 using ClashRoyale.Grid;
 using ClashRoyale.Units;
 using UnityEngine;
@@ -31,6 +32,18 @@ namespace ClashRoyale.Combat
         private float _splashRadius;
         private TeamSide _ownerTeam;
         private TargetType _targetType;
+        private int _spawnEpoch;
+
+        private void Awake()
+        {
+            _spawnEpoch = MatchManager.CombatEffectEpoch;
+        }
+
+        private bool IsStale()
+        {
+            if (_spawnEpoch != MatchManager.CombatEffectEpoch) return true;
+            return MatchManager.Active != null && !MatchManager.Active.IsMatchActive;
+        }
 
         private static Material _sharedArrowMat;
         private static Material _sharedCannonballMat;
@@ -239,6 +252,12 @@ namespace ClashRoyale.Combat
 
         private void Update()
         {
+            if (IsStale())
+            {
+                Destroy(gameObject);
+                return;
+            }
+
             if (_hasTargetObject && _target != null && _target.IsAlive)
             {
                 _targetPoint = _target.transform.position + Vector3.up * 0.8f;

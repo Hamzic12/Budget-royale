@@ -10,6 +10,11 @@ namespace ClashRoyale.Units
     /// </summary>
     public static class BuildingVisuals
     {
+        /// <summary>World width of the Cannon model relative to its 3x3 footprint (0.64 = 1.92 tiles
+        /// for a 3x3 footprint). Shared with UnitController's NavMeshObstacle so the carve matches the
+        /// visible model.</summary>
+        public const float CannonModelWidthFactor = 0.64f;
+
         private static readonly Dictionary<Color, Material> MaterialCache = new Dictionary<Color, Material>();
 
         private static readonly Color StoneColor = new Color(0.19f, 0.20f, 0.22f);
@@ -51,7 +56,7 @@ namespace ClashRoyale.Units
                 // The 0.64 factor (was 0.8) makes the Cannon model 20% smaller so it sits
                 // comfortably inside its 3x3 footprint / pocket deployment zone.
                 float parentScale = Mathf.Max(0.01f, Mathf.Abs(visualRoot.lossyScale.x));
-                fbx.transform.localScale = Vector3.one * (footprintWorldSize * 0.64f / parentScale);
+                fbx.transform.localScale = Vector3.one * (footprintWorldSize * CannonModelWidthFactor / parentScale);
                 turret = FindDeep(fbx.transform, "Turret");
                 return;
             }

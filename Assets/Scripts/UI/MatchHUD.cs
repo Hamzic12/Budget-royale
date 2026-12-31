@@ -21,6 +21,7 @@ namespace ClashRoyale.UI
         [Header("Timer & Score UI")]
         [SerializeField] private Image timerBackground;
         [SerializeField] private Text timerText;
+        [SerializeField] private Text overtimeLabel;
         [SerializeField] private GameObject doubleElixirBadge;
         [SerializeField] private Text doubleElixirBadgeText;
         [SerializeField] private Text scoreText;
@@ -57,8 +58,8 @@ namespace ClashRoyale.UI
         private float _fpHpBarWidth = 260f;
         private float _fpHpBarHeight = 18f;
 
-        private static readonly Color RegulationTimerColor = new Color(0.05f, 0.08f, 0.14f, 0.88f);
-        private static readonly Color OvertimeTimerColor = new Color(0.97f, 0.39f, 0.40f, 0.95f);
+        // Overtime/Tiebreaker timer digits turn light red (no background box).
+        private static readonly Color OvertimeTimerTextColor = new Color(1f, 0.45f, 0.45f, 1f);
         private static readonly Color PlayerWinBannerColor = new Color(0.80f, 0.90f, 1.00f, 1.00f);
         private static readonly Color EnemyWinBannerColor = new Color(1.00f, 0.78f, 0.78f, 1.00f);
         private static readonly Color PlayerWinTitleColor = new Color(1.00f, 0.86f, 0.26f, 1.00f);
@@ -149,7 +150,49 @@ namespace ClashRoyale.UI
             // Restyle the whole HUD (pixel font everywhere, UI pack buttons/icons, new
             // win/lose banner). modeHintText is explicitly left on its original font.
             StyleHud();
+            StyleOvertimeVisuals();
             StyleEndBanner(backToMenuButton);
+        }
+
+        /// <summary>
+        /// Overtime look: no box behind the timer - only the timer digits in light red
+        /// with the white label ("OVERTIME" / "TIEBREAKER") right underneath.
+        /// Hidden during regulation and after the match ends.
+        /// </summary>
+        private void StyleOvertimeVisuals()
+        {
+            // The rectangle behind the timer is never used anymore.
+            if (timerBackground != null)
+            {
+                timerBackground.enabled = false;
+                timerBackground.raycastTarget = false;
+            }
+            if (overtimeLabel != null)
+            {
+                overtimeLabel.text = "OVERTIME";
+                overtimeLabel.alignment = TextAnchor.MiddleCenter;
+                overtimeLabel.raycastTarget = false;
+                StyleHudText(overtimeLabel, 13, Color.white, true, new Color(0.25f, 0.04f, 0.12f, 0.98f), 1.5f);
+            }
+        }
+
+        private void ApplyOvertimeVisuals(MatchPhase phase)
+        {
+            bool isOvertimeOrTiebreaker = phase == MatchPhase.Overtime || phase == MatchPhase.Tiebreaker;
+
+            if (timerBackground != null) timerBackground.enabled = false;
+            if (timerText != null)
+            {
+                timerText.color = isOvertimeOrTiebreaker ? OvertimeTimerTextColor : Color.white;
+            }
+            if (overtimeLabel != null)
+            {
+                // Only Overtime shows the white "OVERTIME" word under the timer; in the
+                // Tiebreaker only the light-red "TIEBREAK" timer text remains.
+                bool showLabel = phase == MatchPhase.Overtime;
+                if (showLabel) overtimeLabel.text = "OVERTIME";
+                overtimeLabel.gameObject.SetActive(showLabel);
+            }
         }
 
         /// <summary>Adds a dark outline to a HUD text and switches it to the pixel font.</summary>
@@ -473,13 +516,7 @@ namespace ClashRoyale.UI
 
         private void HandlePhaseChanged(MatchPhase phase)
         {
-            bool isOvertimeOrTiebreaker = phase == MatchPhase.Overtime || phase == MatchPhase.Tiebreaker;
-
-            if (timerBackground != null)
-            {
-                timerBackground.color = isOvertimeOrTiebreaker ? OvertimeTimerColor : RegulationTimerColor;
-            }
-
+            ApplyOvertimeVisuals(phase);
             UpdateBadge(phase, matchManager != null && matchManager.IsDoubleElixir);
         }
 
@@ -508,10 +545,19 @@ namespace ClashRoyale.UI
         private void UpdateBadge(MatchPhase phase, bool isDoubleElixir)
         {
             // The old centre banner is gone; the pink droplet under the timer/score row
-            // shows the current elixir multiplier instead (1x / 2x / 3x tiebreaker).
+            // shows the current elixir multiplier instead (1x / 2x / 3x).
             if (_elixirDropText != null)
             {
-                _elixirDropText.text = phase == MatchPhase.Tiebreaker ? "3X" : isDoubleElixir ? "2X" : "1X";
+                // Keep the last multiplier on the end-of-match banner (no downgrade to 2X/1X
+                // just because the phase switched to Ended).
+                if (phase == MatchPhase.Ended) return;
+                bool triple = matchManager != null
+                    ? matchManager.IsTripleElixir
+                    : phase == MatchPhase.Tiebreaker;
+                bool dbl = matchManager != null
+                    ? matchManager.IsDoubleElixir
+                    : isDoubleElixir;
+                _elixirDropText.text = triple ? "3X" : dbl ? "2X" : "1X";
             }
         }
 
@@ -539,22 +585,37 @@ namespace ClashRoyale.UI
             }
         }
 
-        private void HandleMatchEnded(TeamSide winner, int playerScore, int enemyScore)
+        private void HideFirstPersonOverlays()
         {
+            if (firstPersonCrosshair != null) firstPersonCrosshair.SetActive(false);
+            if (_fpHpBarRoot != null) _fpHpBarRoot.SetActive(false);
+            if (_fpVisionTint != null) _fpVisionTint.gameObject.SetActive(false);
+        }
+
+        private void HandleMatchEnded(TeamSide? winner, int playerScore, int enemyScore)
+        {
+            // Hide first-person HUD immediately even if the match ended while possessing.
+            HideFirstPersonOverlays();
+
             if (endBannerPanel == null) return;
 
             endBannerPanel.SetActive(true);
+            bool isDraw = !winner.HasValue;
             bool playerWon = winner == TeamSide.Player;
 
             if (endBannerBackground != null)
             {
-                endBannerBackground.color = playerWon ? PlayerWinBannerColor : EnemyWinBannerColor;
+                endBannerBackground.color = isDraw
+                    ? new Color(0.88f, 0.90f, 0.94f, 1f)
+                    : playerWon ? PlayerWinBannerColor : EnemyWinBannerColor;
             }
 
             if (endBannerTitleText != null)
             {
-                endBannerTitleText.text = playerWon ? "YOU WIN" : "YOU LOST";
-                endBannerTitleText.color = playerWon ? PlayerWinTitleColor : EnemyWinTitleColor;
+                endBannerTitleText.text = isDraw ? "DRAW" : playerWon ? "YOU WIN" : "YOU LOST";
+                endBannerTitleText.color = isDraw
+                    ? new Color(0.95f, 0.93f, 0.80f, 1f)
+                    : playerWon ? PlayerWinTitleColor : EnemyWinTitleColor;
             }
 
             if (endBannerScoreText != null)
@@ -727,13 +788,17 @@ namespace ClashRoyale.UI
 
         private void UpdateModeHint()
         {
-            if (modeHintText == null) return;
-
             if (matchManager != null && matchManager.Phase == MatchPhase.Ended)
             {
-                modeHintText.text = "Match Over";
+                // Match over: also clear first-person overlays. This early return used to
+                // skip the hide calls below, leaving the crosshair, FP HP bar and vision
+                // tint on screen over the end banner when the match ended mid-possession.
+                HideFirstPersonOverlays();
+                if (modeHintText != null) modeHintText.text = "Match Over";
                 return;
             }
+
+            if (modeHintText == null) return;
 
             if (firstPersonCrosshair != null)
             {
@@ -783,7 +848,7 @@ namespace ClashRoyale.UI
             }
             else
             {
-                modeHintText.text = "Select a card below (Click / 1-4) to deploy | Click a blue unit -> [E] to control";
+                modeHintText.text = "Select a card below (Click / 1-4) to deploy | Click a blue unit or hover + [E] to control";
             }
         }
 

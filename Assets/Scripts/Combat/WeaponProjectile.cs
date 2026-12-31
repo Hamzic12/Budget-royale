@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using ClashRoyale.Core;
 using ClashRoyale.Grid;
 using ClashRoyale.Units;
 using UnityEngine;
@@ -30,6 +31,18 @@ namespace ClashRoyale.Combat
         private float _timer;
         private float _duration;
         private bool _done;
+        private int _spawnEpoch;
+
+        private void Awake()
+        {
+            _spawnEpoch = MatchManager.CombatEffectEpoch;
+        }
+
+        private bool IsStale()
+        {
+            if (_spawnEpoch != MatchManager.CombatEffectEpoch) return true;
+            return MatchManager.Active != null && !MatchManager.Active.IsMatchActive;
+        }
 
         private static readonly Dictionary<Color, Material> MatCache = new Dictionary<Color, Material>();
 
@@ -103,6 +116,13 @@ namespace ClashRoyale.Combat
         private void Update()
         {
             if (_done) return;
+
+            if (IsStale())
+            {
+                _done = true;
+                Destroy(gameObject);
+                return;
+            }
 
             _timer += Time.deltaTime;
             float t = Mathf.Clamp01(_duration > 0f ? _timer / _duration : 1f);

@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using ClashRoyale.Core;
 using ClashRoyale.Grid;
 using ClashRoyale.Units;
 using UnityEngine;
@@ -22,6 +23,18 @@ namespace ClashRoyale.Combat
         private Vector3 _startPos;
         private Vector3 _landPos;
         private bool _exploded;
+        private int _spawnEpoch;
+
+        private void Awake()
+        {
+            _spawnEpoch = MatchManager.CombatEffectEpoch;
+        }
+
+        private bool IsStale()
+        {
+            if (_spawnEpoch != MatchManager.CombatEffectEpoch) return true;
+            return MatchManager.Active != null && !MatchManager.Active.IsMatchActive;
+        }
 
         private static readonly Color BombColor = new Color(0.10f, 0.10f, 0.12f);
         private static readonly Color CapColor = new Color(0.35f, 0.36f, 0.40f);
@@ -97,6 +110,12 @@ namespace ClashRoyale.Combat
         private void Update()
         {
             if (_exploded) return;
+
+            if (IsStale())
+            {
+                Destroy(gameObject);
+                return;
+            }
 
             _timer += Time.deltaTime;
 

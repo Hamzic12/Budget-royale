@@ -194,34 +194,49 @@ namespace ClashRoyale.Player
             var filter = _hoverRing.AddComponent<MeshFilter>();
             filter.sharedMesh = mesh;
             var rend = _hoverRing.AddComponent<MeshRenderer>();
-            Shader shader = Shader.Find("Standard");
-            if (shader != null)
-            {
-                _hoverRingMat = new Material(shader) { color = new Color(0.165f, 0.431f, 0.941f, 0.8f) };
-                // Transparent like other preview discs (no UVs on the ring mesh).
-                if (_hoverRingMat.HasProperty("_Mode")) _hoverRingMat.SetFloat("_Mode", 3f);
-                if (_hoverRingMat.HasProperty("_SrcBlend")) _hoverRingMat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
-                if (_hoverRingMat.HasProperty("_DstBlend")) _hoverRingMat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
-                if (_hoverRingMat.HasProperty("_ZWrite")) _hoverRingMat.SetInt("_ZWrite", 0);
-                _hoverRingMat.SetInt("_Cull", (int)UnityEngine.Rendering.CullMode.Off);
-                if (_hoverRingMat.HasProperty("_Mode")) _hoverRingMat.SetFloat("_Mode", 3f);
-                _hoverRingMat.EnableKeyword("_ALPHABLEND_ON");
-                _hoverRingMat.DisableKeyword("_ALPHATEST_ON");
-                _hoverRingMat.DisableKeyword("_ALPHAPREMULTIPLY_ON");
-                _hoverRingMat.renderQueue = 3100;
-                rend.sharedMaterial = _hoverRingMat;
-            }
+            // Transparent PreviewOverlay material (flat unlit, cull off) - same look in
+            // the Editor and in builds (Standard's runtime _ALPHABLEND_ON variant is
+            // stripped from players, which turned this ring into a solid opaque disc).
+            _hoverRingMat = OverlayMaterial.Create(new Color(0.165f, 0.431f, 0.941f, 0.8f), 3100);
+            rend.sharedMaterial = _hoverRingMat;
             rend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             rend.receiveShadows = false;
             _hoverRing.SetActive(false);
         }
 
+        private static bool IsPointerOverUi()
+        {
+            return EventSystem.current != null && EventSystem.current.IsPointerOverGameObject();
+        }
+
         private void HandleInput()
         {
-            if (GInput.EDown && HasSelectedUnit)
+            // E is a direct shortcut into first person: it takes over the friendly
+            // troop under the cursor even if it was never clicked first (the click is
+            // skipped whenever a card is selected, which used to leave the player
+            // stuck pressing E with nothing selected). Falls back to the previously
+            // click-selected unit when the cursor is not over a troop.
+            if (GInput.EDown && !IsPossessing)
             {
-                PossessUnit(SelectedUnit);
-                return;
+                UnitController possessTarget = null;
+                if (!IsPointerOverUi() && TryHitFriendlyUnit(out UnitController hoveredUnit))
+                {
+                    possessTarget = hoveredUnit;
+                }
+                else if (HasSelectedUnit)
+                {
+                    possessTarget = SelectedUnit;
+                }
+
+                if (possessTarget != null)
+                {
+                    if (deckManager != null && deckManager.HasSelection)
+                    {
+                        deckManager.ClearSelection();
+                    }
+                    PossessUnit(possessTarget);
+                    return;
+                }
             }
 
             if (GInput.MouseButtonDown(1) || GInput.EscapeDown)
@@ -256,7 +271,7 @@ namespace ClashRoyale.Player
                     return;
                 }
 
-                if (EventSystem.current != null && EventSystem.current.IsPointerOverGameObject())
+                if (IsPointerOverUi())
                 {
                     return;
                 }
@@ -411,7 +426,10 @@ namespace ClashRoyale.Player
             if (anchor == null) return 0f;
 
             float eyeHeight = anchor.position.y - unit.transform.position.y;
-            return Mathf.Clamp(eyeHeight - 1.38f, -1.05f, 1.2f);
+            // Never go lower than ~0.65 m above the unit's base (the camera controller also
+            // enforces a hard floor above the arena ground).
+            const float minEyeHeight = 0.65f;
+            return Mathf.Clamp(eyeHeight - 1.38f, minEyeHeight - 1.38f, 1.2f);
         }
 
         public void ReleasePossession()

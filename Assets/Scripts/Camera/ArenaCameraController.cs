@@ -26,6 +26,9 @@ namespace ClashRoyale.CameraSystem
         [SerializeField] private Vector3 firstPersonEyeOffset = new Vector3(0f, 1.38f, 0.12f);
         [SerializeField] private float firstPersonFov = 70f;
         [SerializeField] private float overviewFov = 50f;
+        // Short troops (Skeletons, Goblins) have eye anchors very close to their feet; never
+        // let the FP camera drop below this height above the arena floor.
+        [SerializeField] private float firstPersonMinEyeHeight = 0.65f;
 
         // Mouse-wheel zoom, three stepped levels used in the overview camera only:
         // 0 = none (normal), 1 = medium, 2 = max zoom-in (FOV-based, see GetZoomFov).
@@ -200,6 +203,11 @@ namespace ClashRoyale.CameraSystem
 
                 Vector3 eyeOffset = firstPersonEyeOffset + Vector3.up * _fpEyeHeightBonus;
                 Vector3 eyePos = _firstPersonTarget.TransformPoint(eyeOffset);
+                // Safety floor: keep the viewpoint above the arena ground even for the
+                // shortest units (or odd rotations/scales), so it never dips underground.
+                float groundY = _arenaGrid != null ? _arenaGrid.transform.position.y : 0f;
+                float minEyeY = groundY + firstPersonMinEyeHeight;
+                if (eyePos.y < minEyeY) eyePos.y = minEyeY;
                 float yaw = _firstPersonTarget.eulerAngles.y;
                 transform.position = eyePos;
                 transform.rotation = Quaternion.Euler(

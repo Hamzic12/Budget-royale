@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using ClashRoyale.Core;
 using ClashRoyale.Grid;
 using ClashRoyale.Units;
 using UnityEngine;
@@ -32,6 +33,18 @@ namespace ClashRoyale.Combat
         private float _duration;
         private float _peakHeight;
         private bool _exploded;
+        private int _spawnEpoch;
+
+        private void Awake()
+        {
+            _spawnEpoch = MatchManager.CombatEffectEpoch;
+        }
+
+        private bool IsStale()
+        {
+            if (_spawnEpoch != MatchManager.CombatEffectEpoch) return true;
+            return MatchManager.Active != null && !MatchManager.Active.IsMatchActive;
+        }
 
         private Transform[] _arrows;
         private Vector3[] _arrowStartOffsets;
@@ -101,6 +114,13 @@ namespace ClashRoyale.Combat
         private void Update()
         {
             if (_exploded) return;
+
+            if (IsStale())
+            {
+                _exploded = true;
+                Destroy(gameObject);
+                return;
+            }
 
             _timer += Time.deltaTime;
             float t = Mathf.Clamp01(_timer / _duration);
