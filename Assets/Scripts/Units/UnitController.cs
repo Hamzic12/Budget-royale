@@ -435,19 +435,17 @@ namespace ClashRoyale.Units
 
                 if (isBuilding)
                 {
-                    int footprint = Mathf.Max(1, stats.footprintTiles);
-                    float footprintWorld = footprint * _tileSize;
+                    // Canonical collision width from the card (Cannon: 1.92 tiles). Model,
+                    // capsule and pathing carve all derive from this single value.
+                    float collisionWidth = BuildingVisuals.GetCannonCollisionWidth(stats);
 
-                    // Pathing obstacle is a small BOX (0.80 tiles for a 3x3 footprint, see
-                    // BuildingVisuals.CannonObstacleWidthFactor). Unity carves the obstacle
-                    // expanded by the agent radius (+0.5 per side), so this ends up as a
-                    // ~1.8 x 1.8 hole - just under the 1.92-tile model, while the outer 8
-                    // tiles of the 3x3 deploy footprint stay mostly walkable (their centres
-                    // are on the NavMesh) and the carve stays inside the 3x3 footprint.
-                    // Destroying the Cannon removes the carve immediately (the obstacle
-                    // lives on this object).
-                    float modelWidth = footprintWorld * BuildingVisuals.CannonModelWidthFactor;
-                    float obstacleWidth = Mathf.Max(0.4f, footprintWorld * BuildingVisuals.CannonObstacleWidthFactor);
+                    // Unity carves the raw obstacle expanded by +0.5 tiles per side (agent
+                    // radius + voxel rasterisation), so subtract that to make the carved hole
+                    // exactly collisionWidth x collisionWidth (1.92): raw 0.92 -> hole 1.92.
+                    // The hole stays inside the 3x3 deploy footprint and leaves the outer ring
+                    // tile centres on the NavMesh. Destroying the Cannon removes the carve
+                    // immediately (the obstacle lives on this object).
+                    float obstacleWidth = Mathf.Max(0.1f, collisionWidth - 2f * BuildingVisuals.CarvingExpansionPerSide);
                     float obstacleHeight = Mathf.Max(2f, obstacleWidth);
 
                     _obstacle = GetComponent<NavMeshObstacle>();
@@ -464,10 +462,10 @@ namespace ClashRoyale.Units
 
                     if (_capsuleCollider != null)
                     {
-                        // Collision/selection capsule follows the visible model, not the
-                        // full 3x3 footprint (deploy occupancy still uses footprintTiles).
-                        _capsuleCollider.radius = Mathf.Max(0.25f, modelWidth * 0.5f);
-                        _capsuleCollider.height = Mathf.Max(1.5f, modelWidth);
+                        // Collision/selection capsule matches the collision width exactly
+                        // (radius = half width), not the full 3x3 deploy footprint.
+                        _capsuleCollider.radius = collisionWidth * 0.5f;
+                        _capsuleCollider.height = Mathf.Max(1.5f, collisionWidth);
                         _capsuleCollider.center = new Vector3(0f, _capsuleCollider.height * 0.5f, 0f);
                     }
                 }
@@ -517,8 +515,8 @@ namespace ClashRoyale.Units
             model.transform.SetParent(visualRoot, false);
             _buildingModelRoot = model;
 
-            float footprintWorld = Mathf.Max(1, stats.footprintTiles) * _tileSize;
-            BuildingVisuals.BuildCannon(model.transform, footprintWorld, team, out _aimPivot, out Renderer carriageRenderer);
+            float collisionWidth = BuildingVisuals.GetCannonCollisionWidth(stats);
+            BuildingVisuals.BuildCannon(model.transform, collisionWidth, team, out _aimPivot, out Renderer carriageRenderer);
             _isFbxBuilding = FbxModels.HasModel("Cannon");
             _buildingMuzzle = _isFbxBuilding ? FindDeep(model.transform, "MuzzleDark") : null;
             if (_aimPivot != null) _aimPivotRestLocal = _aimPivot.localRotation;
