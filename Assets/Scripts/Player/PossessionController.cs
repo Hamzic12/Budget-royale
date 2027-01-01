@@ -77,6 +77,21 @@ namespace ClashRoyale.Player
         public UnitController PossessedUnit { get; private set; }
         public bool HasSelectedUnit => SelectedUnit != null && SelectedUnit.IsAlive;
         public bool IsPossessing => _possessionActive && PossessedUnit != null && PossessedUnit.IsAlive;
+        public bool IsNetworkPossessionView => _networkPossessionView;
+
+        // Phase 3/4: client-side network possession (FP view over a host-authoritative puppet).
+        private const float NetworkRequestTimeout = 1.0f;
+        private const float NetworkInputInterval = 1f / 30f;
+        private bool _networkPossessionView;
+        private bool _networkRequestPending;
+        private int _networkRequestedId;
+        private int _networkPossessedId;
+        private float _networkRequestTime;
+        private float _networkNextInputTime;
+        private float _networkLastSentYaw;
+        private Vector3 _networkLastSentMove;
+        private bool _networkLastSentAttack;
+        private bool _networkInputSentOnce;
 
         private void Awake()
         {
@@ -100,8 +115,13 @@ namespace ClashRoyale.Player
         {
             if (Time.timeScale == 0f) return;
 
-            // PvP Phase 2: first-person possession is not networked yet (re-enabled in Phase 3).
-            if (NetworkMatchController.IsNetworkMatch) return;
+            // PvP guest: host-authoritative possession driven by input requests (Phase 3).
+            // Host keeps using the normal local-possession path below for its own units.
+            if (NetworkMatchController.IsNetworkMatch && !NetworkMatchController.IsHost)
+            {
+                UpdateNetworkClient();
+                return;
+            }
 
             if (matchManager != null && !matchManager.IsMatchActive)
             {
@@ -211,6 +231,258 @@ namespace ClashRoyale.Player
         private static bool IsPointerOverUi()
         {
             return EventSystem.current != null && EventSystem.current.IsPointerOverGameObject();
+        }
+
+        private void UpdateNetworkClient()
+        {
+            NetworkSessionManager session = NetworkSessionManager.Instance;
+            if (session != null && session.State != SessionState.InMatch)
+            {
+                AbortNetworkClientPossession();
+                return;
+            }
+
+            if (matchManager != null && !matchManager.IsMatchActive)
+            {
+                _networkRequestPending = false;
+                _networkRequestedId = 0;
+                if (_networkPossessionView) ReleaseNetworkPossessionView(false);
+                if (HasSelectedUnit) ClearSelection();
+                return;
+            }
+
+            if (_networkRequestPending && Time.unscaledTime - _networkRequestTime > NetworkRequestTimeout)
+            {
+                _networkRequestPending = false;
+                _networkRequestedId = 0;
+            }
+
+            if (!HasSelectedUnit) ClearSelection();
+
+            if (_networkPossessionView && (PossessedUnit == null || !PossessedUnit.IsAlive))
+            {
+                ReleaseNetworkPossessionView(false);
+            }
+
+            HandleNetworkClientInput();
+            if (IsPossessing) HandleNetworkFirstPersonLookAndMovement();
+            AnimateViewModel();
+            UpdateHoverOutline();
+        }
+
+        private void AbortNetworkClientPossession()
+        {
+            _networkRequestPending = false;
+            _networkRequestedId = 0;
+            if (_networkPossessionView) ReleaseNetworkPossessionView(false);
+            if (HasSelectedUnit) ClearSelection();
+        }
+
+        private void HandleNetworkClientInput()
+        {
+            if (GInput.EDown && !IsPossessing && !_networkRequestPending)
+            {
+                UnitController possessTarget = null;
+                if (!IsPointerOverUi() && TryHitFriendlyUnit(out UnitController hoveredUnit))
+                {
+                    possessTarget = hoveredUnit;
+                }
+                else if (HasSelectedUnit)
+                {
+                    possessTarget = SelectedUnit;
+                }
+
+                if (possessTarget != null)
+                {
+                    if (deckManager != null && deckManager.HasSelection)
+                    {
+                        deckManager.ClearSelection();
+                    }
+                    PossessUnit(possessTarget);
+                    return;
+                }
+            }
+
+            if (GInput.MouseButtonDown(1) || GInput.EscapeDown)
+            {
+                if (IsPossessing)
+                {
+                    ReleasePossession();
+                    return;
+                }
+                if (_networkRequestPending)
+                {
+                    NetworkMatchController controller = NetworkMatchController.Instance;
+                    if (controller != null) controller.SendPossessRequest(false, _networkRequestedId);
+                    _networkRequestPending = false;
+                    _networkRequestedId = 0;
+                }
+                if (HasSelectedUnit)
+                {
+                    ClearSelection();
+                }
+                return;
+            }
+
+            if (GInput.MouseButtonDown(0))
+            {
+                if (IsPossessing || _networkRequestPending) return;
+                if (IsPointerOverUi()) return;
+                if (deckManager != null && deckManager.HasSelection) return;
+
+                if (TryHitFriendlyUnit(out UnitController clickedUnit))
+                {
+                    SelectUnitForPossession(clickedUnit);
+                }
+                else if (HasSelectedUnit)
+                {
+                    ClearSelection();
+                }
+            }
+        }
+
+        private void HandleNetworkFirstPersonLookAndMovement()
+        {
+            if (!IsPossessing) return;
+
+            Vector2 lookDelta = GInput.MouseDelta;
+            float lookSensitivity = mouseSensitivity * ClashRoyale.Core.GameSettings.MouseSensitivityMultiplier;
+            _yaw += lookDelta.x * lookSensitivity;
+            _pitch = Mathf.Clamp(_pitch - lookDelta.y * lookSensitivity, minPitch, maxPitch);
+
+            PossessedUnit.SetPuppetYaw(_yaw);
+            if (cameraController != null)
+            {
+                cameraController.SetFirstPersonPitch(_pitch);
+            }
+
+            float h = GInput.Horizontal;
+            float v = GInput.Vertical;
+            Vector3 forward = Quaternion.Euler(0f, _yaw, 0f) * Vector3.forward;
+            forward.y = 0f;
+            if (forward.sqrMagnitude < 0.0001f) forward = Vector3.forward;
+            forward.Normalize();
+
+            Vector3 right = Quaternion.Euler(0f, _yaw, 0f) * Vector3.right;
+            right.y = 0f;
+            if (right.sqrMagnitude < 0.0001f) right = Vector3.right;
+            right.Normalize();
+
+            Vector3 moveDir = right * h + forward * v;
+            bool attackHeld = GInput.MouseButton(0);
+
+            float now = Time.unscaledTime;
+            bool attackChanged = attackHeld != _networkLastSentAttack;
+            if (!_networkInputSentOnce || attackChanged || now >= _networkNextInputTime)
+            {
+                _networkInputSentOnce = true;
+                _networkNextInputTime = now + NetworkInputInterval;
+                _networkLastSentAttack = attackHeld;
+                _networkLastSentYaw = _yaw;
+                _networkLastSentMove = moveDir;
+                NetworkMatchController controller = NetworkMatchController.Instance;
+                if (controller != null)
+                {
+                    controller.SendPossessInput(_yaw, moveDir.x, moveDir.z, attackHeld);
+                }
+            }
+        }
+
+        /// <summary>Host accepted the guest's possession request: show local FP view over the puppet.</summary>
+        public void EnterNetworkPossession(UnitController puppet, float yaw)
+        {
+            if (puppet == null || !puppet.IsNetworkPuppet || !puppet.IsAlive) return;
+
+            _networkRequestPending = false;
+            _networkRequestedId = 0;
+            ClearSelection();
+            if (_networkPossessionView) ReleaseNetworkPossessionView(false);
+            else if (_possessionActive && !_networkPossessionView) ReleasePossession();
+
+            float eyeBonus = puppet.Stats != null && puppet.Stats.isFlying
+                ? 1.35f
+                : ComputeEyeHeightBonus(puppet);
+
+            _networkPossessionView = true;
+            _networkPossessedId = puppet.NetworkId;
+            PossessedUnit = puppet;
+            _possessionActive = true;
+            puppet.SetNetworkPossessionView(true);
+            _yaw = yaw;
+            _pitch = 8f;
+            puppet.SetPuppetYaw(_yaw);
+
+            if (cameraController != null)
+            {
+                cameraController.EnterFirstPerson(puppet.transform, _pitch, eyeBonus);
+            }
+
+            CreateViewModel(puppet);
+            Cursor.lockState = CursorLockMode.Locked;
+            Cursor.visible = false;
+
+            _networkInputSentOnce = false;
+            _networkNextInputTime = 0f;
+            _networkLastSentYaw = _yaw;
+            _networkLastSentMove = Vector3.zero;
+            _networkLastSentAttack = false;
+        }
+
+        /// <summary>Host revoked possession (death/despawn/match end/forced release): drop the FP view.</summary>
+        public void HandleNetworkPossessRevoked(int unitId)
+        {
+            if (_networkPossessionView && _networkPossessedId == unitId)
+            {
+                ReleaseNetworkPossessionView(false);
+            }
+            else if (!_networkPossessionView && _networkRequestPending && _networkRequestedId == unitId)
+            {
+                _networkRequestPending = false;
+                _networkRequestedId = 0;
+            }
+        }
+
+        /// <summary>Host rejected the pending possession request.</summary>
+        public void HandleNetworkPossessRejected()
+        {
+            _networkRequestPending = false;
+            _networkRequestedId = 0;
+        }
+
+        /// <summary>Host snapshot shows a fresh attack on the possessed puppet: play the FP viewmodel swing.</summary>
+        public void NotifyNetworkAttackStarted(float duration)
+        {
+            if (!_networkPossessionView) return;
+            _viewModelSwingDuration = Mathf.Max(0.2f, duration);
+            _viewModelSwingTimer = _viewModelSwingDuration;
+            _viewModelImpactFired = false;
+        }
+
+        private void ReleaseNetworkPossessionView(bool sendExit)
+        {
+            if (!_networkPossessionView) return;
+
+            int releasedId = _networkPossessedId;
+            DestroyViewModel();
+            UnitController puppet = PossessedUnit;
+            if (puppet != null) puppet.SetNetworkPossessionView(false);
+            PossessedUnit = null;
+            _possessionActive = false;
+            _networkPossessionView = false;
+            _networkPossessedId = 0;
+
+            if (cameraController != null)
+            {
+                cameraController.ExitFirstPerson();
+            }
+            UnlockCursor();
+
+            NetworkMatchController controller = NetworkMatchController.Instance;
+            if (controller != null)
+            {
+                if (sendExit && releasedId != 0) controller.SendPossessRequest(false, releasedId);
+                controller.NotifyClientPossessionExited();
+            }
         }
 
         private void HandleInput()
@@ -329,7 +601,7 @@ namespace ClashRoyale.Player
 
         public void SelectUnitForPossession(UnitController unit)
         {
-            if (unit == null || !unit.IsAlive || unit.Team != TeamSide.Player) return;
+            if (unit == null || !unit.IsAlive || unit.Team != NetworkMatchController.LocalTeam) return;
 
             if (SelectedUnit != null && SelectedUnit != unit)
             {
@@ -352,7 +624,24 @@ namespace ClashRoyale.Player
         public void PossessUnit(UnitController unit)
         {
             if (unit == null || !unit.IsPossessable) return;
-            if (PossessedUnit == unit) return;
+            if (PossessedUnit == unit && !_networkRequestPending) return;
+
+            // PvP guest: possession is host-authoritative - ask the host, never take control locally.
+            if (NetworkMatchController.IsNetworkMatch && !NetworkMatchController.IsHost)
+            {
+                if (_networkRequestPending || _networkPossessionView) return;
+                if (unit.NetworkId == 0) return;
+                if (deckManager != null && deckManager.HasSelection) deckManager.ClearSelection();
+                ClearSelection();
+
+                NetworkMatchController controller = NetworkMatchController.Instance;
+                if (controller == null) return;
+                _networkRequestPending = true;
+                _networkRequestedId = unit.NetworkId;
+                _networkRequestTime = Time.unscaledTime;
+                controller.SendPossessRequest(true, unit.NetworkId);
+                return;
+            }
 
             ClearSelection();
 
@@ -438,6 +727,12 @@ namespace ClashRoyale.Player
 
         public void ReleasePossession()
         {
+            if (_networkPossessionView)
+            {
+                ReleaseNetworkPossessionView(true);
+                return;
+            }
+
             DestroyViewModel();
 
             if (PossessedUnit != null)
@@ -1138,6 +1433,7 @@ namespace ClashRoyale.Player
             unit = null;
             if (mainCamera == null) return false;
 
+            TeamSide localTeam = NetworkMatchController.LocalTeam;
             Ray ray = mainCamera.ScreenPointToRay(screenPoint);
             RaycastHit[] hits = Physics.RaycastAll(ray, 150f);
             float closestDist = float.MaxValue;
@@ -1145,7 +1441,7 @@ namespace ClashRoyale.Player
             for (int i = 0; i < hits.Length; i++)
             {
                 UnitController candidate = hits[i].collider.GetComponentInParent<UnitController>();
-                if (candidate != null && candidate.IsPossessable && candidate.Team == TeamSide.Player)
+                if (candidate != null && candidate.IsPossessable && candidate.Team == localTeam)
                 {
                     if (hits[i].distance < closestDist)
                     {
@@ -1166,7 +1462,7 @@ namespace ClashRoyale.Player
             for (int i = 0; i < active.Count; i++)
             {
                 UnitController candidate = active[i];
-                if (candidate == null || !candidate.IsPossessable || candidate.Team != TeamSide.Player) continue;
+                if (candidate == null || !candidate.IsPossessable || candidate.Team != NetworkMatchController.LocalTeam) continue;
                 if (!candidate.gameObject.activeInHierarchy) continue;
 
                 _hoverRendererBuffer.Clear();

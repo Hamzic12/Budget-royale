@@ -16,11 +16,12 @@ using UnityEngine.SceneManagement;
 namespace ClashRoyale.Multiplayer
 {
     /// <summary>
-    /// Phase 2 networked match coordinator for SampleScene.
+    /// Networked match coordinator for SampleScene (Phase 2 + 3 + 4).
     /// Host: authoritative simulation (own team = Player, guest = Enemy); owns guest elixir,
     /// hand/draw queue, deploy validation, spawns guest units and broadcasts snapshots/events.
-    /// Client: presentation-only (local team = Enemy, camera flipped 180, AI/possession disabled);
-    /// sends deploy requests slot+coords, renders puppets/towers/spells/projectiles from host data.
+    /// Client: presentation-only (local team = Enemy, camera flipped 180, AI disabled);
+    /// sends deploy/possession input requests, renders puppets/towers/spells/projectiles from host data.
+    /// Phase 3: simultaneous first-person possession - host drives guest-possessed units from guest input.
     /// </summary>
     [DisallowMultipleComponent]
     public class NetworkMatchController : MonoBehaviour
@@ -38,8 +39,14 @@ namespace ClashRoyale.Multiplayer
         public const string WeaponProjectileMessage = "BR_WeaponProjectile";
         public const string SplashProjectileMessage = "BR_SplashProjectile";
         public const string MatchEndMessage = "BR_MatchEnd";
+        public const string PossessRequestMessage = "BR_PossessRequest";
+        public const string PossessInputMessage = "BR_PossessInput";
+        public const string PossessStateMessage = "BR_PossessState";
 
         private const float SnapshotInterval = 0.1f;
+        private const float PossessionSnapshotInterval = 0.05f;
+        private const float PossessionInputTimeout = 1.0f;
+        private const float PossessionAttackStartThreshold = 0.02f;
         private const float PuppetMissingGraceSeconds = 0.5f;
         private const int MaxSnapshotUnits = 120;
         private const int SnapshotBufferSize = 8192;
@@ -76,7 +83,19 @@ namespace ClashRoyale.Multiplayer
         public static bool PresentationOnly => IsClient;
 
         /// <summary>Local player's team in the current networked match (host = Player/blue, guest = Enemy/red).</summary>
-        public static TeamSide LocalTeam => IsClient ? TeamSide.Enemy : TeamSide.Player;
+        public static TeamSide LocalTeam
+        {
+            get
+            {
+                NetworkSessionManager session = NetworkSessionManager.Instance;
+                if (session != null && !session.IsHost
+                    && (session.State == SessionState.InMatch || session.State == SessionState.Reconnecting))
+                {
+                    return TeamSide.Enemy;
+                }
+                return IsClient ? TeamSide.Enemy : TeamSide.Player;
+            }
+        }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         private static void InstallSceneHook()
@@ -104,12 +123,16 @@ namespace ClashRoyale.Multiplayer
         private CardDatabase _database;
         private Dictionary<string, UnitStats> _catalog;
         private UnitController _prefab;
+        private PossessionController _possessionController;
+        private MatchHUD _hud;
 
         private bool _isHost;
         private bool _started;
         private bool _handlersRegistered;
         private bool _matchFinished;
-        private bool _noticeShown;
+        private bool _abandonHandled;
+        private bool _hostLeftModalShown;
+        private string _lastNetworkStatus;
 
         private TowerController[] _towers;
 
@@ -121,6 +144,12 @@ namespace ClashRoyale.Multiplayer
         private int _nextUnitId;
         private float _nextSnapshotTime;
         private readonly Dictionary<int, UnitController> _hostUnits = new Dictionary<int, UnitController>();
+        private UnitController _guestPossessed;
+        private int _guestPossessedId;
+        private float _guestPossessYaw;
+        private Vector3 _guestPossessMove;
+        private bool _guestPossessAttack;
+        private float _guestPossessInputTime;
 
         // Client-side state.
         private readonly Dictionary<int, UnitController> _puppets = new Dictionary<int, UnitController>();
@@ -128,6 +157,7 @@ namespace ClashRoyale.Multiplayer
         private readonly List<int> _pillowKeys = new List<int>();
         private readonly HashSet<int> _seenUnits = new HashSet<int>();
         private int _appliedHandRevision = -1;
+        private int _networkPossessedId;
 
         private void Awake()
         {
@@ -162,6 +192,8 @@ namespace ClashRoyale.Multiplayer
             _arenaGrid = FindAnyObjectByType<ArenaGrid>();
             _unitSpawner = FindAnyObjectByType<UnitSpawner>();
             _deckManager = FindAnyObjectByType<CardDeckManager>();
+            _possessionController = FindAnyObjectByType<PossessionController>();
+            _hud = FindAnyObjectByType<MatchHUD>();
             _prefab = _unitSpawner != null ? _unitSpawner.UnitPrefab : null;
             _database = session.GetCardDatabase();
             if (_database == null) _database = GameSession.Database;
@@ -173,6 +205,13 @@ namespace ClashRoyale.Multiplayer
             if (_matchManager != null)
             {
                 _matchManager.OnMatchEnded += HandleLocalMatchEnded;
+            }
+            if (_session != null)
+            {
+                _session.GuestReconnectStarted += HandleGuestReconnectStarted;
+                _session.GuestReconnected += HandleGuestReconnected;
+                _session.GuestAbandoned += HandleGuestAbandoned;
+                _session.HostLeft += HandleHostLeft;
             }
 
             if (_isHost)
@@ -195,6 +234,13 @@ namespace ClashRoyale.Multiplayer
             {
                 _matchManager.OnMatchEnded -= HandleLocalMatchEnded;
             }
+            if (_session != null)
+            {
+                _session.GuestReconnectStarted -= HandleGuestReconnectStarted;
+                _session.GuestReconnected -= HandleGuestReconnected;
+                _session.GuestAbandoned -= HandleGuestAbandoned;
+                _session.HostLeft -= HandleHostLeft;
+            }
             UnregisterMessageHandlers();
             if (Instance == this) Instance = null;
         }
@@ -214,27 +260,109 @@ namespace ClashRoyale.Multiplayer
                         _guestElixir = Mathf.Min(_matchManager.MaxElixir, _guestElixir + dt / interval);
                     }
 
+                    UpdateGuestPossession();
+
                     if (Time.time >= _nextSnapshotTime)
                     {
-                        _nextSnapshotTime = Time.time + SnapshotInterval;
+                        float interval = _guestPossessed != null && _guestPossessed.IsRemotePossessed
+                            ? PossessionSnapshotInterval
+                            : SnapshotInterval;
+                        _nextSnapshotTime = Time.time + interval;
                         SendSnapshot();
                     }
                 }
-
-                if (!_matchFinished && !_noticeShown && _session != null && !_session.GuestConnected)
+                else
                 {
-                    _noticeShown = true;
-                    ShowNotice("OPPONENT LEFT THE GAME");
+                    UpdateGuestPossession();
+                }
+
+                if (!_matchFinished && _session != null && _session.IsGuestAbandoned)
+                {
+                    HandleGuestAbandoned();
+                }
+
+                if (!_matchFinished && _session != null && _session.IsWaitingForGuestReconnect)
+                {
+                    int seconds = Mathf.Max(0, Mathf.CeilToInt(_session.GuestReconnectSecondsRemaining));
+                    SetNetworkStatus("OPPONENT DISCONNECTED - RECONNECTING IN " + seconds + "S");
+                }
+                else
+                {
+                    SetNetworkStatus(null);
                 }
             }
             else
             {
-                if (!_matchFinished && !_noticeShown && (_session == null || _session.State != SessionState.InMatch))
+                if (!_matchFinished && _session != null && _session.State == SessionState.Reconnecting)
                 {
-                    _noticeShown = true;
-                    ShowNotice("HOST LEFT THE GAME");
+                    SetNetworkStatus("CONNECTION LOST - RECONNECTING...");
+                }
+                else
+                {
+                    SetNetworkStatus(null);
+                }
+
+                bool hostLeft = !_matchFinished && _session != null
+                    && (_session.IsHostLeft || _session.State == SessionState.Offline);
+                if (hostLeft && !_hostLeftModalShown)
+                {
+                    ShowHostLeftOnce();
                 }
             }
+        }
+
+        private void SetNetworkStatus(string message)
+        {
+            if (_hud == null) return;
+            if (_lastNetworkStatus == message) return;
+            _lastNetworkStatus = message;
+            if (string.IsNullOrEmpty(message)) _hud.HideNetworkStatus();
+            else _hud.ShowNetworkStatus(message);
+        }
+
+        private void HandleGuestReconnectStarted()
+        {
+            if (!_isHost) return;
+            ReleaseGuestPossession(true);
+        }
+
+        private void HandleGuestReconnected()
+        {
+            if (!_isHost) return;
+            SetNetworkStatus(null);
+        }
+
+        private void HandleGuestAbandoned()
+        {
+            if (!_isHost) return;
+            if (_abandonHandled || _matchFinished) return;
+            _abandonHandled = true;
+            ReleaseGuestPossession(true);
+            _matchFinished = true;
+            if (_matchManager != null)
+            {
+                _matchManager.ForceEnd(TeamSide.Player);
+            }
+            _session?.NotifyHostMatchEnded();
+            SetNetworkStatus(null);
+            if (_hud == null) _hud = FindAnyObjectByType<MatchHUD>();
+            if (_hud != null) _hud.ShowGuestAbandonedWin();
+        }
+
+        private void HandleHostLeft()
+        {
+            if (_isHost) return;
+            ShowHostLeftOnce();
+        }
+
+        private void ShowHostLeftOnce()
+        {
+            if (_hostLeftModalShown) return;
+            _hostLeftModalShown = true;
+            ClearClientPossession(true);
+            SetNetworkStatus(null);
+            if (_hud == null) _hud = FindAnyObjectByType<MatchHUD>();
+            if (_hud != null) _hud.ShowHostLeftModal();
         }
 
         #region Setup
@@ -319,13 +447,6 @@ namespace ClashRoyale.Multiplayer
             _nextSnapshotTime = 0f;
         }
 
-        private void ShowNotice(string title)
-        {
-            if (_matchManager != null && _matchManager.Phase == MatchPhase.Ended) return;
-            MatchHUD hud = FindAnyObjectByType<MatchHUD>();
-            if (hud != null) hud.ShowNetworkNotice(title);
-        }
-
         #endregion
 
         #region Labels / Messaging
@@ -349,6 +470,9 @@ namespace ClashRoyale.Multiplayer
                 messenger.RegisterNamedMessageHandler(WeaponProjectileMessage, HandleWeaponProjectileMessage);
                 messenger.RegisterNamedMessageHandler(SplashProjectileMessage, HandleSplashProjectileMessage);
                 messenger.RegisterNamedMessageHandler(MatchEndMessage, HandleMatchEndMessage);
+                messenger.RegisterNamedMessageHandler(PossessRequestMessage, HandlePossessRequestMessage);
+                messenger.RegisterNamedMessageHandler(PossessInputMessage, HandlePossessInputMessage);
+                messenger.RegisterNamedMessageHandler(PossessStateMessage, HandlePossessStateMessage);
                 _handlersRegistered = true;
             }
             catch (Exception ex)
@@ -376,6 +500,9 @@ namespace ClashRoyale.Multiplayer
             TryUnregister(messenger, WeaponProjectileMessage);
             TryUnregister(messenger, SplashProjectileMessage);
             TryUnregister(messenger, MatchEndMessage);
+            TryUnregister(messenger, PossessRequestMessage);
+            TryUnregister(messenger, PossessInputMessage);
+            TryUnregister(messenger, PossessStateMessage);
         }
 
         private static void TryUnregister(CustomMessagingManager messenger, string name)
@@ -514,7 +641,10 @@ namespace ClashRoyale.Multiplayer
                         writer.WriteValueSafe(u.AttackAnimationDuration);
                         byte flags = 0;
                         if (u.IsPuppetMovingHint) flags |= 1;
+                        if (u.IsJumping) flags |= 2;
                         writer.WriteValueSafe(flags);
+                        writer.WriteValueSafe(u.AttackCycle01);
+                        writer.WriteValueSafe(u.JumpProgress);
                     }
 
                     SendToGuest(SnapshotMessage, writer);
@@ -538,7 +668,12 @@ namespace ClashRoyale.Multiplayer
             int id = ++_nextUnitId;
             unit.AssignNetworkId(id);
             _hostUnits[id] = unit;
+            SendUnitSpawn(id, unit);
+        }
 
+        private void SendUnitSpawn(int id, UnitController unit)
+        {
+            if (unit == null) return;
             try
             {
                 using (var writer = new FastBufferWriter(256, Allocator.Temp))
@@ -560,10 +695,26 @@ namespace ClashRoyale.Multiplayer
             }
         }
 
+        private void ResendHostUnitSpawns()
+        {
+            if (!_isHost) return;
+            _pillowKeys.Clear();
+            foreach (KeyValuePair<int, UnitController> kv in _hostUnits) _pillowKeys.Add(kv.Key);
+            for (int i = 0; i < _pillowKeys.Count; i++)
+            {
+                int id = _pillowKeys[i];
+                if (_hostUnits.TryGetValue(id, out UnitController unit) && unit != null && unit.IsAlive)
+                {
+                    SendUnitSpawn(id, unit);
+                }
+            }
+        }
+
         public void NotifyHostUnitDied(UnitController unit)
         {
             if (!_isHost || unit == null || unit.NetworkId == 0) return;
             int id = unit.NetworkId;
+            if (_guestPossessed == unit || _guestPossessedId == id) ReleaseGuestPossession(false);
             _hostUnits.Remove(id);
             SendUnitDespawn(id, false);
         }
@@ -572,6 +723,7 @@ namespace ClashRoyale.Multiplayer
         {
             if (!_isHost || unit == null || unit.NetworkId == 0) return;
             int id = unit.NetworkId;
+            if (_guestPossessed == unit || _guestPossessedId == id) ReleaseGuestPossession(false);
             _hostUnits.Remove(id);
             SendUnitDespawn(id, true);
         }
@@ -601,8 +753,155 @@ namespace ClashRoyale.Multiplayer
         {
             if (!_isHost) return;
             SendHand();
+            ResendHostUnitSpawns();
             SendSnapshot();
         }
+
+        #region Host: guest possession
+
+        private void HandlePossessRequestMessage(ulong senderClientId, FastBufferReader reader)
+        {
+            if (!_isHost) return;
+            try
+            {
+                reader.ReadValueSafe(out byte action);
+                reader.ReadValueSafe(out int unitNetworkId);
+                if (action == 1) TryBeginGuestPossession(unitNetworkId);
+                else ReleaseGuestPossession(true);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning("[Multiplayer] Failed to read possess request: " + ex.Message);
+            }
+        }
+
+        private void HandlePossessInputMessage(ulong senderClientId, FastBufferReader reader)
+        {
+            if (!_isHost) return;
+            try
+            {
+                reader.ReadValueSafe(out float yaw);
+                reader.ReadValueSafe(out float moveX);
+                reader.ReadValueSafe(out float moveZ);
+                reader.ReadValueSafe(out byte attack);
+                if (_guestPossessed == null || !_guestPossessed.IsRemotePossessed) return;
+
+                _guestPossessYaw = yaw;
+                _guestPossessMove = new Vector3(moveX, 0f, moveZ);
+                _guestPossessAttack = attack != 0;
+                _guestPossessInputTime = Time.time;
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning("[Multiplayer] Failed to read possess input: " + ex.Message);
+            }
+        }
+
+        private void TryBeginGuestPossession(int unitNetworkId)
+        {
+            if (_matchFinished || _matchManager == null || !_matchManager.IsMatchActive)
+            {
+                SendPossessState(0, 0f);
+                return;
+            }
+
+            if (!_hostUnits.TryGetValue(unitNetworkId, out UnitController unit)
+                || unit == null || !unit.IsAlive || !unit.IsPossessable
+                || unit.Team != TeamSide.Enemy || unit.IsNetworkPuppet
+                || unit.IsPossessed || unit.IsRemotePossessed)
+            {
+                SendPossessState(0, 0f);
+                return;
+            }
+
+            if (_guestPossessed != null)
+            {
+                if (_guestPossessedId == unitNetworkId && _guestPossessed.IsRemotePossessed) return;
+                ReleaseGuestPossession(true);
+            }
+
+            _guestPossessed = unit;
+            _guestPossessedId = unitNetworkId;
+            _guestPossessYaw = unit.transform.eulerAngles.y;
+            _guestPossessMove = Vector3.zero;
+            _guestPossessAttack = false;
+            _guestPossessInputTime = Time.time;
+            unit.SetPossessed(true, false);
+            _nextSnapshotTime = Mathf.Min(_nextSnapshotTime <= 0f ? Time.time : _nextSnapshotTime, Time.time + PossessionSnapshotInterval);
+            SendPossessState(unitNetworkId, _guestPossessYaw);
+        }
+
+        public bool ReleaseGuestPossession(bool restoreUnit)
+        {
+            if (!_isHost) return false;
+            UnitController unit = _guestPossessed;
+            int id = _guestPossessedId;
+            if (unit == null && id == 0) return false;
+
+            _guestPossessed = null;
+            _guestPossessedId = 0;
+            _guestPossessMove = Vector3.zero;
+            _guestPossessAttack = false;
+
+            if (unit != null && restoreUnit && unit.IsRemotePossessed && unit.IsAlive)
+            {
+                unit.SetPossessed(false);
+            }
+            if (id != 0) SendPossessState(-id, 0f);
+            return true;
+        }
+
+        private void UpdateGuestPossession()
+        {
+            if (_guestPossessed == null)
+            {
+                if (_guestPossessedId != 0) _guestPossessedId = 0;
+                return;
+            }
+
+            if (_matchFinished || _matchManager == null || !_matchManager.IsMatchActive
+                || !_guestPossessed.IsAlive
+                || !_hostUnits.TryGetValue(_guestPossessedId, out UnitController current)
+                || current != _guestPossessed)
+            {
+                ReleaseGuestPossession(false);
+                return;
+            }
+
+            if (!_guestPossessed.IsRemotePossessed) return;
+
+            bool timedOut = Time.time - _guestPossessInputTime > PossessionInputTimeout;
+            Vector3 move = timedOut ? Vector3.zero : _guestPossessMove;
+            _guestPossessed.SetYaw(_guestPossessYaw);
+            _guestPossessed.SetManualMoveInput(move);
+
+            if (!timedOut && _guestPossessAttack)
+            {
+                float range = _guestPossessed.Stats != null ? _guestPossessed.Stats.attackRange : 1f;
+                Vector3 aimPoint = _guestPossessed.transform.position
+                    + _guestPossessed.transform.forward * Mathf.Max(2f, range);
+                _guestPossessed.TryManualAttack(aimPoint);
+            }
+        }
+
+        private void SendPossessState(int unitNetworkId, float yaw)
+        {
+            try
+            {
+                using (var writer = new FastBufferWriter(32, Allocator.Temp))
+                {
+                    writer.WriteValueSafe(unitNetworkId);
+                    writer.WriteValueSafe(yaw);
+                    SendToGuest(PossessStateMessage, writer);
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning("[Multiplayer] Failed to send possess state: " + ex.Message);
+            }
+        }
+
+        #endregion
 
         private void HandleDeployRequestMessage(ulong senderClientId, FastBufferReader reader)
         {
@@ -881,6 +1180,9 @@ namespace ClashRoyale.Multiplayer
         {
             if (!_isHost) return;
             _matchFinished = true;
+            ReleaseGuestPossession(true);
+            _session?.NotifyHostMatchEnded();
+            SetNetworkStatus(null);
 
             try
             {
@@ -980,6 +1282,8 @@ namespace ClashRoyale.Multiplayer
                     reader.ReadValueSafe(out float attackRemaining);
                     reader.ReadValueSafe(out float attackDuration);
                     reader.ReadValueSafe(out byte flags);
+                    reader.ReadValueSafe(out float attackCycle);
+                    reader.ReadValueSafe(out float jumpProgress);
 
                     if (!_puppets.TryGetValue(id, out UnitController unit)) continue;
                     if (unit == null)
@@ -988,7 +1292,15 @@ namespace ClashRoyale.Multiplayer
                         continue;
                     }
 
-                    unit.ApplyNetworkState(new Vector3(x, y, z), yaw, hp, attackRemaining, attackDuration, (flags & 1) != 0);
+                    bool possessedLocal = _networkPossessedId != 0 && id == _networkPossessedId;
+                    float previousAttackRemaining = possessedLocal ? unit.AttackAnimationRemaining : 0f;
+                    unit.ApplyNetworkState(new Vector3(x, y, z), yaw, hp, attackRemaining, attackDuration, (flags & 1) != 0,
+                        attackCycle, jumpProgress, (flags & 2) != 0);
+                    if (possessedLocal && attackRemaining > previousAttackRemaining + PossessionAttackStartThreshold)
+                    {
+                        if (_possessionController == null) _possessionController = FindAnyObjectByType<PossessionController>();
+                        if (_possessionController != null) _possessionController.NotifyNetworkAttackStarted(attackDuration);
+                    }
                     _seenUnits.Add(id);
                     _puppetLastSeen[id] = now;
                 }
@@ -1008,12 +1320,22 @@ namespace ClashRoyale.Multiplayer
                         if (now - lastSeen < PuppetMissingGraceSeconds) continue;
                         _puppets.Remove(id);
                         _puppetLastSeen.Remove(id);
+                        if (_networkPossessedId == id)
+                        {
+                            _networkPossessedId = 0;
+                            if (_possessionController != null) _possessionController.HandleNetworkPossessRevoked(id);
+                        }
                         u.Health.ApplyNetworkHealth(0f);
                     }
                     else
                     {
                         _puppets.Remove(id);
                         _puppetLastSeen.Remove(id);
+                        if (_networkPossessedId == id)
+                        {
+                            _networkPossessedId = 0;
+                            if (_possessionController != null) _possessionController.HandleNetworkPossessRevoked(id);
+                        }
                     }
                 }
             }
@@ -1066,6 +1388,12 @@ namespace ClashRoyale.Multiplayer
                 reader.ReadValueSafe(out byte instant);
                 _puppets.Remove(id);
                 _puppetLastSeen.Remove(id);
+                if (_networkPossessedId == id)
+                {
+                    _networkPossessedId = 0;
+                    if (_possessionController == null) _possessionController = FindAnyObjectByType<PossessionController>();
+                    if (_possessionController != null) _possessionController.HandleNetworkPossessRevoked(id);
+                }
                 // The unit may still be referenced through its component lookup if the dictionary entry was already pruned.
                 UnitController[] active = UnitController.ActiveUnits.ToArray();
                 for (int i = 0; i < active.Length; i++)
@@ -1193,6 +1521,8 @@ namespace ClashRoyale.Multiplayer
                 reader.ReadValueSafe(out byte hostScore);
                 reader.ReadValueSafe(out byte guestScore);
                 _matchFinished = true;
+                ClearClientPossession(true);
+                SetNetworkStatus(null);
 
                 TeamSide? localWinner = null;
                 if (winnerCode == 0) localWinner = TeamSide.Enemy; // host won -> local guest lost
@@ -1208,9 +1538,79 @@ namespace ClashRoyale.Multiplayer
             }
         }
 
+        private void HandlePossessStateMessage(ulong senderClientId, FastBufferReader reader)
+        {
+            if (_isHost) return;
+
+            try
+            {
+                reader.ReadValueSafe(out int unitId);
+                reader.ReadValueSafe(out float yaw);
+                if (_possessionController == null) _possessionController = FindAnyObjectByType<PossessionController>();
+
+                if (unitId == 0)
+                {
+                    if (_possessionController != null) _possessionController.HandleNetworkPossessRejected();
+                    return;
+                }
+
+                if (unitId < 0)
+                {
+                    int releasedId = -unitId;
+                    if (_networkPossessedId == releasedId)
+                    {
+                        _networkPossessedId = 0;
+                        if (_possessionController != null) _possessionController.HandleNetworkPossessRevoked(releasedId);
+                    }
+                    return;
+                }
+
+                if (!_puppets.TryGetValue(unitId, out UnitController puppet) || puppet == null)
+                {
+                    SendPossessRequest(false, unitId);
+                    return;
+                }
+
+                // Set the authoritative client-side id only after the controller entered the
+                // FP view: entering may release a previous network view, which resets the id.
+                _networkPossessedId = 0;
+                if (_possessionController != null) _possessionController.EnterNetworkPossession(puppet, yaw);
+                if (_possessionController != null && _possessionController.IsNetworkPossessionView
+                    && _possessionController.PossessedUnit == puppet)
+                {
+                    _networkPossessedId = unitId;
+                }
+                else
+                {
+                    SendPossessRequest(false, unitId);
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning("[Multiplayer] Failed to read possess state: " + ex.Message);
+            }
+        }
+
+        /// <summary>Clears the client-side possessed puppet id (called by PossessionController on local release).</summary>
+        public void NotifyClientPossessionExited()
+        {
+            _networkPossessedId = 0;
+        }
+
+        private void ClearClientPossession(bool notifyRevoked)
+        {
+            int id = _networkPossessedId;
+            _networkPossessedId = 0;
+            if (notifyRevoked && id != 0)
+            {
+                if (_possessionController == null) _possessionController = FindAnyObjectByType<PossessionController>();
+                if (_possessionController != null) _possessionController.HandleNetworkPossessRevoked(id);
+            }
+        }
+
         #endregion
 
-        #region Client: deploy request
+        #region Client: possession + deploy requests
 
         /// <summary>Client-sent deploy request; host validates slot/cost/placement and spawns the card.</summary>
         public void SendDeployRequest(int slotIndex, UnitStats card, Vector2Int coords)
@@ -1234,6 +1634,54 @@ namespace ClashRoyale.Multiplayer
             catch (Exception ex)
             {
                 Debug.LogWarning("[Multiplayer] Failed to send deploy request: " + ex.Message);
+            }
+        }
+
+        /// <summary>Client-sent possession request (enter = true / exit = false) for a puppet id.</summary>
+        public void SendPossessRequest(bool enter, int unitNetworkId)
+        {
+            if (_isHost) return;
+
+            NetworkManager nm = NetworkManager.Singleton;
+            if (nm == null || !nm.IsClient || nm.CustomMessagingManager == null) return;
+
+            try
+            {
+                using (var writer = new FastBufferWriter(32, Allocator.Temp))
+                {
+                    writer.WriteValueSafe((byte)(enter ? 1 : 0));
+                    writer.WriteValueSafe(unitNetworkId);
+                    nm.CustomMessagingManager.SendNamedMessage(PossessRequestMessage, NetworkManager.ServerClientId, writer);
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning("[Multiplayer] Failed to send possess request: " + ex.Message);
+            }
+        }
+
+        /// <summary>Client-sent per-frame FP input for the host-possessed unit (~30 Hz while possessing).</summary>
+        public void SendPossessInput(float yaw, float moveX, float moveZ, bool attackHeld)
+        {
+            if (_isHost) return;
+
+            NetworkManager nm = NetworkManager.Singleton;
+            if (nm == null || !nm.IsClient || nm.CustomMessagingManager == null) return;
+
+            try
+            {
+                using (var writer = new FastBufferWriter(48, Allocator.Temp))
+                {
+                    writer.WriteValueSafe(yaw);
+                    writer.WriteValueSafe(moveX);
+                    writer.WriteValueSafe(moveZ);
+                    writer.WriteValueSafe((byte)(attackHeld ? 1 : 0));
+                    nm.CustomMessagingManager.SendNamedMessage(PossessInputMessage, NetworkManager.ServerClientId, writer);
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning("[Multiplayer] Failed to send possess input: " + ex.Message);
             }
         }
 

@@ -201,9 +201,17 @@ namespace ClashRoyale.Units
         private bool _awakeCompleted;
         private Vector3 _lastFramePosition;
         private bool _movingHint;
+        // Phase 3: remote (guest) possession on the host, and local FP view over a client puppet.
+        private bool _isRemotePossessed;
+        private bool _networkPossessionView;
+        private float _puppetAttackCycle;
+        private float _puppetJumpProgress;
+        private bool _puppetJumping;
 
         public int NetworkId { get; private set; }
         public bool IsNetworkPuppet => _isNetworkPuppet;
+        public bool IsNetworkPossessionView => _networkPossessionView;
+        public bool IsRemotePossessed => _isRemotePossessed;
         public bool IsPuppetMovingHint => _isNetworkPuppet ? _puppetMoving : _movingHint;
         public float AttackAnimationRemaining => _attackAnimTimer;
 
@@ -220,9 +228,14 @@ namespace ClashRoyale.Units
             if (!puppet) return;
 
             IsPossessed = false;
+            _isRemotePossessed = false;
+            _networkPossessionView = false;
+            _puppetMoving = false;
+            _puppetAttackCycle = 0f;
+            _puppetJumpProgress = 0f;
+            _puppetJumping = false;
             _manualMoveInput = Vector3.zero;
             _wantsToMove = false;
-            _puppetMoving = false;
             _movingHint = false;
             if (_agent != null)
             {
@@ -234,7 +247,8 @@ namespace ClashRoyale.Units
         }
 
         /// <summary>Applies an authoritative snapshot to this puppet (position, facing, HP, attack pose).</summary>
-        public void ApplyNetworkState(Vector3 position, float yawDegrees, float health, float attackRemaining, float attackDuration, bool moving)
+        public void ApplyNetworkState(Vector3 position, float yawDegrees, float health, float attackRemaining, float attackDuration, bool moving,
+            float attackCycle = 0f, float jumpProgress = 0f, bool jumping = false)
         {
             if (!_isNetworkPuppet) return;
 
@@ -249,12 +263,38 @@ namespace ClashRoyale.Units
                 transform.position = Vector3.Lerp(previous, position, 0.55f);
             }
 
-            transform.rotation = Quaternion.Euler(0f, yawDegrees, 0f);
+            // While the local player is in FP over this puppet, mouse look drives its yaw locally
+            // (host receives the same yaw through possession input), so snapshots must not fight it.
+            if (!_networkPossessionView)
+            {
+                transform.rotation = Quaternion.Euler(0f, yawDegrees, 0f);
+            }
             _puppetMoving = moving;
             _attackAnimDuration = Mathf.Max(0.01f, attackDuration);
             _attackAnimTimer = Mathf.Max(0f, attackRemaining);
+            _puppetAttackCycle = Mathf.Clamp01(attackCycle);
+            _puppetJumpProgress = Mathf.Clamp01(jumpProgress);
+            _puppetJumping = jumping;
 
             if (_health != null) _health.ApplyNetworkHealth(health);
+        }
+
+        /// <summary>Client puppet under local FP control: hide its world body/health bar and show the possession ring.</summary>
+        public void SetNetworkPossessionView(bool active)
+        {
+            if (!_isNetworkPuppet) return;
+            _networkPossessionView = active;
+            if (visualRoot != null) visualRoot.gameObject.SetActive(!active);
+            if (_health != null) _health.SetHealthBarVisible(!active);
+            if (possessionRing != null) possessionRing.SetActive(active);
+            if (active) SetPossessPromptVisible(false);
+        }
+
+        /// <summary>Local FP mouse-look yaw on a possessed puppet (skipped by snapshots while in possession view).</summary>
+        public void SetPuppetYaw(float yawDegrees)
+        {
+            if (!_isNetworkPuppet || !_networkPossessionView) return;
+            transform.rotation = Quaternion.Euler(0f, yawDegrees, 0f);
         }
 
         public UnitStats Stats => stats;
@@ -282,11 +322,15 @@ namespace ClashRoyale.Units
         public bool IsFlyingUnit => stats != null && stats.isFlying;
         public bool IsMeleeUnit => stats != null && stats.category == CardCategory.Troop && !stats.IsRanged && !stats.isSuicideAttack;
         public bool IsBuildingUnit => stats != null && stats.category == CardCategory.Building;
-        public bool IsJumping => _isJumping;
-        public float JumpProgress => _isJumping ? Mathf.Clamp01(_jumpDuration > 0f ? _jumpElapsed / _jumpDuration : 1f) : 0f;
+        public bool IsJumping => _isNetworkPuppet ? _puppetJumping : _isJumping;
+        public float JumpProgress => _isNetworkPuppet
+            ? _puppetJumpProgress
+            : (_isJumping ? Mathf.Clamp01(_jumpDuration > 0f ? _jumpElapsed / _jumpDuration : 1f) : 0f);
         public float AttackAnimationDuration => _attackAnimDuration;
         /// <summary>0 right after firing → 1 when the next attack is ready (attack-cooldown driven).</summary>
-        public float AttackCycle01 => 1f - Mathf.Clamp01(_attackTimer / Mathf.Max(0.1f, GetCurrentAttackCooldown()));
+        public float AttackCycle01 => _isNetworkPuppet
+            ? _puppetAttackCycle
+            : (1f - Mathf.Clamp01(_attackTimer / Mathf.Max(0.1f, GetCurrentAttackCooldown())));
         private float AttackWeight => stats != null ? Mathf.Clamp01((stats.EffectiveMass - 1f) / 14f) : 0.35f;
         private bool IsMegaKnight => stats != null && stats.unitName == "Mega Knight";
         private bool IsFastWalker => stats != null && (stats.unitName == "Hog Rider" || stats.unitName == "Goblin"
@@ -950,7 +994,7 @@ namespace ClashRoyale.Units
             // Mega Knight jump: crouch on takeoff, arms raised overhead mid-air.
             // Deploy drop is the aerial entrance variant (no takeoff crouch; starts in the air).
             bool megaDeployDrop = _isJumping && _jumpIsDeployDrop && stats.unitName == "Mega Knight";
-            bool megaJumping = _isJumping && !_jumpIsDeployDrop && stats.unitName == "Mega Knight";
+            bool megaJumping = IsJumping && !_jumpIsDeployDrop && stats.unitName == "Mega Knight";
             float crouch = 0f;
             if (megaJumping && JumpProgress < 0.15f) crouch = JumpProgress / 0.15f;
 
@@ -1209,7 +1253,12 @@ namespace ClashRoyale.Units
             if (_heldItemParts.Count > 0)
             {
                 bool engaged = false;
-                if (_lockedUnit != null && _lockedUnit.IsAlive &&
+                if (_isNetworkPuppet)
+                {
+                    // Puppets do not run target locking: approximate "just attacked" from the host cycle.
+                    engaged = _puppetAttackCycle < 0.6f;
+                }
+                else if (_lockedUnit != null && _lockedUnit.IsAlive &&
                     CalcUnitDistance(_lockedUnit) <= stats.attackRange + 0.15f) engaged = true;
                 else if (_lockedTower != null && _lockedTower.IsAlive &&
                     FlatDistance(transform.position, _lockedTower.GetClosestPoint(transform.position)) <= stats.attackRange + 0.15f) engaged = true;
@@ -1982,12 +2031,18 @@ namespace ClashRoyale.Units
             }
         }
 
-        public void SetPossessed(bool possessed)
+        /// <summary>
+        /// Host/SP ownership switch. hideLocalView = false is used on the host for a guest-possessed
+        /// unit: simulation switches to manual control exactly like local possession, but the unit
+        /// stays visible in the host's world view (the guest drives it through the network).
+        /// </summary>
+        public void SetPossessed(bool possessed, bool hideLocalView = true)
         {
             if (possessed && !IsPossessable) return;
-            if (IsPossessed == possessed) return;
+            if (IsPossessed == possessed && _isRemotePossessed == (possessed && !hideLocalView)) return;
 
             IsPossessed = possessed;
+            _isRemotePossessed = possessed && !hideLocalView;
             _manualMoveInput = Vector3.zero;
             // NOTE: a jump in progress is NOT cancelled here. Possessing a unit
             // mid-jump (e.g. Hog over the river) used to clear _isJumping and strand
@@ -1998,8 +2053,8 @@ namespace ClashRoyale.Units
             if (possessed)
             {
                 SetPossessPromptVisible(false);
-                if (visualRoot != null) visualRoot.gameObject.SetActive(false);
-                if (_health != null) _health.SetHealthBarVisible(false);
+                if (visualRoot != null) visualRoot.gameObject.SetActive(!hideLocalView);
+                if (_health != null) _health.SetHealthBarVisible(!hideLocalView);
 
                 _lockedUnit = null;
                 _lockedTower = null;
@@ -2188,17 +2243,17 @@ namespace ClashRoyale.Units
                 // In FP the third-person muzzle is hidden with the body, so shots originate
                 // from the FP viewmodel weapon in front of the camera instead.
                 Vector3 origin;
-                Transform fpMuzzle = PossessionController.Active != null
+                Transform fpMuzzle = !_isRemotePossessed && PossessionController.Active != null
                     ? PossessionController.Active.ViewModelMuzzle
                     : null;
-                if (IsPossessed && fpMuzzle != null)
+                if (IsPossessed && !_isRemotePossessed && fpMuzzle != null)
                 {
                     // FP: shots leave from the viewmodel weapon's anchor (musket muzzle,
                     // bow arrow tip, palm/staff orb...) - never from the body centre or
                     // a generic camera offset when the viewmodel provides its weapon tip.
                     origin = fpMuzzle.position + fpMuzzle.forward * 0.05f;
                 }
-                else if (IsPossessed && Camera.main != null)
+                else if (IsPossessed && !_isRemotePossessed && Camera.main != null)
                 {
                     origin = Camera.main.transform.TransformPoint(new Vector3(0.28f, -0.33f, 1.24f));
                 }
@@ -3120,6 +3175,7 @@ namespace ClashRoyale.Units
         /// </summary>
         public bool IsManualTargetUnderCrosshair()
         {
+            if (_isNetworkPuppet) return false;
             if (!IsAlive || stats == null) return false;
             Vector3 aimDir = transform.forward;
             aimDir.y = 0f;
@@ -3187,7 +3243,7 @@ namespace ClashRoyale.Units
             laserPoint = transform.position + Vector3.up * 0.8f;
             if (stats == null) return null;
 
-            if (IsPossessed && Camera.main != null)
+            if (IsPossessed && !_isRemotePossessed && Camera.main != null)
             {
                 Camera cam = Camera.main;
                 float maxDist = stats.attackRange + 3f;

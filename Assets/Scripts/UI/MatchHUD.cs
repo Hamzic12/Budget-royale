@@ -49,7 +49,9 @@ namespace ClashRoyale.UI
         private Button _backToMenuButton;
         private bool _isNetworkMatch;
         private bool _matchEndedShown;
-        private bool _networkNoticeShown;
+        private bool _hostLeftModalShown;
+        private GameObject _networkStatusRoot;
+        private Text _networkStatusText;
 
         // FP health bar shown above the hand cards while possessing (replaces the
         // HP numbers in the hint text). Size is set via SetFpHpBarSize.
@@ -170,16 +172,70 @@ namespace ClashRoyale.UI
                 new Color(0.30f, 0.05f, 0.07f, 0.98f), new Vector2(0f, -88f), 260f, 64f, ref _btnRedSprite);
         }
 
-        /// <summary>
-        /// Temporary Phase 2 notice shown in the end banner when the remote peer disappears
-        /// (title is an uppercase ASCII message such as "OPPONENT LEFT THE GAME").
-        /// Phase 4 replaces this with proper reconnect/disconnect handling.
-        /// </summary>
-        public void ShowNetworkNotice(string title)
+        /// <summary>Top-centre transient network status (reconnect countdown / reconnecting).</summary>
+        public void ShowNetworkStatus(string message)
         {
-            if (_matchEndedShown || _networkNoticeShown) return;
-            _networkNoticeShown = true;
+            if (_hostLeftModalShown) return;
+            if (string.IsNullOrEmpty(message))
+            {
+                HideNetworkStatus();
+                return;
+            }
+            if (_networkStatusRoot == null) CreateNetworkStatusLabel();
+            if (_networkStatusRoot == null || _networkStatusText == null) return;
+            _networkStatusText.text = message;
+            _networkStatusRoot.SetActive(true);
+            _networkStatusRoot.transform.SetAsLastSibling();
+        }
+
+        public void HideNetworkStatus()
+        {
+            if (_networkStatusRoot != null) _networkStatusRoot.SetActive(false);
+        }
+
+        private void CreateNetworkStatusLabel()
+        {
+            Transform parent = endBannerPanel != null && endBannerPanel.transform.parent != null
+                ? endBannerPanel.transform.parent
+                : transform;
+            if (parent == null) return;
+
+            var go = new GameObject("NetworkStatus", typeof(RectTransform), typeof(Image));
+            go.transform.SetParent(parent, false);
+            var rt = go.GetComponent<RectTransform>();
+            rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 1f);
+            rt.pivot = new Vector2(0.5f, 1f);
+            rt.anchoredPosition = new Vector2(0f, -18f);
+            rt.sizeDelta = new Vector2(780f, 46f);
+            var bg = go.GetComponent<Image>();
+            bg.color = new Color(0.06f, 0.05f, 0.10f, 0.86f);
+            bg.raycastTarget = false;
+
+            var textGo = new GameObject("Label", typeof(RectTransform), typeof(Text));
+            textGo.transform.SetParent(go.transform, false);
+            var trt = textGo.GetComponent<RectTransform>();
+            trt.anchorMin = Vector2.zero;
+            trt.anchorMax = Vector2.one;
+            trt.offsetMin = Vector2.zero;
+            trt.offsetMax = Vector2.zero;
+            _networkStatusText = textGo.GetComponent<Text>();
+            _networkStatusText.alignment = TextAnchor.MiddleCenter;
+            _networkStatusText.raycastTarget = false;
+            StyleHudText(_networkStatusText, 15, new Color(1f, 0.93f, 0.55f, 1f), true, new Color(0.05f, 0.03f, 0.02f, 0.98f), 1.8f);
+
+            _networkStatusRoot = go;
+            go.SetActive(false);
+        }
+
+        /// <summary>Phase 4 client: the host left the game; only a MAIN MENU button remains.</summary>
+        public void ShowHostLeftModal()
+        {
+            if (_hostLeftModalShown) return;
+            _hostLeftModalShown = true;
+            _matchEndedShown = true;
+            HideNetworkStatus();
             HideFirstPersonOverlays();
+            if (modeHintText != null) modeHintText.text = string.Empty;
 
             if (endBannerPanel == null) return;
             endBannerPanel.SetActive(true);
@@ -187,8 +243,33 @@ namespace ClashRoyale.UI
             if (endBannerBackground != null) endBannerBackground.color = EnemyWinBannerColor;
             if (endBannerTitleText != null)
             {
-                endBannerTitleText.text = title ?? string.Empty;
+                endBannerTitleText.text = "HOST LEFT THE GAME";
                 endBannerTitleText.color = EnemyWinTitleColor;
+                endBannerTitleText.fontSize = 30;
+            }
+            if (endBannerScoreText != null) endBannerScoreText.text = string.Empty;
+            if (restartButton != null) restartButton.gameObject.SetActive(false);
+            StyleBannerButton(_backToMenuButton, "MAIN MENU", 17, "UI_Btn_Red",
+                new Color(0.30f, 0.05f, 0.07f, 0.98f), new Vector2(0f, -88f), 260f, 64f, ref _btnRedSprite);
+        }
+
+        /// <summary>Phase 4 host: the guest did not return in time - win banner replacing the normal end banner.</summary>
+        public void ShowGuestAbandonedWin()
+        {
+            if (_hostLeftModalShown) return;
+            _matchEndedShown = true;
+            HideNetworkStatus();
+            HideFirstPersonOverlays();
+
+            if (endBannerPanel == null) return;
+            endBannerPanel.SetActive(true);
+
+            if (endBannerBackground != null) endBannerBackground.color = PlayerWinBannerColor;
+            if (endBannerTitleText != null)
+            {
+                endBannerTitleText.text = "WIN - USER ABANDONED";
+                endBannerTitleText.color = PlayerWinTitleColor;
+                endBannerTitleText.fontSize = 26;
             }
             if (endBannerScoreText != null) endBannerScoreText.text = string.Empty;
             ApplyNetworkBannerLayout();
@@ -640,8 +721,9 @@ namespace ClashRoyale.UI
 
         private void HandleMatchEnded(TeamSide? winner, int playerScore, int enemyScore)
         {
+            if (_hostLeftModalShown) return;
             _matchEndedShown = true;
-            _networkNoticeShown = false;
+            HideNetworkStatus();
             // Hide first-person HUD immediately even if the match ended while possessing.
             HideFirstPersonOverlays();
 
@@ -661,6 +743,7 @@ namespace ClashRoyale.UI
             if (endBannerTitleText != null)
             {
                 endBannerTitleText.text = isDraw ? "DRAW" : playerWon ? "YOU WIN" : "YOU LOST";
+                endBannerTitleText.fontSize = 42;
                 endBannerTitleText.color = isDraw
                     ? new Color(0.95f, 0.93f, 0.80f, 1f)
                     : playerWon ? PlayerWinTitleColor : EnemyWinTitleColor;
@@ -836,6 +919,13 @@ namespace ClashRoyale.UI
 
         private void UpdateModeHint()
         {
+            if (_hostLeftModalShown)
+            {
+                HideFirstPersonOverlays();
+                if (modeHintText != null) modeHintText.text = string.Empty;
+                return;
+            }
+
             if (matchManager != null && matchManager.Phase == MatchPhase.Ended)
             {
                 // Match over: also clear first-person overlays. This early return used to

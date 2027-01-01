@@ -320,6 +320,15 @@ namespace ClashRoyale.Core
             }
         }
 
+        /// <summary>
+        /// Networked host: ends the match with a forced winner (e.g. guest abandoned after the
+        /// reconnect window expired). Safe to call when the match already ended.
+        /// </summary>
+        public void ForceEnd(TeamSide? winner)
+        {
+            EndMatch(winner);
+        }
+
         private void EndMatch(TeamSide? winner)
         {
             if (Phase == MatchPhase.Ended) return;

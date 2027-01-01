@@ -44,6 +44,14 @@ namespace ClashRoyale.Player
         private UnitController _pendingPossessUnit;
         private float _pendingPossessAt;
 
+        /// <summary>PvP guest without an active match session (reconnecting / host left) cannot deploy.</summary>
+        private static bool IsNetworkClientBlocked()
+        {
+            if (!NetworkMatchController.IsClient) return false;
+            NetworkSessionManager session = NetworkSessionManager.Instance;
+            return session != null && session.State != SessionState.InMatch;
+        }
+
         private void Update()
         {
             if (Time.timeScale == 0f) return;
@@ -51,12 +59,19 @@ namespace ClashRoyale.Player
             bool networkMatch = NetworkMatchController.IsNetworkMatch;
             if (networkMatch)
             {
-                // PvP Phase 2: first-person possession is not networked yet - LMB deploy only.
+                // PvP: RMB-deploy possession stays local-only; guest possession goes through
+                // PossessionController's host-authoritative request flow.
                 _pendingPossessUnit = null;
             }
             else
             {
                 ProcessPendingPossess();
+            }
+
+            if (IsNetworkClientBlocked())
+            {
+                if (deckManager != null && deckManager.HasSelection) deckManager.ClearSelection();
+                return;
             }
 
             if (possessionController != null && possessionController.IsPossessing) return;
@@ -113,6 +128,7 @@ namespace ClashRoyale.Player
 
         public bool TrySpawnSelectedCardAtMouse(bool possessAfterDeploy = false)
         {
+            if (IsNetworkClientBlocked()) return false;
             UnitStats card = deckManager.SelectedCard;
             if (card == null || mainCamera == null || arenaGrid == null || matchManager == null || unitPrefab == null)
             {

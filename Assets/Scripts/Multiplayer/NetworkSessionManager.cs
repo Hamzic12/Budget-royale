@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
@@ -20,7 +21,8 @@ namespace ClashRoyale.Multiplayer
         StartingClient = 2,
         InLobby = 3,
         InMatch = 4,
-        Stopping = 5
+        Stopping = 5,
+        Reconnecting = 6
     }
 
     /// <summary>
@@ -36,7 +38,12 @@ namespace ClashRoyale.Multiplayer
 
         public const string LobbyInfoMessage = "BR_LobbyInfo";
         public const string StartMatchMessage = "BR_StartMatch";
+        public const string HostLeavingMessage = "BR_HostLeaving";
         public const int MaxPlayers = 2;
+
+        private const int MaxReconnectAttempts = 4;
+        private const float ReconnectConnectTimeoutSeconds = 8f;
+        private const float ReconnectStartMatchTimeoutSeconds = 10f;
 
         [Header("Scene References")]
         [SerializeField] private NetworkManager networkManager;
@@ -47,6 +54,7 @@ namespace ClashRoyale.Multiplayer
         [SerializeField] private MultiplayerTransportKind selectedTransport = MultiplayerTransportKind.Relay;
         [SerializeField] private uint steamAppId = 480;
         [SerializeField] private float clientConnectTimeoutSeconds = 20f;
+        [SerializeField] private float reconnectWindowSeconds = 30f;
 
         public SessionState State { get; private set; } = SessionState.Offline;
         public MultiplayerTransportKind SelectedTransport => selectedTransport;
@@ -54,6 +62,13 @@ namespace ClashRoyale.Multiplayer
         public bool IsHost => _isHostRole;
         public bool GuestConnected { get; private set; }
         public bool CanStartMatch => _isHostRole && State == SessionState.InLobby && GuestConnected;
+        public bool IsWaitingForGuestReconnect => _isHostRole && State == SessionState.InMatch && _guestReconnectActive;
+        public float GuestReconnectSecondsRemaining => _guestReconnectActive
+            ? Mathf.Max(0f, _guestReconnectDeadline - Time.realtimeSinceStartup)
+            : 0f;
+        public bool IsGuestAbandoned => _guestAbandoned;
+        public bool IsHostLeft => _hostLeftNotified;
+        public string MatchSceneName => _matchSceneName;
 
         public string JoinCode { get; private set; }
         public string LocalPlayerName { get; private set; }
@@ -70,6 +85,15 @@ namespace ClashRoyale.Multiplayer
         /// <summary>Raised when a Steam invitation (or +connect_lobby launch arg) is received while offline.</summary>
         public event Action<string> InviteReceived;
 
+        /// <summary>Host: the guest dropped mid-match and the reconnect window started.</summary>
+        public event Action GuestReconnectStarted;
+        /// <summary>Host: the guest reconnected inside the reconnect window.</summary>
+        public event Action GuestReconnected;
+        /// <summary>Host: the reconnect window expired without the guest returning.</summary>
+        public event Action GuestAbandoned;
+        /// <summary>Client: the host left the game (graceful leave or failed reconnect).</summary>
+        public event Action HostLeft;
+
         private RelayTransportProvider _relayProvider;
         private SteamTransportProvider _steamProvider;
         private ITransportProvider _activeProvider;
@@ -84,6 +108,19 @@ namespace ClashRoyale.Multiplayer
         private bool _shutdownDone;
         private bool _initialized;
         private readonly Dictionary<ulong, NetworkPlayerData> _clientData = new Dictionary<ulong, NetworkPlayerData>();
+
+        // Phase 4 reconnect / disconnect handling.
+        private bool _guestReconnectActive;
+        private float _guestReconnectDeadline;
+        private bool _guestAbandoned;
+        private string _matchSceneName;
+        private bool _hostMatchEnded;
+        private bool _hostLeftNotified;
+        private bool _leaveStopPending;
+        private CancellationTokenSource _reconnectCts;
+        private bool _reconnectConnected;
+        private string _reconnectJoinCode;
+        private byte[] _reconnectPayload;
 
         private void Awake()
         {
@@ -164,6 +201,12 @@ namespace ClashRoyale.Multiplayer
                 && Time.realtimeSinceStartup - _clientConnectStartTime > Mathf.Max(1f, clientConnectTimeoutSeconds))
             {
                 StopSession("CONNECTION TIMED OUT. CHECK THE CODE AND NETWORK.");
+            }
+
+            if (_isHostRole && State == SessionState.InMatch && _guestReconnectActive
+                && Time.realtimeSinceStartup >= _guestReconnectDeadline)
+            {
+                ExpireGuestReconnectWindow();
             }
         }
 
@@ -432,26 +475,42 @@ namespace ClashRoyale.Multiplayer
 
             ApplyLocalDeck(localDeck);
 
-            try
+            if (!SendStartMatchTo(guestId, sceneName, seed))
             {
-                using (var writer = new FastBufferWriter(256, Allocator.Temp))
-                {
-                    writer.WriteValueSafe(sceneName, true);
-                    writer.WriteValueSafe(seed);
-                    networkManager.CustomMessagingManager.SendNamedMessage(StartMatchMessage, guestId, writer);
-                }
-            }
-            catch (Exception ex)
-            {
-                Debug.LogWarning("[Multiplayer] Failed to send start match: " + ex.Message);
                 LastError = "COULD NOT START MATCH.";
                 NotifyStateChanged();
                 return;
             }
 
             MatchSeed = seed;
+            _matchSceneName = sceneName;
+            _guestReconnectActive = false;
+            _guestReconnectDeadline = 0f;
+            _guestAbandoned = false;
+            _hostMatchEnded = false;
+            _hostLeftNotified = false;
             SetState(SessionState.InMatch, "MATCH STARTING...");
             LoadArenaScene(sceneName);
+        }
+
+        private bool SendStartMatchTo(ulong clientId, string sceneName, int seed)
+        {
+            if (networkManager == null || networkManager.CustomMessagingManager == null) return false;
+            try
+            {
+                using (var writer = new FastBufferWriter(256, Allocator.Temp))
+                {
+                    writer.WriteValueSafe(sceneName ?? "SampleScene", true);
+                    writer.WriteValueSafe(seed);
+                    networkManager.CustomMessagingManager.SendNamedMessage(StartMatchMessage, clientId, writer);
+                }
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning("[Multiplayer] Failed to send start match: " + ex.Message);
+                return false;
+            }
         }
 
         public CardDatabase GetCardDatabase()
@@ -496,7 +555,66 @@ namespace ClashRoyale.Multiplayer
 
         public void LeaveSession()
         {
+            if (_isHostRole && networkManager != null && networkManager.IsServer
+                && networkManager.CustomMessagingManager != null
+                && (State == SessionState.InLobby || State == SessionState.InMatch))
+            {
+                SendHostLeaving();
+                // Give the reliable BR_HostLeaving message a beat to flush before shutdown,
+                // so the guest shows HOST LEFT THE GAME instead of starting a reconnect loop.
+                if (isActiveAndEnabled && !_leaveStopPending)
+                {
+                    _leaveStopPending = true;
+                    StartCoroutine(StopAfterHostLeaveNotice());
+                    return;
+                }
+            }
             StopSession(null);
+        }
+
+        private IEnumerator StopAfterHostLeaveNotice()
+        {
+            yield return new WaitForSecondsRealtime(0.25f);
+            _leaveStopPending = false;
+            if (State != SessionState.InLobby && State != SessionState.InMatch) yield break;
+            StopSession(null);
+        }
+
+        /// <summary>Host-only: tells the connected guest the host is intentionally closing the session.</summary>
+        private void SendHostLeaving()
+        {
+            NetworkManager nm = networkManager;
+            if (nm == null || !nm.IsServer || nm.CustomMessagingManager == null) return;
+            try
+            {
+                using (var writer = new FastBufferWriter(8, Allocator.Temp))
+                {
+                    writer.WriteValueSafe((byte)1);
+                    IReadOnlyList<ulong> ids = nm.ConnectedClientsIds;
+                    for (int i = 0; i < ids.Count; i++)
+                    {
+                        if (ids[i] == nm.LocalClientId) continue;
+                        nm.CustomMessagingManager.SendNamedMessage(HostLeavingMessage, ids[i], writer);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning("[Multiplayer] Failed to send host leaving: " + ex.Message);
+            }
+        }
+
+        /// <summary>Host: marks the match as finished so no more reconnects are accepted.</summary>
+        public void NotifyHostMatchEnded()
+        {
+            if (!_isHostRole) return;
+            _hostMatchEnded = true;
+            if (_guestReconnectActive)
+            {
+                _guestReconnectActive = false;
+                _guestReconnectDeadline = 0f;
+                NotifyStateChanged();
+            }
         }
 
         /// <summary>Opens the Steam game invite overlay for the current Steam lobby.</summary>
@@ -654,9 +772,28 @@ namespace ClashRoyale.Multiplayer
             }
 
             int occupied = networkManager != null ? networkManager.ConnectedClientsIds.Count : 0;
-            if (occupied >= MaxPlayers)
+
+            if (State == SessionState.InLobby)
             {
-                response.Reason = "ROOM IS FULL.";
+                if (occupied >= MaxPlayers)
+                {
+                    response.Reason = "ROOM IS FULL.";
+                    return;
+                }
+            }
+            else if (State == SessionState.InMatch)
+            {
+                // Reconnect window: only the dropped guest may come back while the match is running.
+                bool reconnectAllowed = _isHostRole && _guestReconnectActive && !_guestAbandoned && !_hostMatchEnded && !GuestConnected;
+                if (!reconnectAllowed || occupied >= MaxPlayers)
+                {
+                    response.Reason = "MATCH IN PROGRESS.";
+                    return;
+                }
+            }
+            else
+            {
+                response.Reason = State == SessionState.InMatch ? "MATCH IN PROGRESS." : "ROOM NOT AVAILABLE.";
                 return;
             }
 
@@ -686,17 +823,51 @@ namespace ClashRoyale.Multiplayer
             if (networkManager.IsServer)
             {
                 if (clientId == networkManager.LocalClientId) return; // host itself
-                if (State != SessionState.InLobby) return;
 
-                _clientData.TryGetValue(clientId, out NetworkPlayerData data);
-                GuestConnected = true;
-                GuestName = data != null
-                    ? NetworkDeckValidator.SanitizePlayerName(data.playerName, NetworkDeckValidator.FallbackGuestName)
-                    : NetworkDeckValidator.FallbackGuestName;
-                StatusMessage = "OPPONENT CONNECTED.";
+                if (State == SessionState.InLobby)
+                {
+                    _clientData.TryGetValue(clientId, out NetworkPlayerData data);
+                    GuestConnected = true;
+                    GuestName = data != null
+                        ? NetworkDeckValidator.SanitizePlayerName(data.playerName, NetworkDeckValidator.FallbackGuestName)
+                        : NetworkDeckValidator.FallbackGuestName;
+                    StatusMessage = "OPPONENT CONNECTED.";
 
-                SendLobbyInfo(clientId);
-                NotifyStateChanged();
+                    SendLobbyInfo(clientId);
+                    NotifyStateChanged();
+                    return;
+                }
+
+                if (State == SessionState.InMatch)
+                {
+                    if (!_guestReconnectActive || _guestAbandoned || _hostMatchEnded)
+                    {
+                        try
+                        {
+                            networkManager.DisconnectClient(clientId, "MATCH IN PROGRESS.");
+                        }
+                        catch (Exception ex)
+                        {
+                            Debug.LogWarning("[Multiplayer] Failed to reject late client: " + ex.Message);
+                        }
+                        return;
+                    }
+
+                    _clientData.TryGetValue(clientId, out NetworkPlayerData data);
+                    _guestReconnectActive = false;
+                    _guestReconnectDeadline = 0f;
+                    GuestConnected = true;
+                    GuestName = data != null
+                        ? NetworkDeckValidator.SanitizePlayerName(data.playerName, NetworkDeckValidator.FallbackGuestName)
+                        : NetworkDeckValidator.FallbackGuestName;
+                    StatusMessage = "OPPONENT RECONNECTED.";
+
+                    SendLobbyInfo(clientId);
+                    string scene = string.IsNullOrEmpty(_matchSceneName) ? "SampleScene" : _matchSceneName;
+                    SendStartMatchTo(clientId, scene, MatchSeed);
+                    NotifyStateChanged();
+                    InvokeSafely(GuestReconnected);
+                }
             }
             else
             {
@@ -713,6 +884,14 @@ namespace ClashRoyale.Multiplayer
                     {
                         NotifyStateChanged();
                     }
+                }
+                else if (State == SessionState.Reconnecting)
+                {
+                    _reconnectConnected = true;
+                    _pendingFailureReason = null;
+                    UnregisterNamedMessageHandlers();
+                    RegisterNamedMessageHandlers();
+                    NotifyStateChanged();
                 }
             }
         }
@@ -736,9 +915,23 @@ namespace ClashRoyale.Multiplayer
 
             if (State == SessionState.InMatch)
             {
-                // Keep InMatch during the arena scene: NetworkMatchController detects the lost guest.
-                StatusMessage = "OPPONENT LEFT THE MATCH.";
+                if (_hostMatchEnded || _guestAbandoned)
+                {
+                    StatusMessage = "OPPONENT DISCONNECTED.";
+                    NotifyStateChanged();
+                    return;
+                }
+                if (_guestReconnectActive)
+                {
+                    NotifyStateChanged();
+                    return;
+                }
+
+                _guestReconnectActive = true;
+                _guestReconnectDeadline = Time.realtimeSinceStartup + Mathf.Max(1f, reconnectWindowSeconds);
+                StatusMessage = "OPPONENT DISCONNECTED. WAITING FOR RECONNECT...";
                 NotifyStateChanged();
+                InvokeSafely(GuestReconnectStarted);
             }
             else
             {
@@ -747,11 +940,46 @@ namespace ClashRoyale.Multiplayer
             }
         }
 
+        private void ExpireGuestReconnectWindow()
+        {
+            if (!_guestReconnectActive) return;
+            _guestReconnectActive = false;
+            _guestReconnectDeadline = 0f;
+            _guestAbandoned = true;
+            GuestConnected = false;
+            GuestName = null;
+            StatusMessage = "OPPONENT ABANDONED THE MATCH.";
+            NotifyStateChanged();
+            InvokeSafely(GuestAbandoned);
+        }
+
+        private static void InvokeSafely(Action action)
+        {
+            if (action == null) return;
+            try
+            {
+                action.Invoke();
+            }
+            catch (Exception ex)
+            {
+                Debug.LogException(ex);
+            }
+        }
+
         private void HandleClientStopped(bool wasServer)
         {
             if (State == SessionState.Offline || State == SessionState.Stopping) return;
             if (_isHostRole) return; // host shutdown is handled by HandleServerStopped
             if (!_clientStartIssued) return; // ignore stale stop callbacks from an earlier session
+
+            // Phase 4: the reconnect loop drives StartClient/Shutdown attempts itself.
+            if (State == SessionState.Reconnecting) return;
+
+            if (State == SessionState.InMatch && !_hostLeftNotified && CanAttemptClientReconnect())
+            {
+                BeginClientReconnect();
+                return;
+            }
 
             string reason = ExtractDisconnectReason();
             if (string.IsNullOrEmpty(reason))
@@ -764,6 +992,204 @@ namespace ClashRoyale.Multiplayer
             }
 
             StopSession(reason);
+        }
+
+        private bool CanAttemptClientReconnect()
+        {
+            return !_isHostRole
+                && _activeProvider != null
+                && networkManager != null
+                && !string.IsNullOrEmpty(JoinCode)
+                && LocalPlayerData != null;
+        }
+
+        private void BeginClientReconnect()
+        {
+            if (State != SessionState.InMatch || !CanAttemptClientReconnect()) return;
+
+            CancelClientReconnect();
+            _reconnectCts = new CancellationTokenSource();
+            CancellationToken token = _reconnectCts.Token;
+
+            _reconnectJoinCode = JoinCode;
+            _reconnectPayload = NetworkPlayerData.ToPayload(LocalPlayerData);
+            if (_reconnectPayload == null || _reconnectPayload.Length == 0)
+            {
+                FailClientReconnect();
+                return;
+            }
+
+            _reconnectConnected = false;
+            _namedMessageHandlersRegistered = false;
+            State = SessionState.Reconnecting;
+            StatusMessage = "CONNECTION LOST. RECONNECTING...";
+            LastError = null;
+            NotifyStateChanged();
+            _ = RunClientReconnectAsync(token);
+        }
+
+        private async Task RunClientReconnectAsync(CancellationToken token)
+        {
+            try
+            {
+                for (int attempt = 1; attempt <= MaxReconnectAttempts; attempt++)
+                {
+                    if (token.IsCancellationRequested || Instance != this || State != SessionState.Reconnecting) return;
+
+                    await Task.Delay(attempt == 1 ? 350 : 600, token);
+                    if (token.IsCancellationRequested || Instance != this || State != SessionState.Reconnecting) return;
+
+                    ITransportProvider provider = _activeProvider;
+                    if (provider == null || networkManager == null) break;
+
+                    await WaitForNetworkManagerIdleAsync(token);
+                    if (token.IsCancellationRequested || Instance != this || State != SessionState.Reconnecting) return;
+
+                    TransportPrepareResult prep;
+                    try
+                    {
+                        prep = await provider.PrepareClientAsync(networkManager, _reconnectJoinCode, token);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        return;
+                    }
+                    catch (Exception ex)
+                    {
+                        prep = TransportPrepareResult.Failure(ex.Message);
+                    }
+
+                    if (token.IsCancellationRequested || Instance != this || State != SessionState.Reconnecting) return;
+                    if (prep == null || !prep.Success) continue;
+
+                    networkManager.NetworkConfig.NetworkTransport = provider.Transport;
+                    networkManager.NetworkConfig.ConnectionData = _reconnectPayload;
+                    _reconnectConnected = false;
+                    _pendingFailureReason = "FAILED TO CONNECT TO HOST.";
+
+                    bool started;
+                    try
+                    {
+                        started = networkManager.StartClient();
+                    }
+                    catch (Exception ex)
+                    {
+                        Debug.LogException(ex);
+                        started = false;
+                    }
+                    if (!started)
+                    {
+                        _pendingFailureReason = null;
+                        continue;
+                    }
+
+                    _clientStartIssued = true;
+                    _clientConnectStartTime = Time.realtimeSinceStartup;
+                    RegisterNamedMessageHandlers();
+
+                    float connectDeadline = Time.realtimeSinceStartup + ReconnectConnectTimeoutSeconds;
+                    while (!token.IsCancellationRequested && State == SessionState.Reconnecting
+                           && !_reconnectConnected
+                           && !(networkManager != null && networkManager.IsConnectedClient)
+                           && Time.realtimeSinceStartup < connectDeadline)
+                    {
+                        await Task.Delay(50, token);
+                    }
+
+                    if (token.IsCancellationRequested || Instance != this || State != SessionState.Reconnecting) return;
+
+                    bool connected = _reconnectConnected || (networkManager != null && networkManager.IsConnectedClient);
+                    if (!connected)
+                    {
+                        ShutdownReconnectClientQuietly();
+                        continue;
+                    }
+
+                    // Connected and approved: wait for the host's BR_StartMatch resync to reload the arena.
+                    float startDeadline = Time.realtimeSinceStartup + ReconnectStartMatchTimeoutSeconds;
+                    while (!token.IsCancellationRequested && State == SessionState.Reconnecting
+                           && Time.realtimeSinceStartup < startDeadline)
+                    {
+                        await Task.Delay(50, token);
+                    }
+                    if (State != SessionState.Reconnecting) return; // HandleStartMatchMessage moved us to InMatch
+                    break;
+                }
+
+                if (Instance != this || token.IsCancellationRequested || State != SessionState.Reconnecting) return;
+                FailClientReconnect();
+            }
+            catch (OperationCanceledException)
+            {
+                // Cancelled by host left / user leave / successful resync.
+            }
+        }
+
+        private async Task WaitForNetworkManagerIdleAsync(CancellationToken token)
+        {
+            float deadline = Time.realtimeSinceStartup + 3f;
+            while (!token.IsCancellationRequested && networkManager != null
+                   && (networkManager.ShutdownInProgress || networkManager.IsListening || networkManager.IsClient)
+                   && Time.realtimeSinceStartup < deadline)
+            {
+                await Task.Delay(50, token);
+            }
+
+            if (networkManager != null
+                && (networkManager.ShutdownInProgress || networkManager.IsListening || networkManager.IsClient))
+            {
+                try
+                {
+                    if (!networkManager.ShutdownInProgress) networkManager.Shutdown(true);
+                }
+                catch (Exception ex)
+                {
+                    Debug.LogWarning("[Multiplayer] Reconnect shutdown failed: " + ex.Message);
+                }
+            }
+            await Task.Delay(50, token);
+        }
+
+        private void ShutdownReconnectClientQuietly()
+        {
+            _pendingFailureReason = null;
+            if (networkManager == null) return;
+            if (networkManager.IsListening || networkManager.IsClient || networkManager.IsServer || networkManager.ShutdownInProgress)
+            {
+                try
+                {
+                    if (!networkManager.ShutdownInProgress) networkManager.Shutdown(true);
+                }
+                catch (Exception ex)
+                {
+                    Debug.LogWarning("[Multiplayer] Reconnect client shutdown failed: " + ex.Message);
+                }
+            }
+        }
+
+        private void FailClientReconnect()
+        {
+            if (State != SessionState.Reconnecting) return;
+            _hostLeftNotified = true;
+            CancelClientReconnect();
+            StopSession("HOST LEFT THE GAME.");
+            InvokeSafely(HostLeft);
+        }
+
+        private void CancelClientReconnect()
+        {
+            CancellationTokenSource cts = _reconnectCts;
+            _reconnectCts = null;
+            if (cts == null) return;
+            try
+            {
+                cts.Cancel();
+            }
+            catch
+            {
+                // ignore
+            }
+            cts.Dispose();
         }
 
         private void HandleServerStopped(bool wasClient)
@@ -785,6 +1211,7 @@ namespace ClashRoyale.Multiplayer
         {
             if (State == SessionState.Offline || State == SessionState.Stopping) return;
             if (State == SessionState.StartingHost) return;
+            if (State == SessionState.Reconnecting) return;
             if (State == SessionState.StartingClient && !_clientStartIssued) return;
 
             if (string.IsNullOrEmpty(_pendingFailureReason))
@@ -803,14 +1230,44 @@ namespace ClashRoyale.Multiplayer
 
             try
             {
+                UnregisterNamedMessageHandlers();
                 networkManager.CustomMessagingManager.RegisterNamedMessageHandler(LobbyInfoMessage, HandleLobbyInfoMessage);
                 networkManager.CustomMessagingManager.RegisterNamedMessageHandler(StartMatchMessage, HandleStartMatchMessage);
+                networkManager.CustomMessagingManager.RegisterNamedMessageHandler(HostLeavingMessage, HandleHostLeavingMessage);
                 _namedMessageHandlersRegistered = true;
             }
             catch (Exception ex)
             {
                 Debug.LogWarning("[Multiplayer] Failed to register message handlers: " + ex.Message);
             }
+        }
+
+        private void UnregisterNamedMessageHandlers()
+        {
+            if (networkManager == null || networkManager.CustomMessagingManager == null) return;
+
+            try
+            {
+                networkManager.CustomMessagingManager.UnregisterNamedMessageHandler(LobbyInfoMessage);
+                networkManager.CustomMessagingManager.UnregisterNamedMessageHandler(StartMatchMessage);
+                networkManager.CustomMessagingManager.UnregisterNamedMessageHandler(HostLeavingMessage);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning("[Multiplayer] Failed to unregister message handlers: " + ex.Message);
+            }
+        }
+
+        private void HandleHostLeavingMessage(ulong senderClientId, FastBufferReader reader)
+        {
+            if (networkManager == null || networkManager.IsServer) return;
+            if (State == SessionState.Offline || State == SessionState.Stopping) return;
+
+            // The host announced an intentional shutdown: do not try to reconnect.
+            CancelClientReconnect();
+            _hostLeftNotified = true;
+            StopSession("HOST LEFT THE GAME.");
+            InvokeSafely(HostLeft);
         }
 
         private void SendLobbyInfo(ulong clientId)
@@ -862,7 +1319,9 @@ namespace ClashRoyale.Multiplayer
         private void HandleStartMatchMessage(ulong senderClientId, FastBufferReader reader)
         {
             if (networkManager == null || networkManager.IsServer) return;
-            if (State != SessionState.InLobby) return;
+            if (State != SessionState.InLobby && State != SessionState.Reconnecting) return;
+
+            bool resyncing = State == SessionState.Reconnecting;
 
             string sceneName = "SampleScene";
             int seed = 0;
@@ -891,6 +1350,13 @@ namespace ClashRoyale.Multiplayer
             }
 
             MatchSeed = seed;
+            if (resyncing)
+            {
+                CancelClientReconnect();
+                _reconnectConnected = false;
+                _hostLeftNotified = false;
+                _pendingFailureReason = null;
+            }
             ApplyLocalDeck(localDeck);
             SetState(SessionState.InMatch, "MATCH STARTING...");
             LoadArenaScene(sceneName);
@@ -998,7 +1464,9 @@ namespace ClashRoyale.Multiplayer
         {
             if (State == SessionState.Stopping) return;
 
+            _leaveStopPending = false;
             CancelPendingOperation();
+            CancelClientReconnect();
 
             State = SessionState.Stopping;
             _pendingFailureReason = null;
@@ -1054,6 +1522,16 @@ namespace ClashRoyale.Multiplayer
             _pendingFailureReason = null;
             _clientStartIssued = false;
             _clientData.Clear();
+
+            _guestReconnectActive = false;
+            _guestReconnectDeadline = 0f;
+            _guestAbandoned = false;
+            _matchSceneName = null;
+            _hostMatchEnded = false;
+            _hostLeftNotified = false;
+            _reconnectConnected = false;
+            _reconnectJoinCode = null;
+            _reconnectPayload = null;
         }
 
         private void SetState(SessionState newState, string statusMessage)
