@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using ClashRoyale.Core;
 using ClashRoyale.Grid;
+using ClashRoyale.Multiplayer;
 using ClashRoyale.Units;
 using UnityEngine;
 
@@ -33,6 +34,7 @@ namespace ClashRoyale.Combat
         private float _duration;
         private float _peakHeight;
         private bool _exploded;
+        private bool _presentationOnly;
         private int _spawnEpoch;
 
         private void Awake()
@@ -60,6 +62,24 @@ namespace ClashRoyale.Combat
 
         public static SplashProjectile Spawn(UnitStats stats, Vector3 origin, Vector3 targetPoint, TeamSide team)
         {
+            SplashProjectile proj = Create(stats, origin, targetPoint, team, false);
+            if (proj != null && NetworkMatchController.Instance != null && NetworkMatchController.IsHost)
+            {
+                NetworkMatchController.Instance.BroadcastSplashProjectile(stats, origin, targetPoint, team);
+            }
+            return proj;
+        }
+
+        /// <summary>Client-side visual replay of a host splash projectile (no damage).</summary>
+        public static SplashProjectile SpawnPresentation(UnitStats stats, Vector3 origin, Vector3 targetPoint, TeamSide team)
+        {
+            return Create(stats, origin, targetPoint, team, true);
+        }
+
+        private static SplashProjectile Create(UnitStats stats, Vector3 origin, Vector3 targetPoint, TeamSide team, bool presentationOnly)
+        {
+            if (stats == null) return null;
+
             Kind kind = stats.unitName == "Wizard" ? Kind.Wizard
                 : stats.unitName == "Witch" ? Kind.Witch
                 : Kind.PrincessArrows;
@@ -89,6 +109,7 @@ namespace ClashRoyale.Combat
             proj._start = origin;
             proj._end = end;
             proj._groundCenter = ground;
+            proj._presentationOnly = presentationOnly;
 
             float dist = Vector3.Distance(origin, end);
             switch (kind)
@@ -167,8 +188,11 @@ namespace ClashRoyale.Combat
                     : new Color(1f, 0.75f, 0.25f);
 
             SplashIndicator.Spawn(_groundCenter, _stats.splashRadius, indicatorColor);
-            SimpleProjectile.ApplySplashDamage(
-                _groundCenter, _stats.splashRadius, _stats.damage, _team, TargetType.AirAndGround, 1f);
+            if (!_presentationOnly)
+            {
+                SimpleProjectile.ApplySplashDamage(
+                    _groundCenter, _stats.splashRadius, _stats.damage, _team, TargetType.AirAndGround, 1f);
+            }
 
             Destroy(gameObject);
         }

@@ -1,5 +1,6 @@
 using ClashRoyale.Core;
 using ClashRoyale.Grid;
+using ClashRoyale.Multiplayer;
 using ClashRoyale.Player;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -45,6 +46,10 @@ namespace ClashRoyale.UI
 
         private Text _elixirDropText;
         private Image[] _crosshairImages;
+        private Button _backToMenuButton;
+        private bool _isNetworkMatch;
+        private bool _matchEndedShown;
+        private bool _networkNoticeShown;
 
         // FP health bar shown above the hand cards while possessing (replaces the
         // HP numbers in the hint text). Size is set via SetFpHpBarSize.
@@ -152,6 +157,41 @@ namespace ClashRoyale.UI
             StyleHud();
             StyleOvertimeVisuals();
             StyleEndBanner(backToMenuButton);
+            _backToMenuButton = backToMenuButton;
+            _isNetworkMatch = NetworkMatchController.IsNetworkMatch;
+            if (_isNetworkMatch) ApplyNetworkBannerLayout();
+        }
+
+        /// <summary>PvP: no local restart - only a centred Back to Menu button (leaves the session).</summary>
+        private void ApplyNetworkBannerLayout()
+        {
+            if (restartButton != null) restartButton.gameObject.SetActive(false);
+            StyleBannerButton(_backToMenuButton, "BACK TO MENU", 15, "UI_Btn_Red",
+                new Color(0.30f, 0.05f, 0.07f, 0.98f), new Vector2(0f, -88f), 260f, 64f, ref _btnRedSprite);
+        }
+
+        /// <summary>
+        /// Temporary Phase 2 notice shown in the end banner when the remote peer disappears
+        /// (title is an uppercase ASCII message such as "OPPONENT LEFT THE GAME").
+        /// Phase 4 replaces this with proper reconnect/disconnect handling.
+        /// </summary>
+        public void ShowNetworkNotice(string title)
+        {
+            if (_matchEndedShown || _networkNoticeShown) return;
+            _networkNoticeShown = true;
+            HideFirstPersonOverlays();
+
+            if (endBannerPanel == null) return;
+            endBannerPanel.SetActive(true);
+
+            if (endBannerBackground != null) endBannerBackground.color = EnemyWinBannerColor;
+            if (endBannerTitleText != null)
+            {
+                endBannerTitleText.text = title ?? string.Empty;
+                endBannerTitleText.color = EnemyWinTitleColor;
+            }
+            if (endBannerScoreText != null) endBannerScoreText.text = string.Empty;
+            ApplyNetworkBannerLayout();
         }
 
         /// <summary>
@@ -495,6 +535,12 @@ namespace ClashRoyale.UI
 
         private void Start()
         {
+            if (!_isNetworkMatch && NetworkMatchController.IsNetworkMatch)
+            {
+                _isNetworkMatch = true;
+                ApplyNetworkBannerLayout();
+            }
+
             if (endBannerPanel != null)
             {
                 endBannerPanel.SetActive(false);
@@ -594,6 +640,8 @@ namespace ClashRoyale.UI
 
         private void HandleMatchEnded(TeamSide? winner, int playerScore, int enemyScore)
         {
+            _matchEndedShown = true;
+            _networkNoticeShown = false;
             // Hide first-person HUD immediately even if the match ended while possessing.
             HideFirstPersonOverlays();
 
@@ -842,18 +890,28 @@ namespace ClashRoyale.UI
             else if (deckManager != null && deckManager.HasSelection)
             {
                 var card = deckManager.SelectedCard;
-                modeHintText.text = card.category == ClashRoyale.Units.CardCategory.Troop
-                    ? $"SELECTED CARD: {card.unitName} ({card.elixirCost} Elixir) | LMB = Deploy | RMB = Deploy + take control | ESC = Cancel"
-                    : $"SELECTED CARD: {card.unitName} ({card.elixirCost} Elixir) | LMB on your half = Deploy | RMB / ESC = Cancel";
+                if (_isNetworkMatch)
+                {
+                    modeHintText.text = $"SELECTED CARD: {card.unitName} ({card.elixirCost} Elixir) | LMB = Deploy | RMB / ESC = Cancel";
+                }
+                else
+                {
+                    modeHintText.text = card.category == ClashRoyale.Units.CardCategory.Troop
+                        ? $"SELECTED CARD: {card.unitName} ({card.elixirCost} Elixir) | LMB = Deploy | RMB = Deploy + take control | ESC = Cancel"
+                        : $"SELECTED CARD: {card.unitName} ({card.elixirCost} Elixir) | LMB on your half = Deploy | RMB / ESC = Cancel";
+                }
             }
             else
             {
-                modeHintText.text = "Select a card below (Click / 1-4) to deploy | Click a blue unit or hover + [E] to control";
+                modeHintText.text = _isNetworkMatch
+                    ? "Select a card below (Click / 1-4) to deploy"
+                    : "Select a card below (Click / 1-4) to deploy | Click a blue unit or hover + [E] to control";
             }
         }
 
         private static void RestartMatch()
         {
+            if (NetworkMatchController.IsNetworkMatch) return;
             Cursor.lockState = CursorLockMode.None;
             Cursor.visible = true;
             Time.timeScale = 1f;
@@ -862,21 +920,31 @@ namespace ClashRoyale.UI
 
         private static void ReturnToMenu()
         {
-            // "Back to Menu" on the end banner should land on the level select, not
-            // the main menu root. Same target as the Leave button.
+            // Single-player "Back to Menu" lands on the level select; PvP returns to the
+            // main menu root and closes the network session first.
+            bool networkMatch = NetworkMatchController.IsNetworkMatch;
+            if (networkMatch && NetworkSessionManager.Instance != null)
+            {
+                NetworkSessionManager.Instance.LeaveSession();
+            }
             Cursor.lockState = CursorLockMode.None;
             Cursor.visible = true;
             Time.timeScale = 1f;
-            GameSession.OpenLevelsOnMenuLoad = true;
+            GameSession.OpenLevelsOnMenuLoad = !networkMatch;
             SceneManager.LoadScene("MainMenu");
         }
 
         private static void LeaveToLevels()
         {
+            bool networkMatch = NetworkMatchController.IsNetworkMatch;
+            if (networkMatch && NetworkSessionManager.Instance != null)
+            {
+                NetworkSessionManager.Instance.LeaveSession();
+            }
             Cursor.lockState = CursorLockMode.None;
             Cursor.visible = true;
             Time.timeScale = 1f;
-            GameSession.OpenLevelsOnMenuLoad = true;
+            GameSession.OpenLevelsOnMenuLoad = !networkMatch;
             SceneManager.LoadScene("MainMenu");
         }
     }

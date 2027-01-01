@@ -43,6 +43,7 @@ namespace ClashRoyale.CameraSystem
         // Last default overview view centre from LateUpdate (zoom-out returns here).
         private Vector3 _lastViewCentre;
 
+        private bool _enemyPerspective;
         private Transform _firstPersonTarget;
         private float _fpPitch;
         private float _fpEyeHeightBonus;
@@ -58,6 +59,19 @@ namespace ClashRoyale.CameraSystem
         {
             _camera = GetComponent<Camera>();
             _arenaGrid = FindAnyObjectByType<ClashRoyale.Grid.ArenaGrid>();
+        }
+
+        /// <summary>
+        /// Network client (Enemy/red side) views the arena rotated 180 degrees around its centre,
+        /// so its own towers are at the bottom of the screen like the host's.
+        /// </summary>
+        public void SetEnemyPerspective(bool enemyPerspective)
+        {
+            _enemyPerspective = enemyPerspective;
+            _velocity = Vector3.zero;
+            _zoomLevel = 0;
+            _zoomAtDefaultCentre = true;
+            ApplyZoomFov();
         }
 
         public void EnterFirstPerson(Transform target, float initialPitch = 8f, float eyeHeightBonus = 0f)
@@ -227,7 +241,7 @@ namespace ClashRoyale.CameraSystem
 
             // Oblique overview at the original 63.5 degree pitch, framed closer: the whole
             // green playfield stays above the bottom HUD (grey outer edges may hide under it).
-            Quaternion desiredRotation = Quaternion.Euler(OverviewPitch, 0f, 0f);
+            Quaternion desiredRotation = Quaternion.Euler(OverviewPitch, _enemyPerspective ? 180f : 0f, 0f);
             Vector3 desiredPosition = overviewPosition;
             if (TryComputeObliqueFraming(out Vector3 framed, out Vector3 viewCentre, out float groundSpan))
             {
@@ -308,10 +322,11 @@ namespace ClashRoyale.CameraSystem
             float centreZLocal = groundSpan * (0.49f - hud - 0.055f) - arenaD * 0.5f - SouthShiftTiles * tile;
 
             float pitchRad = OverviewPitch * Mathf.Deg2Rad;
+            float sideSign = _enemyPerspective ? -1f : 1f;
             Vector3 centre = _arenaGrid.transform.position;
-            viewCentre = new Vector3(centre.x, centre.y, centre.z + centreZLocal);
+            viewCentre = new Vector3(centre.x, centre.y, centre.z + centreZLocal * sideSign);
             groundSpanOut = groundSpan;
-            desiredPosition = viewCentre + new Vector3(0f, Mathf.Sin(pitchRad), -Mathf.Cos(pitchRad)) * dist;
+            desiredPosition = viewCentre + new Vector3(0f, Mathf.Sin(pitchRad), -Mathf.Cos(pitchRad) * sideSign) * dist;
             return true;
         }
     }

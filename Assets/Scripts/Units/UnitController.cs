@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using ClashRoyale.Combat;
 using ClashRoyale.Core;
 using ClashRoyale.Grid;
+using ClashRoyale.Multiplayer;
 using ClashRoyale.Player;
 using UnityEngine;
 using UnityEngine.AI;
@@ -194,6 +195,68 @@ namespace ClashRoyale.Units
         private readonly System.Collections.Generic.List<Transform> _heldItemParts = new System.Collections.Generic.List<Transform>();
         private bool _iceExplosionOnLand;
 
+        // Network puppet (Phase 2): client-side presentation driven by host snapshots.
+        private bool _isNetworkPuppet;
+        private bool _puppetMoving;
+        private bool _awakeCompleted;
+        private Vector3 _lastFramePosition;
+        private bool _movingHint;
+
+        public int NetworkId { get; private set; }
+        public bool IsNetworkPuppet => _isNetworkPuppet;
+        public bool IsPuppetMovingHint => _isNetworkPuppet ? _puppetMoving : _movingHint;
+        public float AttackAnimationRemaining => _attackAnimTimer;
+
+        public void AssignNetworkId(int id)
+        {
+            NetworkId = id;
+        }
+
+        /// <summary>Client presentation mode: no local simulation, position/HP/animation come from the host.</summary>
+        public void SetNetworkPuppet(bool puppet)
+        {
+            _isNetworkPuppet = puppet;
+            if (_health != null) _health.SetNetworkPuppet(puppet);
+            if (!puppet) return;
+
+            IsPossessed = false;
+            _manualMoveInput = Vector3.zero;
+            _wantsToMove = false;
+            _puppetMoving = false;
+            _movingHint = false;
+            if (_agent != null)
+            {
+                if (_agent.enabled && _agent.isOnNavMesh) _agent.ResetPath();
+                _agent.enabled = false;
+            }
+            if (_rb != null) _rb.isKinematic = true;
+            if (_capsuleCollider != null) _capsuleCollider.enabled = false;
+        }
+
+        /// <summary>Applies an authoritative snapshot to this puppet (position, facing, HP, attack pose).</summary>
+        public void ApplyNetworkState(Vector3 position, float yawDegrees, float health, float attackRemaining, float attackDuration, bool moving)
+        {
+            if (!_isNetworkPuppet) return;
+
+            Vector3 previous = transform.position;
+            Vector3 delta = position - previous;
+            if (delta.sqrMagnitude > 16f)
+            {
+                transform.position = position;
+            }
+            else
+            {
+                transform.position = Vector3.Lerp(previous, position, 0.55f);
+            }
+
+            transform.rotation = Quaternion.Euler(0f, yawDegrees, 0f);
+            _puppetMoving = moving;
+            _attackAnimDuration = Mathf.Max(0.01f, attackDuration);
+            _attackAnimTimer = Mathf.Max(0f, attackRemaining);
+
+            if (_health != null) _health.ApplyNetworkHealth(health);
+        }
+
         public UnitStats Stats => stats;
         public TeamSide Team => team;
         /// <summary>Deterministic team index: Player = 0, Enemy = 1 (used for side-stepping).</summary>
@@ -265,8 +328,23 @@ namespace ClashRoyale.Units
         {
             get
             {
+                if (_isNetworkPuppet)
+                {
+                    return _puppetMoving && stats != null ? transform.forward * stats.movementSpeed : Vector3.zero;
+                }
                 Vector3 v = Vector3.zero;
                 if (IsPossessed && _rb != null) v = _rb.linearVelocity;
+                else if (stats != null && stats.isFlying)
+                {
+                    // Flying units move by transform in MoveToward (no NavMeshAgent).
+                    float dt = Time.deltaTime;
+                    if (dt > 0.0001f)
+                    {
+                        v = transform.position - _lastFramePosition;
+                        v.y = 0f;
+                        v /= dt;
+                    }
+                }
                 else if (_agent != null && _agent.enabled) v = _agent.velocity;
                 v.y = 0f;
                 return v;
@@ -349,6 +427,8 @@ namespace ClashRoyale.Units
             {
                 possessionRing.SetActive(false);
             }
+
+            _awakeCompleted = true;
         }
 
         private void OnEnable()
@@ -397,6 +477,19 @@ namespace ClashRoyale.Units
             MarkFootprintOccupiedIfBuilding();
             ApplyTeamVisuals();
             RefreshCoatingRenderers();
+            _lastFramePosition = transform.position;
+
+            if (_isNetworkPuppet)
+            {
+                _freezeTimer = 0f;
+                _visualFreezeTimer = 0f;
+                _slowTimer = 0f;
+                _visualSlowTimer = 0f;
+                _rageTimer = 0f;
+                _rageMultiplier = 1f;
+                _puppetMoving = false;
+                _movingHint = false;
+            }
 
             if (triggerSpawnEffects && stats != null && stats.spawnOrJumpDamage > 0f)
             {
@@ -435,6 +528,11 @@ namespace ClashRoyale.Units
                     SpellEffect.SpawnFlashRing(transform.position, radius, stats.cardTint, 0.25f);
                 }
             }
+
+            if (!_isNetworkPuppet && _awakeCompleted && NetworkMatchController.Instance != null && NetworkMatchController.IsHost)
+            {
+                NetworkMatchController.Instance.RegisterHostUnit(this);
+            }
         }
 
         private void MarkFootprintOccupiedIfBuilding()
@@ -471,6 +569,16 @@ namespace ClashRoyale.Units
         private void ConfigureAgentOrBuilding()
         {
             if (stats == null) return;
+
+            if (_isNetworkPuppet)
+            {
+                if (_agent != null)
+                {
+                    if (_agent.enabled && _agent.isOnNavMesh) _agent.ResetPath();
+                    _agent.enabled = false;
+                }
+                return;
+            }
 
             bool isBuilding = stats.category == CardCategory.Building;
             bool isFlying = stats.isFlying;
@@ -1265,6 +1373,7 @@ namespace ClashRoyale.Units
 
         public void ApplyFreeze(float duration)
         {
+            if (_isNetworkPuppet) return;
             _freezeTimer = Mathf.Max(_freezeTimer, duration);
             // Visual freeze timer (status coating only): true freeze effects tint the
             // unit light blue; stagger/deploy-stun set _freezeTimer directly and do not.
@@ -1275,6 +1384,7 @@ namespace ClashRoyale.Units
         /// Buildings (Cannon) are immovable - the Log must not freeze them (damage still applies).</summary>
         public void ApplyStagger(float duration)
         {
+            if (_isNetworkPuppet) return;
             if (!IsAlive) return;
             if (stats != null && stats.category == CardCategory.Building) return;
             _freezeTimer = Mathf.Max(_freezeTimer, duration);
@@ -1282,6 +1392,7 @@ namespace ClashRoyale.Units
 
         public void ApplySlow(float duration, float amount)
         {
+            if (_isNetworkPuppet) return;
             _slowTimer = Mathf.Max(_slowTimer, duration);
             _slowAmount = Mathf.Max(_slowAmount, amount);
             _visualSlowTimer = Mathf.Max(_visualSlowTimer, duration);
@@ -1294,6 +1405,7 @@ namespace ClashRoyale.Units
 
         public void ApplyRage(float duration, float multiplier, Color tint)
         {
+            if (_isNetworkPuppet) return;
             _rageTimer = Mathf.Max(_rageTimer, duration);
             _rageMultiplier = multiplier;
             _rageTint = tint;
@@ -1381,6 +1493,7 @@ namespace ClashRoyale.Units
 
         public void ApplyKnockback(Vector3 offset)
         {
+            if (_isNetworkPuppet) return;
             if (!IsAlive || stats == null || stats.category == CardCategory.Building) return;
 
             Vector3 targetPos = transform.position + offset;
@@ -1571,6 +1684,7 @@ namespace ClashRoyale.Units
         /// </summary>
         public bool ApplyPushOffset(Vector3 offset)
         {
+            if (_isNetworkPuppet) return false;
             if (!IsAlive || stats == null || IsFrozen || _isJumping) return false;
             if (stats.category == CardCategory.Building) return false;
 
@@ -1618,7 +1732,15 @@ namespace ClashRoyale.Units
 
         private void Update()
         {
-            if (!IsAlive || stats == null) return;
+            if (stats == null) return;
+            if (_isNetworkPuppet)
+            {
+                // Presentation-only: snapshots drive position/HP; only tick attack pose.
+                if (!IsAlive) return;
+                if (_attackAnimTimer > 0f) _attackAnimTimer = Mathf.Max(0f, _attackAnimTimer - Time.deltaTime);
+                return;
+            }
+            if (!IsAlive) return;
             if (_matchManager != null && !_matchManager.IsMatchActive)
             {
                 if (_agent != null && _agent.enabled && _agent.isOnNavMesh)
@@ -1710,6 +1832,7 @@ namespace ClashRoyale.Units
 
         private void FixedUpdate()
         {
+            if (_isNetworkPuppet) return;
             if (!IsAlive || !IsPossessed || stats == null || IsFrozen)
             {
                 if (IsPossessed && !_rb.isKinematic) _rb.linearVelocity = Vector3.zero;
@@ -2170,6 +2293,14 @@ namespace ClashRoyale.Units
 
         private void LateUpdate()
         {
+            if (!_isNetworkPuppet)
+            {
+                float dt = Time.deltaTime;
+                Vector3 delta = transform.position - _lastFramePosition;
+                delta.y = 0f;
+                _movingHint = dt > 0.0001f && delta.sqrMagnitude > 0.01f * dt * dt;
+            }
+            _lastFramePosition = transform.position;
             UpdateUnitModelAnimation();
 
             if (_possessPromptRoot != null && _possessPromptRoot.activeSelf)
@@ -3401,6 +3532,10 @@ namespace ClashRoyale.Units
         /// </summary>
         public void RemoveForTiebreaker()
         {
+            if (!_isNetworkPuppet && NetworkMatchController.Instance != null && NetworkMatchController.IsHost)
+            {
+                NetworkMatchController.Instance.NotifyHostUnitRemoved(this);
+            }
             ClearFootprintOccupied();
             ActiveUnits.Remove(this);
             DestroyVisualModels();
@@ -3433,6 +3568,19 @@ namespace ClashRoyale.Units
         private void HandleDied(HealthComponent _)
         {
             ClearFootprintOccupied();
+
+            if (_isNetworkPuppet)
+            {
+                ActiveUnits.Remove(this);
+                DetachDeathCorpse();
+                Destroy(gameObject);
+                return;
+            }
+
+            if (NetworkMatchController.Instance != null && NetworkMatchController.IsHost)
+            {
+                NetworkMatchController.Instance.NotifyHostUnitDied(this);
+            }
 
             if (stats != null)
             {

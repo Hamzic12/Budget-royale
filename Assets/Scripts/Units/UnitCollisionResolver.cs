@@ -157,7 +157,8 @@ namespace ClashRoyale.Units
                 && unit.IsAlive
                 && unit.Stats != null
                 && !unit.IsBuildingUnit
-                && !unit.IsJumping;
+                && !unit.IsJumping
+                && !unit.IsNetworkPuppet;
         }
 
         private static void ComputeShares(

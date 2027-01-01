@@ -58,6 +58,41 @@ namespace ClashRoyale.Grid
 
         public Vector2Int? HoveredCoords => _hoveredCoords;
 
+        /// <summary>
+        /// Switches which side the cursor/previews treat as deployable (network client plays Enemy).
+        /// Rebuilds team-tinted previews (placement ghost, log preview, forbidden overlay).
+        /// </summary>
+        public void SetActiveTeam(TeamSide team)
+        {
+            if (activeTeam == team) return;
+            activeTeam = team;
+
+            if (_ghostRoot != null)
+            {
+                Destroy(_ghostRoot);
+                _ghostRoot = null;
+            }
+            _ghostCard = null;
+            ClearGhostMaterials();
+
+            if (_logGhost != null)
+            {
+                Destroy(_logGhost);
+                _logGhost = null;
+            }
+            for (int i = 0; i < _logGhostMaterials.Count; i++)
+            {
+                if (_logGhostMaterials[i] != null) Destroy(_logGhostMaterials[i]);
+            }
+            _logGhostMaterials.Clear();
+            _logGhostBaseColors.Clear();
+            CreateLogGhost();
+
+            _overlayBuilt = false;
+            _overlayCard = null;
+            _hoveredCoords = null;
+        }
+
         private void Awake()
         {
             if (arenaGrid == null) arenaGrid = FindAnyObjectByType<ArenaGrid>();
@@ -828,6 +863,11 @@ namespace ClashRoyale.Grid
             _logPreviewRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             _logPreviewRenderer.enabled = false;
 
+            CreateLogGhost();
+        }
+
+        private void CreateLogGhost()
+        {
             // Ghost log model shown while hovering with the Log selected (troop-style preview).
             _logGhost = new GameObject("LogGhostPreview");
             _logGhost.transform.SetParent(transform, false);

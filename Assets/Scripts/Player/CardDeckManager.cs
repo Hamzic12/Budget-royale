@@ -115,6 +115,23 @@ namespace ClashRoyale.Player
             OnSelectionChanged?.Invoke(SelectedSlotIndex);
         }
 
+        /// <summary>Network client: replaces the hand with the host-authoritative hand + next card.</summary>
+        public void ApplyNetworkHand(UnitStats[] hand, UnitStats next)
+        {
+            if (hand == null || hand.Length < HandSize) return;
+
+            _drawQueue.Clear();
+            for (int i = 0; i < HandSize; i++)
+            {
+                _hand[i] = hand[i];
+            }
+            if (next != null) _drawQueue.Enqueue(next);
+
+            SelectedSlotIndex = -1;
+            OnHandChanged?.Invoke();
+            OnSelectionChanged?.Invoke(SelectedSlotIndex);
+        }
+
         public UnitStats GetHandCard(int slotIndex)
         {
             return (slotIndex >= 0 && slotIndex < HandSize) ? _hand[slotIndex] : null;

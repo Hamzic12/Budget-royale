@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using ClashRoyale.Core;
 using ClashRoyale.Grid;
+using ClashRoyale.Multiplayer;
 using ClashRoyale.Units;
 using UnityEngine;
 
@@ -31,6 +32,7 @@ namespace ClashRoyale.Combat
         private float _timer;
         private float _duration;
         private bool _done;
+        private bool _presentationOnly;
         private int _spawnEpoch;
 
         private void Awake()
@@ -55,6 +57,10 @@ namespace ClashRoyale.Combat
             proj._stats = stats;
             proj._team = team;
             proj._target = target;
+            if (stats != null && NetworkMatchController.Instance != null && NetworkMatchController.IsHost)
+            {
+                NetworkMatchController.Instance.BroadcastWeaponProjectile((byte)Kind.Spear, stats, origin, targetPoint, team);
+            }
             return proj;
         }
 
@@ -74,6 +80,10 @@ namespace ClashRoyale.Combat
                 // Small flash right on the muzzle tip, no wider than the barrel itself.
                 MuzzleFlash.Spawn(origin, dir.normalized, 0.55f);
             }
+            if (stats != null && NetworkMatchController.Instance != null && NetworkMatchController.IsHost)
+            {
+                NetworkMatchController.Instance.BroadcastWeaponProjectile((byte)Kind.Bullet, stats, origin, targetPoint, team);
+            }
             return proj;
         }
 
@@ -85,6 +95,49 @@ namespace ClashRoyale.Combat
             proj._stats = stats;
             proj._team = team;
             proj._target = target;
+            if (stats != null && NetworkMatchController.Instance != null && NetworkMatchController.IsHost)
+            {
+                NetworkMatchController.Instance.BroadcastWeaponProjectile((byte)Kind.BombDrop, stats, origin, targetPoint, team);
+            }
+            return proj;
+        }
+
+        /// <summary>Client-side visual replay of a host weapon projectile (no damage).</summary>
+        public static WeaponProjectile CreatePresentation(byte kindByte, UnitStats stats, Vector3 origin, Vector3 targetPoint, TeamSide team)
+        {
+            if (stats == null) return null;
+
+            Kind kind = kindByte == (byte)Kind.Spear ? Kind.Spear
+                : kindByte == (byte)Kind.Bullet ? Kind.Bullet
+                : Kind.BombDrop;
+            string objectName = kind == Kind.Spear
+                ? "WeaponProjectile_Spear"
+                : kind == Kind.Bullet ? "WeaponProjectile_Bullet" : "WeaponProjectile_BombDrop";
+
+            WeaponProjectile proj = Create(kind, objectName, origin, targetPoint, null);
+            proj._stats = stats;
+            proj._team = team;
+            proj._target = null;
+            proj._presentationOnly = true;
+
+            float dist = Vector3.Distance(origin, targetPoint);
+            if (kind == Kind.Spear)
+            {
+                BuildSpearModel(proj.transform, team);
+                proj._duration = Mathf.Clamp(dist / 16f, 0.3f, 0.9f);
+            }
+            else if (kind == Kind.Bullet)
+            {
+                BuildBulletModel(proj.transform);
+                proj._duration = Mathf.Clamp(dist / 30f, 0.08f, 0.4f);
+                Vector3 dir = targetPoint - origin;
+                if (dir.sqrMagnitude > 0.001f) MuzzleFlash.Spawn(origin, dir.normalized, 0.55f);
+            }
+            else
+            {
+                BuildBombModel(proj.transform);
+                proj._duration = 0.45f;
+            }
             return proj;
         }
 
@@ -149,6 +202,12 @@ namespace ClashRoyale.Combat
             if (_kind == Kind.BombDrop)
             {
                 SpellEffect.SpawnFlashRing(_groundEnd, 0.8f, new Color(1f, 0.55f, 0.18f, 0.85f), 0.25f);
+            }
+
+            if (_presentationOnly)
+            {
+                Destroy(gameObject);
+                return;
             }
 
             // These shots fly to a fixed impact point (not homing): damage the original

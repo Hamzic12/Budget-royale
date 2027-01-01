@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using ClashRoyale.Combat;
 using ClashRoyale.Core;
 using ClashRoyale.Grid;
+using ClashRoyale.Multiplayer;
 using ClashRoyale.Units;
 using UnityEngine;
 using UnityEngine.AI;
@@ -45,6 +46,13 @@ namespace ClashRoyale.Player
 
         private void Awake()
         {
+            // PvP: the guest player replaces the AI opponent.
+            if (NetworkMatchController.IsNetworkMatch)
+            {
+                enabled = false;
+                return;
+            }
+
             if (matchManager == null) matchManager = FindAnyObjectByType<MatchManager>();
             if (arenaGrid == null) arenaGrid = FindAnyObjectByType<ArenaGrid>();
 
@@ -81,6 +89,7 @@ namespace ClashRoyale.Player
 
         private void Update()
         {
+            if (NetworkMatchController.IsNetworkMatch) return;
             if (matchManager != null && !matchManager.IsMatchActive) return;
 
             RegenerateElixir();

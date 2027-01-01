@@ -39,6 +39,9 @@ namespace ClashRoyale.Core
         public float CurrentElixirFloat { get; private set; }
         public int CurrentElixir => Mathf.FloorToInt(CurrentElixirFloat);
         public int MaxElixir => maxElixir;
+        public float StartingElixir => startingElixir;
+        public bool IsNetworkPresentation => _networkPresentation;
+        private bool _networkPresentation;
         public int PlayerScore { get; private set; }
         public int EnemyScore { get; private set; }
         public TeamSide? Winner { get; private set; }
@@ -101,6 +104,8 @@ namespace ClashRoyale.Core
 
         private void Update()
         {
+            // Client presentation: timer/elixir/phase come from host snapshots.
+            if (_networkPresentation) return;
             if (Phase == MatchPhase.Ended) return;
 
             if (Phase == MatchPhase.Tiebreaker)
@@ -277,6 +282,7 @@ namespace ClashRoyale.Core
 
         public void RegisterTowerDeath(TowerController destroyedTower)
         {
+            if (_networkPresentation) return;
             if (destroyedTower == null || Phase == MatchPhase.Ended) return;
 
             TeamSide scoringTeam = destroyedTower.Team == TeamSide.Player
@@ -363,6 +369,70 @@ namespace ClashRoyale.Core
 
             TroopVisuals.ClearMaterialCaches();
             BuildingVisuals.ClearMaterialCache();
+        }
+
+        /// <summary>Client-side presentation mode (networked match): stops local timer/elixir/tiebreaker simulation.</summary>
+        public void EnableNetworkPresentation()
+        {
+            _networkPresentation = true;
+            Phase = MatchPhase.Regulation;
+            RemainingTime = matchDurationSeconds;
+            CurrentElixirFloat = Mathf.Clamp(startingElixir, 0f, maxElixir);
+            PlayerScore = 0;
+            EnemyScore = 0;
+            Winner = null;
+            IsDraw = false;
+
+            OnPhaseChanged?.Invoke(Phase);
+            OnScoreChanged?.Invoke(PlayerScore, EnemyScore);
+            OnTimerChanged?.Invoke(RemainingTime, IsDoubleElixir);
+            OnElixirChanged?.Invoke(CurrentElixirFloat, maxElixir, IsDoubleElixir);
+        }
+
+        /// <summary>Applies authoritative host match state on the client (local player's perspective).</summary>
+        public void ApplyNetworkState(MatchPhase phase, float remaining, int playerScore, int enemyScore, float elixir)
+        {
+            if (!_networkPresentation) return;
+
+            if (Phase != phase)
+            {
+                Phase = phase;
+                OnPhaseChanged?.Invoke(Phase);
+            }
+
+            RemainingTime = Mathf.Max(0f, remaining);
+            OnTimerChanged?.Invoke(RemainingTime, IsDoubleElixir);
+
+            playerScore = Mathf.Max(0, playerScore);
+            enemyScore = Mathf.Max(0, enemyScore);
+            if (PlayerScore != playerScore || EnemyScore != enemyScore)
+            {
+                PlayerScore = playerScore;
+                EnemyScore = enemyScore;
+                OnScoreChanged?.Invoke(PlayerScore, EnemyScore);
+            }
+
+            CurrentElixirFloat = Mathf.Clamp(elixir, 0f, maxElixir);
+            OnElixirChanged?.Invoke(CurrentElixirFloat, maxElixir, IsDoubleElixir);
+        }
+
+        /// <summary>Applies authoritative match end on the client; localWinner uses local perspective (local win = Player).</summary>
+        public void ApplyNetworkEnded(TeamSide? localWinner, int playerScore, int enemyScore)
+        {
+            if (Phase == MatchPhase.Ended) return;
+
+            _networkPresentation = true;
+            Phase = MatchPhase.Ended;
+            RemainingTime = 0f;
+            Winner = localWinner;
+            IsDraw = !localWinner.HasValue;
+            PlayerScore = Mathf.Max(0, playerScore);
+            EnemyScore = Mathf.Max(0, enemyScore);
+            CancelInFlightEffects();
+
+            OnPhaseChanged?.Invoke(Phase);
+            OnScoreChanged?.Invoke(PlayerScore, EnemyScore);
+            OnMatchEnded?.Invoke(localWinner, PlayerScore, EnemyScore);
         }
 
         public bool CanAfford(int cost)

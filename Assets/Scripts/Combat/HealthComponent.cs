@@ -32,10 +32,38 @@ namespace ClashRoyale.Combat
             ? _pixelFont
             : (_pixelFont = Resources.Load<Font>("Fonts/PressStart2P-Regular"));
 
+        private bool _networkPuppet;
+
         public TeamSide Team => team;
         public float MaxHealth => maxHealth;
         public float CurrentHealth { get; private set; }
         public bool IsAlive => CurrentHealth > 0f;
+        public bool IsNetworkPuppet => _networkPuppet;
+
+        /// <summary>Client presentation mode: local damage is ignored, HP is driven by host snapshots.</summary>
+        public void SetNetworkPuppet(bool puppet)
+        {
+            _networkPuppet = puppet;
+        }
+
+        /// <summary>Applies an authoritative host HP value on a network puppet and raises the usual events.</summary>
+        public void ApplyNetworkHealth(float value)
+        {
+            if (!_networkPuppet) return;
+
+            value = Mathf.Clamp(value, 0f, maxHealth);
+            if (Mathf.Abs(value - CurrentHealth) < 0.001f) return;
+
+            bool wasAlive = CurrentHealth > 0f;
+            CurrentHealth = value;
+            RefreshHealthBar();
+            OnHealthChanged?.Invoke(CurrentHealth, maxHealth);
+
+            if (wasAlive && CurrentHealth <= 0f)
+            {
+                OnDied?.Invoke(this);
+            }
+        }
 
         public event Action<float, float> OnHealthChanged;
         public event Action<HealthComponent> OnDied;
@@ -189,6 +217,7 @@ namespace ClashRoyale.Combat
 
         public void TakeDamage(float amount)
         {
+            if (_networkPuppet) return;
             if (!IsAlive || amount <= 0f) return;
 
             CurrentHealth = Mathf.Max(0f, CurrentHealth - amount);

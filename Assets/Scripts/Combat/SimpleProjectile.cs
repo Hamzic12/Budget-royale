@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using ClashRoyale.Combat;
 using ClashRoyale.Core;
 using ClashRoyale.Grid;
+using ClashRoyale.Multiplayer;
 using ClashRoyale.Units;
 using UnityEngine;
 
@@ -32,6 +33,7 @@ namespace ClashRoyale.Combat
         private float _splashRadius;
         private TeamSide _ownerTeam;
         private TargetType _targetType;
+        private bool _presentationOnly;
         private int _spawnEpoch;
 
         private void Awake()
@@ -77,6 +79,10 @@ namespace ClashRoyale.Combat
                 // Only cannon-type weapons get a muzzle flash, sized to their barrel.
                 MuzzleFlash.Spawn(origin, travelDir.normalized, 1.25f, new Color(1f, 0.62f, 0.22f));
             }
+            if (NetworkMatchController.Instance != null && NetworkMatchController.IsHost)
+            {
+                NetworkMatchController.Instance.BroadcastSimpleProjectile(origin, proj._targetPoint, speed, visualType, team, visualScale);
+            }
             return proj;
         }
 
@@ -100,6 +106,36 @@ namespace ClashRoyale.Combat
             proj._splashRadius = splashRadius;
             proj._ownerTeam = team;
             proj._targetType = targetType;
+
+            Vector3 travelDir = destination - origin;
+            if (travelDir.sqrMagnitude > 0.001f && visualType == ProjectileVisualType.Cannonball)
+            {
+                MuzzleFlash.Spawn(origin, travelDir.normalized, 1.25f, new Color(1f, 0.62f, 0.22f));
+            }
+            if (NetworkMatchController.Instance != null && NetworkMatchController.IsHost)
+            {
+                NetworkMatchController.Instance.BroadcastSimpleProjectile(origin, destination, speed, visualType, team, 1f);
+            }
+            return proj;
+        }
+
+        /// <summary>Client-side visual replay of a host projectile (no damage).</summary>
+        public static SimpleProjectile SpawnPresentation(
+            Vector3 origin,
+            Vector3 destination,
+            float speed,
+            ProjectileVisualType visualType,
+            TeamSide team,
+            float visualScale = 1f)
+        {
+            GameObject go = CreateVisual(origin, visualType, team, visualScale);
+            SimpleProjectile proj = go.AddComponent<SimpleProjectile>();
+            proj._target = null;
+            proj._hasTargetObject = false;
+            proj._targetPoint = destination;
+            proj._speed = Mathf.Max(0.01f, speed);
+            proj._ownerTeam = team;
+            proj._presentationOnly = true;
 
             Vector3 travelDir = destination - origin;
             if (travelDir.sqrMagnitude > 0.001f && visualType == ProjectileVisualType.Cannonball)
@@ -284,6 +320,7 @@ namespace ClashRoyale.Combat
 
         private void ExplodeAt(Vector3 impactPoint)
         {
+            if (_presentationOnly) return;
             if (_splashRadius <= 0f)
             {
                 if (_target != null && _target.IsAlive)

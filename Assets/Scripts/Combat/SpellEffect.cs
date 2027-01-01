@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using ClashRoyale.Core;
 using ClashRoyale.Grid;
+using ClashRoyale.Multiplayer;
 using ClashRoyale.Units;
 using UnityEngine;
 using UnityEngine.AI;
@@ -32,6 +33,7 @@ namespace ClashRoyale.Combat
         private int _spawnCount;
         private UnitController _spawnPrefab;
         private bool _fbxLog;
+        private bool _presentationOnly;
         private int _spawnEpoch;
         private readonly HashSet<HealthComponent> _hitOnce = new HashSet<HealthComponent>();
 
@@ -49,6 +51,11 @@ namespace ClashRoyale.Combat
         public static void Cast(UnitStats spellStats, Vector3 targetWorldPos, TeamSide casterTeam, UnitController unitPrefab)
         {
             if (spellStats == null) return;
+
+            if (NetworkMatchController.Instance != null && NetworkMatchController.IsHost)
+            {
+                NetworkMatchController.Instance.BroadcastSpellCast(spellStats, targetWorldPos, casterTeam);
+            }
 
             // Goblin Barrel flies from the King Tower and breaks open where it lands.
             if (spellStats.secondarySpawnUnit != null && spellStats.secondarySpawnCount > 0 && unitPrefab != null)
@@ -73,6 +80,33 @@ namespace ClashRoyale.Combat
             SpawnImpactSpell(spellStats, targetWorldPos, casterTeam);
         }
 
+        /// <summary>Client-side visual replay of a host spell cast: visuals only, no damage/statuses.</summary>
+        public static void CastPresentation(UnitStats spellStats, Vector3 targetWorldPos, TeamSide casterTeam)
+        {
+            if (spellStats == null) return;
+
+            if (spellStats.secondarySpawnUnit != null && spellStats.secondarySpawnCount > 0)
+            {
+                // Barrel goblins are replicated separately as host unit spawns.
+                SpawnBarrelFlight(spellStats, targetWorldPos, casterTeam, null, true);
+                return;
+            }
+
+            if (spellStats.isLineKnockbackSpell)
+            {
+                SpawnLog(spellStats, targetWorldPos, casterTeam, true);
+                return;
+            }
+
+            if (spellStats.isRageSpell)
+            {
+                SpawnRageFlight(spellStats, targetWorldPos, casterTeam, true);
+                return;
+            }
+
+            SpawnImpactSpell(spellStats, targetWorldPos, casterTeam, true);
+        }
+
         private static void SpawnBarrelUnits(UnitStats unitStats, int count, Vector3 center, TeamSide team, UnitController prefab)
         {
             for (int i = 0; i < count; i++)
@@ -90,7 +124,7 @@ namespace ClashRoyale.Combat
             }
         }
 
-        private static void SpawnImpactSpell(UnitStats stats, Vector3 targetPos, TeamSide team)
+        private static void SpawnImpactSpell(UnitStats stats, Vector3 targetPos, TeamSide team, bool presentationOnly = false)
         {
             bool isRocket = stats.elixirCost >= 6;
             Vector3 startPos = GetSpellLaunchPoint(team, targetPos);
@@ -117,6 +151,7 @@ namespace ClashRoyale.Combat
             float speed = isRocket ? RocketSpeedTilesPerSecond : FireballSpeedTilesPerSecond;
             fx._duration = Mathf.Max(0.05f, distance / speed);
             fx._timer = 0f;
+            fx._presentationOnly = presentationOnly;
         }
 
         private static void BuildFireballModel(Transform root, TeamSide team)
@@ -174,7 +209,7 @@ namespace ClashRoyale.Combat
             return targetPos + new Vector3(0f, 12f, team == TeamSide.Player ? -6f : 6f);
         }
 
-        private static void SpawnBarrelFlight(UnitStats stats, Vector3 targetPos, TeamSide team, UnitController prefab)
+        private static void SpawnBarrelFlight(UnitStats stats, Vector3 targetPos, TeamSide team, UnitController prefab, bool presentationOnly = false)
         {
             Vector3 startPos = GetSpellLaunchPoint(team, targetPos);
 
@@ -195,9 +230,10 @@ namespace ClashRoyale.Combat
             fx._spawnCount = stats.secondarySpawnCount;
             fx._spawnPrefab = prefab;
             fx._timer = 0f;
+            fx._presentationOnly = presentationOnly;
         }
 
-        private static void SpawnRageFlight(UnitStats stats, Vector3 targetPos, TeamSide team)
+        private static void SpawnRageFlight(UnitStats stats, Vector3 targetPos, TeamSide team, bool presentationOnly = false)
         {
             // The Rage flask drops straight down onto the target from above (not from the King Tower).
             Vector3 startPos = new Vector3(targetPos.x, targetPos.y + 6f, targetPos.z);
@@ -215,6 +251,7 @@ namespace ClashRoyale.Combat
             float distance = Vector3.Distance(startPos, fx._targetPos);
             fx._duration = Mathf.Clamp(distance / 14f, 0.45f, 0.7f);
             fx._timer = 0f;
+            fx._presentationOnly = presentationOnly;
         }
 
         private static void BuildBarrelModel(Transform root)
@@ -258,7 +295,7 @@ namespace ClashRoyale.Combat
             SpellPart(PrimitiveType.Cylinder, "FlaskCork", root, new Vector3(0f, 0.75f, 0f), new Vector3(0.18f, 0.16f, 0.18f), new Color(0.80f, 0.60f, 0.35f));
         }
 
-        private static void SpawnLog(UnitStats stats, Vector3 startPos, TeamSide team)
+        private static void SpawnLog(UnitStats stats, Vector3 startPos, TeamSide team, bool presentationOnly = false)
         {
             GameObject go = new GameObject("Spell_TheLog");
             go.transform.position = startPos + Vector3.up * 0.13f;
@@ -295,20 +332,24 @@ namespace ClashRoyale.Combat
             fx._startPos = go.transform.position;
             fx._duration = Mathf.Max(0.1f, stats.lineLength / LogSpeedTilesPerSecond);
             fx._traveled = 0f;
+            fx._presentationOnly = presentationOnly;
         }
 
-        private static void SpawnRage(UnitStats stats, Vector3 center, TeamSide team)
+        private static void SpawnRage(UnitStats stats, Vector3 center, TeamSide team, bool presentationOnly = false)
         {
             // Level 11 Rage deals 179 area damage to enemies on landing (troops and,
             // with the standard spell multiplier, enemy towers). Friendly units are
             // only buffed inside the zone and never damaged.
-            SimpleProjectile.ApplySplashDamage(
-                new Vector3(center.x, 0f, center.z),
-                stats.spellRadius,
-                stats.damage,
-                team,
-                stats.targetType,
-                SimpleProjectile.SpellTowerDamageMultiplier);
+            if (!presentationOnly)
+            {
+                SimpleProjectile.ApplySplashDamage(
+                    new Vector3(center.x, 0f, center.z),
+                    stats.spellRadius,
+                    stats.damage,
+                    team,
+                    stats.targetType,
+                    SimpleProjectile.SpellTowerDamageMultiplier);
+            }
             SpawnFlashRing(center, stats.spellRadius, stats.cardTint, 0.3f);
 
             GameObject go = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
@@ -332,6 +373,7 @@ namespace ClashRoyale.Combat
             fx._stats = stats;
             fx._team = team;
             fx._timer = stats.rageDuration;
+            fx._presentationOnly = presentationOnly;
         }
 
         private void Update()
@@ -350,9 +392,12 @@ namespace ClashRoyale.Combat
 
                 if (t >= 1f)
                 {
-                    SimpleProjectile.ApplySplashDamage(_targetPos, _stats.spellRadius, _stats.damage, _team, _stats.targetType, SimpleProjectile.SpellTowerDamageMultiplier);
+                    if (!_presentationOnly)
+                    {
+                        SimpleProjectile.ApplySplashDamage(_targetPos, _stats.spellRadius, _stats.damage, _team, _stats.targetType, SimpleProjectile.SpellTowerDamageMultiplier);
+                    }
                     SpawnFlashRing(_targetPos, _stats.spellRadius, _stats.cardTint, 0.35f);
-                    ApplyImpactPushback(_targetPos);
+                    if (!_presentationOnly) ApplyImpactPushback(_targetPos);
                     Destroy(gameObject);
                 }
             }
@@ -365,7 +410,7 @@ namespace ClashRoyale.Combat
                 if (_fbxLog) transform.Rotate(Vector3.right, dirZ * (step / 0.45f) * Mathf.Rad2Deg, Space.Self);
                 _traveled += step;
 
-                ApplyLogSweep(dirZ);
+                if (!_presentationOnly) ApplyLogSweep(dirZ);
 
                 if (_traveled >= _stats.lineLength)
                 {
@@ -403,14 +448,14 @@ namespace ClashRoyale.Combat
 
                 if (t >= 1f)
                 {
-                    SpawnRage(_stats, new Vector3(_targetPos.x, 0.04f, _targetPos.z), _team);
+                    SpawnRage(_stats, new Vector3(_targetPos.x, 0.04f, _targetPos.z), _team, _presentationOnly);
                     Destroy(gameObject);
                 }
             }
             else if (_mode == Mode.RageZone)
             {
                 _timer -= Time.deltaTime;
-                ApplyRageToFriendlies();
+                if (!_presentationOnly) ApplyRageToFriendlies();
                 if (_timer <= 0f)
                 {
                     Destroy(gameObject);

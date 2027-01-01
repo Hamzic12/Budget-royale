@@ -20,6 +20,10 @@ namespace ClashRoyale.UI
         [SerializeField] private Button startButton;
         [SerializeField] private Button exitButton;
 
+        [Header("Multiplayer")]
+        [SerializeField] private Button multiplayerButton;
+        [SerializeField] private LobbyUIController lobbyController;
+
         [Header("Settings (authored in scene)")]
         [SerializeField] private Button settingsButton;
         [SerializeField] private GameObject settingsPanel;
@@ -52,6 +56,7 @@ namespace ClashRoyale.UI
             if (startButton != null) startButton.onClick.AddListener(ShowLevels);
             if (exitButton != null) exitButton.onClick.AddListener(QuitGame);
             if (settingsButton != null) settingsButton.onClick.AddListener(OpenSettings);
+            if (multiplayerButton != null) multiplayerButton.onClick.AddListener(OpenMultiplayerLobby);
 
             // Settings panel + slider are authored in the scene; just wire the slider
             // and start hidden.
@@ -150,8 +155,14 @@ namespace ClashRoyale.UI
             if (settingsPanel != null) settingsPanel.SetActive(false);
         }
 
+        public void OpenMultiplayerLobby()
+        {
+            if (lobbyController != null) lobbyController.Open();
+        }
+
         public void ShowMain()
         {
+            if (lobbyController != null) lobbyController.Close();
             if (mainPanel != null) mainPanel.SetActive(true);
             if (levelsPanel != null) levelsPanel.SetActive(false);
             CloseSettings();
@@ -159,6 +170,7 @@ namespace ClashRoyale.UI
 
         public void ShowLevels()
         {
+            if (lobbyController != null) lobbyController.Close();
             if (mainPanel != null) mainPanel.SetActive(false);
             if (levelsPanel != null) levelsPanel.SetActive(true);
             UpdateDeckCardSummary();

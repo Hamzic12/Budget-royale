@@ -4,6 +4,7 @@ using ClashRoyale.Combat;
 using ClashRoyale.Core;
 using ClashRoyale.Grid;
 using GInput = ClashRoyale.InputSystem.GameInput;
+using ClashRoyale.Multiplayer;
 using ClashRoyale.Units;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -98,6 +99,9 @@ namespace ClashRoyale.Player
         private void Update()
         {
             if (Time.timeScale == 0f) return;
+
+            // PvP Phase 2: first-person possession is not networked yet (re-enabled in Phase 3).
+            if (NetworkMatchController.IsNetworkMatch) return;
 
             if (matchManager != null && !matchManager.IsMatchActive)
             {

@@ -2,6 +2,7 @@ using ClashRoyale.Combat;
 using ClashRoyale.Core;
 using GInput = ClashRoyale.InputSystem.GameInput;
 using ClashRoyale.Grid;
+using ClashRoyale.Multiplayer;
 using ClashRoyale.Units;
 using UnityEngine;
 using UnityEngine.AI;
@@ -47,7 +48,16 @@ namespace ClashRoyale.Player
         {
             if (Time.timeScale == 0f) return;
 
-            ProcessPendingPossess();
+            bool networkMatch = NetworkMatchController.IsNetworkMatch;
+            if (networkMatch)
+            {
+                // PvP Phase 2: first-person possession is not networked yet - LMB deploy only.
+                _pendingPossessUnit = null;
+            }
+            else
+            {
+                ProcessPendingPossess();
+            }
 
             if (possessionController != null && possessionController.IsPossessing) return;
             if (deckManager == null || !deckManager.HasSelection) return;
@@ -56,7 +66,7 @@ namespace ClashRoyale.Player
             // Right-click on a selected TROOP card: deploy normally, then take control
             // of the spawned troop after its spawn stun (spells/buildings keep the
             // usual RMB-cancel behaviour in CardDeckManager).
-            if (GInput.MouseButtonDown(1))
+            if (!networkMatch && GInput.MouseButtonDown(1))
             {
                 UnitStats card = deckManager.SelectedCard;
                 if (card != null && card.category == CardCategory.Troop)
@@ -111,6 +121,9 @@ namespace ClashRoyale.Player
 
             if (!matchManager.CanAfford(card.elixirCost)) return false;
 
+            bool networkMatch = NetworkMatchController.IsNetworkMatch;
+            TeamSide localTeam = networkMatch ? NetworkMatchController.LocalTeam : TeamSide.Player;
+
             Ray ray = mainCamera.ScreenPointToRay(GInput.MousePosition);
             Plane arenaPlane = new Plane(arenaGrid.transform.up, arenaGrid.transform.position + Vector3.up * 0.04f);
             if (!arenaPlane.Raycast(ray, out float enter)) return false;
@@ -125,7 +138,7 @@ namespace ClashRoyale.Player
             {
                 int fp = card.category == CardCategory.Building ? card.footprintTiles : 1;
                 coords = ArenaGrid.FootprintOriginAtMouse(coords, fp);
-                coords = arenaGrid.ClampToDeployableCoords(coords, TeamSide.Player, fp);
+                coords = arenaGrid.ClampToDeployableCoords(coords, localTeam, fp);
             }
 
             bool validPlacement;
@@ -136,16 +149,16 @@ namespace ClashRoyale.Player
             else if (card.category == CardCategory.Spell)
             {
                 validPlacement = card.isLineKnockbackSpell
-                    ? arenaGrid.CanDeployAt(coords, TeamSide.Player)
-                    : arenaGrid.CanCastOwnSideSpell(coords, TeamSide.Player);
+                    ? arenaGrid.CanDeployAt(coords, localTeam)
+                    : arenaGrid.CanCastOwnSideSpell(coords, localTeam);
             }
             else if (card.category == CardCategory.Building)
             {
-                validPlacement = arenaGrid.CanDeployFootprint(coords, TeamSide.Player, card.footprintTiles);
+                validPlacement = arenaGrid.CanDeployFootprint(coords, localTeam, card.footprintTiles);
             }
             else
             {
-                validPlacement = arenaGrid.CanDeployAt(coords, TeamSide.Player);
+                validPlacement = arenaGrid.CanDeployAt(coords, localTeam);
             }
 
             if (!validPlacement)
@@ -156,10 +169,21 @@ namespace ClashRoyale.Player
             Vector3 centerWorld = card.category == CardCategory.Building
                 ? arenaGrid.GetFootprintCenter(coords, card.footprintTiles, 0.04f)
                 : arenaGrid.GridToWorld(coords, 0.04f);
+
+            if (NetworkMatchController.IsClient)
+            {
+                // Guest is presentation-only: ask the host to validate and deploy the card.
+                // coords are already the final footprint origin / spell target tile.
+                if (NetworkMatchController.Instance == null) return false;
+                NetworkMatchController.Instance.SendDeployRequest(deckManager.SelectedSlotIndex, card, coords);
+                deckManager.ClearSelection();
+                return true;
+            }
+
             if (card.category == CardCategory.Spell)
             {
                 if (!matchManager.TrySpendElixir(card.elixirCost)) return false;
-                SpellEffect.Cast(card, centerWorld, TeamSide.Player, unitPrefab);
+                SpellEffect.Cast(card, centerWorld, localTeam, unitPrefab);
                 deckManager.ConsumeSelectedCard();
                 return false;
             }
@@ -178,18 +202,19 @@ namespace ClashRoyale.Player
             if (card.unitName == "Goblin Gang" && card.secondarySpawnUnit != null && card.secondarySpawnCount > 0)
             {
                 // Goblin Gang deploys as two rows: 3 stab goblins in front, 3 spear goblins behind.
-                primary = SpawnGang(card, centerWorld, TeamSide.Player);
+                primary = SpawnGang(card, centerWorld, localTeam);
                 deckManager.ConsumeSelectedCard();
-                if (possessAfterDeploy && primary.Count > 0) QueuePossessAfterDeploy(primary[0]);
+                if (possessAfterDeploy && !networkMatch && primary.Count > 0) QueuePossessAfterDeploy(primary[0]);
                 return true;
             }
 
-            primary = SpawnGroup(card, card.spawnCount, centerWorld, TeamSide.Player, 0f);
+            primary = SpawnGroup(card, card.spawnCount, centerWorld, localTeam, 0f);
             // Periodic spawners (Witch) must NOT also get their minions instantly at
             // deploy - their _periodicSpawnTimer produces them on its own interval.
             if (card.secondarySpawnUnit != null && card.secondarySpawnCount > 0 && card.periodicSpawnInterval <= 0f)
             {
-                var secondary = SpawnGroup(card.secondarySpawnUnit, card.secondarySpawnCount, centerWorld - Vector3.forward * 0.85f, TeamSide.Player, 0.25f);
+                Vector3 forwardDir = localTeam == TeamSide.Player ? Vector3.forward : Vector3.back;
+                var secondary = SpawnGroup(card.secondarySpawnUnit, card.secondarySpawnCount, centerWorld - forwardDir * 0.85f, localTeam, 0.25f);
                 if (primary.Count > 0)
                 {
                     for (int i = 0; i < secondary.Count; i++)
@@ -200,7 +225,7 @@ namespace ClashRoyale.Player
             }
 
             deckManager.ConsumeSelectedCard();
-            if (possessAfterDeploy && primary.Count > 0) QueuePossessAfterDeploy(primary[0]);
+            if (possessAfterDeploy && !networkMatch && primary.Count > 0) QueuePossessAfterDeploy(primary[0]);
             return true;
         }
 

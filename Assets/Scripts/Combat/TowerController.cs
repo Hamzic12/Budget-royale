@@ -98,17 +98,20 @@ namespace ClashRoyale.Combat
 
         public void ApplyFreeze(float duration)
         {
+            if (_health != null && _health.IsNetworkPuppet) return;
             _freezeTimer = Mathf.Max(_freezeTimer, duration);
         }
 
         public void ApplySlow(float duration, float amount)
         {
+            if (_health != null && _health.IsNetworkPuppet) return;
             _slowTimer = Mathf.Max(_slowTimer, duration);
             _slowAmount = Mathf.Max(_slowAmount, amount);
         }
 
         public void ApplyRage(float duration, float multiplier, Color tint)
         {
+            if (_health != null && _health.IsNetworkPuppet) return;
             _rageTimer = Mathf.Max(_rageTimer, duration);
             _rageMultiplier = multiplier;
             _rageTint = tint;
@@ -305,6 +308,8 @@ namespace ClashRoyale.Combat
             if (_rageTimer > 0f) _rageTimer -= Time.deltaTime;
             UpdateFreezeTint();
             AnimateArcherTower();
+            // Network client: towers are health puppets, shots are replayed from host events.
+            if (_health != null && _health.IsNetworkPuppet) return;
             if (!IsAlive || !_isWeaponActive || IsFrozen) return;
             if (_matchManager != null && !_matchManager.IsMatchActive) return;
 
