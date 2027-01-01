@@ -4,10 +4,12 @@ using System.Threading;
 using System.Threading.Tasks;
 using Unity.Netcode;
 using Unity.Netcode.Transports.UTP;
+using Unity.Networking.Transport.Relay;
 using Unity.Services.Authentication;
 using Unity.Services.Core;
 using Unity.Services.Relay;
 using Unity.Services.Relay.Models;
+using UnityEngine;
 
 namespace ClashRoyale.Multiplayer.Transport
 {
@@ -15,10 +17,13 @@ namespace ClashRoyale.Multiplayer.Transport
     /// Unity Relay transport provider (primary MVP transport).
     /// Host creates a Relay allocation and shares the 6-character join code;
     /// the client joins the allocation with that code. Both sides then use UnityTransport.
+    /// Prefers the WSS (WebSocket) Relay endpoint because it traverses restrictive
+    /// networks/UDP-blocking routers far more reliably than UDP/DTLS.
     /// </summary>
     public sealed class RelayTransportProvider : ITransportProvider
     {
         private readonly UnityTransport _transport;
+        private Task _servicesReadyTask;
 
         public RelayTransportProvider(UnityTransport transport)
         {
@@ -29,6 +34,28 @@ namespace ClashRoyale.Multiplayer.Transport
         public string DisplayName => "RELAY";
         public bool SupportsInvites => false;
         public NetworkTransport Transport => _transport;
+
+        /// <summary>
+        /// Starts Unity Services init + anonymous sign-in early so it is already done
+        /// when the player clicks HOST or JOIN (removes the cold-start delay).
+        /// </summary>
+        public void Prewarm()
+        {
+            if (_servicesReadyTask != null && !_servicesReadyTask.IsCompleted) return;
+            _ = PrewarmAsync();
+        }
+
+        private async Task PrewarmAsync()
+        {
+            try
+            {
+                await EnsureServicesReadyAsync();
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning("[RelayTransport] Prewarm failed: " + ShortError(ex));
+            }
+        }
 
         public void Tick()
         {
@@ -47,12 +74,22 @@ namespace ClashRoyale.Multiplayer.Transport
                 string joinCode = await RelayService.Instance.GetJoinCodeAsync(allocation.AllocationId);
                 if (cancellationToken.IsCancellationRequested) return TransportPrepareResult.Failure(null);
 
-                if (!TryGetUdpEndpoint(allocation.ServerEndpoints, out string host, out ushort port, out string endpointError))
+                if (!TryGetEndpoint(allocation.ServerEndpoints, out RelayEndpointChoice endpoint, out string endpointError))
                 {
                     return TransportPrepareResult.Failure(endpointError);
                 }
 
-                _transport.SetHostRelayData(host, port, allocation.AllocationIdBytes, allocation.Key, allocation.ConnectionData);
+                RelayServerData serverData = new RelayServerData(
+                    endpoint.Host,
+                    endpoint.Port,
+                    allocation.AllocationIdBytes,
+                    allocation.ConnectionData,
+                    allocation.ConnectionData,
+                    allocation.Key,
+                    endpoint.IsSecure,
+                    endpoint.IsWebSocket);
+                _transport.UseWebSockets = endpoint.IsWebSocket;
+                _transport.SetRelayServerData(serverData);
                 return TransportPrepareResult.Host(joinCode);
             }
             catch (OperationCanceledException)
@@ -75,18 +112,22 @@ namespace ClashRoyale.Multiplayer.Transport
                 JoinAllocation joinAllocation = await RelayService.Instance.JoinAllocationAsync(joinCode);
                 if (cancellationToken.IsCancellationRequested) return TransportPrepareResult.Failure(null);
 
-                if (!TryGetUdpEndpoint(joinAllocation.ServerEndpoints, out string host, out ushort port, out string endpointError))
+                if (!TryGetEndpoint(joinAllocation.ServerEndpoints, out RelayEndpointChoice endpoint, out string endpointError))
                 {
                     return TransportPrepareResult.Failure(endpointError);
                 }
 
-                _transport.SetClientRelayData(
-                    host,
-                    port,
+                RelayServerData serverData = new RelayServerData(
+                    endpoint.Host,
+                    endpoint.Port,
                     joinAllocation.AllocationIdBytes,
-                    joinAllocation.Key,
                     joinAllocation.ConnectionData,
-                    joinAllocation.HostConnectionData);
+                    joinAllocation.HostConnectionData,
+                    joinAllocation.Key,
+                    endpoint.IsSecure,
+                    endpoint.IsWebSocket);
+                _transport.UseWebSockets = endpoint.IsWebSocket;
+                _transport.SetRelayServerData(serverData);
 
                 return TransportPrepareResult.Client();
             }
@@ -125,7 +166,16 @@ namespace ClashRoyale.Multiplayer.Transport
         {
         }
 
-        private static async Task EnsureServicesReadyAsync()
+        private Task EnsureServicesReadyAsync()
+        {
+            if (_servicesReadyTask == null || _servicesReadyTask.IsFaulted || _servicesReadyTask.IsCanceled)
+            {
+                _servicesReadyTask = InitializeServicesAsync();
+            }
+            return _servicesReadyTask;
+        }
+
+        private static async Task InitializeServicesAsync()
         {
             if (UnityServices.State != ServicesInitializationState.Initialized)
             {
@@ -138,10 +188,17 @@ namespace ClashRoyale.Multiplayer.Transport
             }
         }
 
-        private static bool TryGetUdpEndpoint(List<RelayServerEndpoint> endpoints, out string host, out ushort port, out string error)
+        private struct RelayEndpointChoice
         {
-            host = null;
-            port = 0;
+            public string Host;
+            public ushort Port;
+            public bool IsSecure;
+            public bool IsWebSocket;
+        }
+
+        private static bool TryGetEndpoint(List<RelayServerEndpoint> endpoints, out RelayEndpointChoice choice, out string error)
+        {
+            choice = default;
             error = null;
 
             if (endpoints == null || endpoints.Count == 0)
@@ -150,39 +207,63 @@ namespace ClashRoyale.Multiplayer.Transport
                 return false;
             }
 
-            RelayServerEndpoint selected = null;
-            for (int i = 0; i < endpoints.Count; i++)
-            {
-                RelayServerEndpoint endpoint = endpoints[i];
-                if (endpoint == null) continue;
-                if (string.Equals(endpoint.ConnectionType, "udp", StringComparison.OrdinalIgnoreCase))
-                {
-                    selected = endpoint;
-                    break;
-                }
-            }
+            // WSS first (best traversal), then plain UDP, then DTLS, then any valid endpoint.
+            RelayServerEndpoint selected =
+                FindEndpoint(endpoints, RelayServerEndpoint.ConnectionTypeWss) ??
+                FindEndpoint(endpoints, RelayServerEndpoint.ConnectionTypeUdp) ??
+                FindEndpoint(endpoints, RelayServerEndpoint.ConnectionTypeDtls) ??
+                FindFirstValidEndpoint(endpoints);
 
-            if (selected == null)
-            {
-                for (int i = 0; i < endpoints.Count; i++)
-                {
-                    if (endpoints[i] != null)
-                    {
-                        selected = endpoints[i];
-                        break;
-                    }
-                }
-            }
-
-            if (selected == null || string.IsNullOrEmpty(selected.Host) || selected.Port <= 0 || selected.Port > ushort.MaxValue)
+            if (!IsValidEndpoint(selected))
             {
                 error = "RELAY: INVALID SERVER ENDPOINT.";
                 return false;
             }
 
-            host = selected.Host;
-            port = (ushort)selected.Port;
+            bool isWebSocket = string.Equals(
+                selected.ConnectionType,
+                RelayServerEndpoint.ConnectionTypeWss,
+                StringComparison.OrdinalIgnoreCase);
+
+            choice = new RelayEndpointChoice
+            {
+                Host = selected.Host,
+                Port = (ushort)selected.Port,
+                IsSecure = selected.Secure || isWebSocket,
+                IsWebSocket = isWebSocket
+            };
             return true;
+        }
+
+        private static RelayServerEndpoint FindEndpoint(List<RelayServerEndpoint> endpoints, string connectionType)
+        {
+            for (int i = 0; i < endpoints.Count; i++)
+            {
+                RelayServerEndpoint endpoint = endpoints[i];
+                if (!IsValidEndpoint(endpoint)) continue;
+                if (string.Equals(endpoint.ConnectionType, connectionType, StringComparison.OrdinalIgnoreCase))
+                {
+                    return endpoint;
+                }
+            }
+            return null;
+        }
+
+        private static RelayServerEndpoint FindFirstValidEndpoint(List<RelayServerEndpoint> endpoints)
+        {
+            for (int i = 0; i < endpoints.Count; i++)
+            {
+                if (IsValidEndpoint(endpoints[i])) return endpoints[i];
+            }
+            return null;
+        }
+
+        private static bool IsValidEndpoint(RelayServerEndpoint endpoint)
+        {
+            return endpoint != null
+                && !string.IsNullOrEmpty(endpoint.Host)
+                && endpoint.Port > 0
+                && endpoint.Port <= ushort.MaxValue;
         }
 
         private static string ShortError(Exception ex)

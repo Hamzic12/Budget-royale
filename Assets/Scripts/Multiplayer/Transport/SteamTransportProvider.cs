@@ -104,6 +104,16 @@ namespace ClashRoyale.Multiplayer.Transport
                 lobby.SetData(LobbyNameKey, PlayerProfile.GetLocalName(true));
                 lobby.SetData(LobbyVersionKey, NetworkPlayerData.CurrentProtocolVersion.ToString());
 
+                // Lets friends join through Steam rich presence / the friends list as well.
+                try
+                {
+                    SteamFriends.SetRichPresence("connect", "+connect_lobby " + lobby.Id.Value);
+                }
+                catch (Exception e)
+                {
+                    Debug.LogWarning("[SteamTransport] SetRichPresence failed: " + e.Message);
+                }
+
                 _lobby = lobby;
                 _hasLobby = true;
 
@@ -179,6 +189,12 @@ namespace ClashRoyale.Multiplayer.Transport
                     return TransportPrepareResult.Failure("STEAM LOBBY HAS NO HOST.");
                 }
 
+                if (hostSteamId == SteamClient.SteamId.Value)
+                {
+                    LeaveLobby();
+                    return TransportPrepareResult.Failure("CANNOT JOIN YOUR OWN STEAM LOBBY.");
+                }
+
                 _transport.targetSteamId = hostSteamId;
 
                 string hostName = null;
@@ -225,16 +241,32 @@ namespace ClashRoyale.Multiplayer.Transport
                 return false;
             }
 
+            if (!_hasLobby || _lobby.Id.Value == 0)
+            {
+                error = "HOST A ROOM FIRST.";
+                return false;
+            }
+
+            bool overlayEnabled;
             try
             {
-                if (_hasLobby && _lobby.Id.Value != 0)
-                {
-                    SteamFriends.OpenGameInviteOverlay(_lobby.Id);
-                    return true;
-                }
+                overlayEnabled = SteamUtils.IsOverlayEnabled;
+            }
+            catch (Exception ex)
+            {
+                error = "STEAM OVERLAY ERROR: " + ShortError(ex);
+                return false;
+            }
 
-                // Fallback when no lobby exists yet: open the Steam friends list overlay.
-                SteamFriends.OpenOverlay("friends");
+            if (!overlayEnabled)
+            {
+                error = "STEAM OVERLAY IS DISABLED IN STEAM SETTINGS.";
+                return false;
+            }
+
+            try
+            {
+                SteamFriends.OpenGameInviteOverlay(_lobby.Id);
                 return true;
             }
             catch (Exception ex)

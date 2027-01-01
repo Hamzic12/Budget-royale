@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using ClashRoyale.Core;
 using ClashRoyale.Grid;
+using ClashRoyale.Multiplayer;
 using ClashRoyale.Units;
 using UnityEngine;
 using UnityEngine.AI;
@@ -212,25 +213,34 @@ namespace ClashRoyale.Combat
             {
                 float scaleY = Mathf.Abs(transform.lossyScale.y);
                 float scaleZ = Mathf.Abs(transform.lossyScale.z);
-                if (team == TeamSide.Player && scaleY > 0.001f && scaleZ > 0.001f)
+                TeamSide localTeam = NetworkMatchController.LocalTeam;
+                bool ownTower = team == localTeam;
+
+                if (ownTower && scaleY > 0.001f && scaleZ > 0.001f)
                 {
-                    // Own towers (like Clash Royale): the bar + HP number sit at the
-                    // FRONT-BOTTOM of the tower facing the player, not above it.
+                    // Local player's towers (like Clash Royale): the bar + HP number sit at the
+                    // FRONT-BOTTOM of the tower facing that player, not above it.
                     // Bar sits ON the tower's front face (visual half-width + a hair),
                     // higher up now that the number lives inside the bar - the princess
                     // figure on the platform stays fully visible above it.
+                    // The red (Enemy) perspective camera is rotated 180 degrees, so its front
+                    // face is +Z instead of -Z.
                     float frontWorld = isKingTower ? 1.72f : 1.26f;
                     float desiredWorldY = isKingTower ? 1.65f : 1.45f;
+                    float zSign = localTeam == TeamSide.Enemy ? 1f : -1f;
                     _health.SetBarOffset(new Vector3(
                         0f,
                         (desiredWorldY - transform.position.y) / scaleY,
-                        -frontWorld / scaleZ));
-
+                        zSign * frontWorld / scaleZ));
                 }
                 else if (scaleY > 0.001f)
                 {
+                    // Opponent towers: keep the bar + HP number floating above the tower.
                     float desiredWorldY = isKingTower ? 4.90f : 3.75f;
-                    _health.SetBarHeight((desiredWorldY - transform.position.y) / scaleY);
+                    _health.SetBarOffset(new Vector3(
+                        0f,
+                        (desiredWorldY - transform.position.y) / scaleY,
+                        0f));
                 }
             }
 

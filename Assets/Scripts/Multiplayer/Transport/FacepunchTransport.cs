@@ -33,6 +33,9 @@ namespace ClashRoyale.Multiplayer.Transport
         [Tooltip("When in play mode, this will display your Steam ID.")]
         [SerializeField] private ulong userSteamId;
 
+        /// <summary>User-facing reason the last StartServer/StartClient call failed, if any.</summary>
+        public string LastStartError { get; private set; }
+
         private class Client
         {
             public SteamId steamId;
@@ -59,15 +62,30 @@ namespace ClashRoyale.Multiplayer.Transport
 
         public override bool StartServer()
         {
+            LastStartError = null;
+
             if (!SteamClient.IsValid)
             {
+                LastStartError = "STEAM IS NOT RUNNING.";
                 Debug.LogError("[FacepunchTransport] Steam is not initialized. Cannot start server.");
                 return false;
             }
 
-            socketManager = SteamNetworkingSockets.CreateRelaySocket<SocketManager>();
+            try
+            {
+                socketManager = SteamNetworkingSockets.CreateRelaySocket<SocketManager>();
+            }
+            catch (Exception e)
+            {
+                socketManager = null;
+                LastStartError = "STEAM: COULD NOT CREATE LOBBY.";
+                Debug.LogError("[FacepunchTransport] Failed to create Steam relay socket: " + e);
+                return false;
+            }
+
             if (socketManager == null)
             {
+                LastStartError = "STEAM: COULD NOT CREATE LOBBY.";
                 Debug.LogError("[FacepunchTransport] Failed to create Steam relay socket.");
                 return false;
             }
@@ -78,21 +96,46 @@ namespace ClashRoyale.Multiplayer.Transport
 
         public override bool StartClient()
         {
+            LastStartError = null;
+
             if (!SteamClient.IsValid)
             {
+                LastStartError = "STEAM IS NOT RUNNING.";
                 Debug.LogError("[FacepunchTransport] Steam is not initialized. Cannot start client.");
                 return false;
             }
 
+            userSteamId = SteamClient.SteamId.Value;
+
             if (targetSteamId == 0)
             {
+                LastStartError = "STEAM LOBBY HAS NO HOST.";
                 Debug.LogError("[FacepunchTransport] Target Steam ID is not set.");
                 return false;
             }
 
-            connectionManager = SteamNetworkingSockets.ConnectRelay<ConnectionManager>(targetSteamId);
+            if (targetSteamId == userSteamId)
+            {
+                LastStartError = "CANNOT JOIN YOUR OWN STEAM LOBBY.";
+                Debug.LogWarning("[FacepunchTransport] Refusing to connect to the local Steam ID.");
+                return false;
+            }
+
+            try
+            {
+                connectionManager = SteamNetworkingSockets.ConnectRelay<ConnectionManager>(targetSteamId);
+            }
+            catch (Exception e)
+            {
+                connectionManager = null;
+                LastStartError = "STEAM CONNECTION FAILED.";
+                Debug.LogError("[FacepunchTransport] Failed to connect to Steam relay host: " + e);
+                return false;
+            }
+
             if (connectionManager == null)
             {
+                LastStartError = "STEAM CONNECTION FAILED.";
                 Debug.LogError("[FacepunchTransport] Failed to connect to Steam relay host.");
                 return false;
             }

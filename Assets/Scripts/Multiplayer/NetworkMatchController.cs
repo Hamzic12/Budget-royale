@@ -43,8 +43,8 @@ namespace ClashRoyale.Multiplayer
         public const string PossessInputMessage = "BR_PossessInput";
         public const string PossessStateMessage = "BR_PossessState";
 
-        private const float SnapshotInterval = 0.1f;
-        private const float PossessionSnapshotInterval = 0.05f;
+        private const float SnapshotInterval = 0.05f;
+        private const float PossessionSnapshotInterval = 1f / 30f;
         private const float PossessionInputTimeout = 1.0f;
         private const float PossessionAttackStartThreshold = 0.02f;
         private const float PuppetMissingGraceSeconds = 0.5f;
@@ -1042,7 +1042,7 @@ namespace ClashRoyale.Multiplayer
                     pos = hit.position;
                 }
 
-                UnitController spawned = Instantiate(_prefab, pos, Quaternion.identity);
+                UnitController spawned = Instantiate(_prefab, pos, TeamSpawnRotation(team));
                 spawned.name = $"{team}_{stats.unitName}";
                 spawned.Initialize(team, stats, triggerSpawnEffectsOnFirst && i == 0);
                 spawnedList.Add(spawned);
@@ -1064,12 +1064,18 @@ namespace ClashRoyale.Multiplayer
                     pos = hit.position;
                 }
 
-                UnitController spawned = Instantiate(_prefab, pos, Quaternion.identity);
+                UnitController spawned = Instantiate(_prefab, pos, TeamSpawnRotation(team));
                 spawned.name = $"{team}_{stats.unitName}";
                 spawned.Initialize(team, stats, i == 0);
                 spawnedList.Add(spawned);
             }
             return spawnedList;
+        }
+
+        private static Quaternion TeamSpawnRotation(TeamSide team)
+        {
+            // Enemy units face the Player side (-Z), matching the single-player AI spawners.
+            return team == TeamSide.Enemy ? Quaternion.Euler(0f, 180f, 0f) : Quaternion.identity;
         }
 
         #endregion

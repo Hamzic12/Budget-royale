@@ -163,6 +163,12 @@ namespace ClashRoyale.Multiplayer
 
             // Best-effort Steam init so the overlay / invites work while sitting in the main menu.
             _steamProvider.TryInitializeForMenu();
+
+            // Prewarm Unity Services/auth for Relay so HOST/JOIN does not pay the cold-start cost.
+            if (selectedTransport == MultiplayerTransportKind.Relay)
+            {
+                _relayProvider.Prewarm();
+            }
         }
 
         private void OnApplicationQuit()
@@ -219,6 +225,12 @@ namespace ClashRoyale.Multiplayer
             selectedTransport = kind;
             LastError = null;
             StatusMessage = null;
+
+            if (selectedTransport == MultiplayerTransportKind.Relay)
+            {
+                _relayProvider.Prewarm();
+            }
+
             NotifyStateChanged();
         }
 
@@ -318,7 +330,12 @@ namespace ClashRoyale.Multiplayer
                 provider.OnSessionStopped();
                 if (State != SessionState.Offline)
                 {
-                    FinishWithError("FAILED TO START HOST.");
+                    string hostError = "FAILED TO START HOST.";
+                    if (provider.Transport is FacepunchTransport facepunchHost && !string.IsNullOrEmpty(facepunchHost.LastStartError))
+                    {
+                        hostError = facepunchHost.LastStartError;
+                    }
+                    FinishWithError(hostError);
                 }
                 return;
             }
@@ -435,7 +452,12 @@ namespace ClashRoyale.Multiplayer
                 provider.OnSessionStopped();
                 if (State != SessionState.Offline)
                 {
-                    FinishWithError("FAILED TO CONNECT TO HOST.");
+                    string connectError = "FAILED TO CONNECT TO HOST.";
+                    if (provider.Transport is FacepunchTransport facepunchClient && !string.IsNullOrEmpty(facepunchClient.LastStartError))
+                    {
+                        connectError = facepunchClient.LastStartError;
+                    }
+                    FinishWithError(connectError);
                 }
                 return;
             }

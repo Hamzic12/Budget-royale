@@ -205,8 +205,17 @@ namespace ClashRoyale.Units
         private bool _isRemotePossessed;
         private bool _networkPossessionView;
         private float _puppetAttackCycle;
+        private float _puppetAttackCycleTarget;
+        private float _puppetAttackCycleTime;
+        private float _puppetAttackCycleRate;
         private float _puppetJumpProgress;
+        private float _puppetJumpProgressTarget;
         private bool _puppetJumping;
+        private Vector3 _puppetTargetPosition;
+        private Quaternion _puppetTargetRotation = Quaternion.identity;
+        private Vector3 _puppetSmoothVelocity;
+        private Vector3 _puppetPlanarVelocity;
+        private bool _hasPuppetTarget;
 
         public int NetworkId { get; private set; }
         public bool IsNetworkPuppet => _isNetworkPuppet;
@@ -232,8 +241,17 @@ namespace ClashRoyale.Units
             _networkPossessionView = false;
             _puppetMoving = false;
             _puppetAttackCycle = 0f;
+            _puppetAttackCycleTarget = 0f;
+            _puppetAttackCycleTime = 0f;
+            _puppetAttackCycleRate = 0f;
             _puppetJumpProgress = 0f;
+            _puppetJumpProgressTarget = 0f;
             _puppetJumping = false;
+            _puppetTargetPosition = transform.position;
+            _puppetTargetRotation = transform.rotation;
+            _puppetSmoothVelocity = Vector3.zero;
+            _puppetPlanarVelocity = Vector3.zero;
+            _hasPuppetTarget = false;
             _manualMoveInput = Vector3.zero;
             _wantsToMove = false;
             _movingHint = false;
@@ -252,31 +270,91 @@ namespace ClashRoyale.Units
         {
             if (!_isNetworkPuppet) return;
 
-            Vector3 previous = transform.position;
-            Vector3 delta = position - previous;
-            if (delta.sqrMagnitude > 16f)
-            {
-                transform.position = position;
-            }
-            else
-            {
-                transform.position = Vector3.Lerp(previous, position, 0.55f);
-            }
-
-            // While the local player is in FP over this puppet, mouse look drives its yaw locally
-            // (host receives the same yaw through possession input), so snapshots must not fight it.
+            // Store the authoritative target; UpdateNetworkPuppet smooths toward it every frame
+            // instead of stepping the transform at snapshot rate.
+            bool teleport = !_hasPuppetTarget || (position - transform.position).sqrMagnitude > 16f;
+            _puppetTargetPosition = position;
             if (!_networkPossessionView)
             {
-                transform.rotation = Quaternion.Euler(0f, yawDegrees, 0f);
+                _puppetTargetRotation = Quaternion.Euler(0f, yawDegrees, 0f);
             }
+            _hasPuppetTarget = true;
+            if (teleport)
+            {
+                transform.position = position;
+                _puppetSmoothVelocity = Vector3.zero;
+                _puppetPlanarVelocity = Vector3.zero;
+                if (!_networkPossessionView) transform.rotation = _puppetTargetRotation;
+            }
+
             _puppetMoving = moving;
+
             _attackAnimDuration = Mathf.Max(0.01f, attackDuration);
-            _attackAnimTimer = Mathf.Max(0f, attackRemaining);
-            _puppetAttackCycle = Mathf.Clamp01(attackCycle);
-            _puppetJumpProgress = Mathf.Clamp01(jumpProgress);
+            float hostRemaining = Mathf.Max(0f, attackRemaining);
+            float diff = hostRemaining - _attackAnimTimer;
+            if (diff > 0.05f || diff < -0.12f) _attackAnimTimer = hostRemaining;
+            else _attackAnimTimer = Mathf.Lerp(_attackAnimTimer, hostRemaining, 0.35f);
+
+            float cycle = Mathf.Clamp01(attackCycle);
+            float now = Time.time;
+            if (_puppetAttackCycleTime <= 0f)
+            {
+                _puppetAttackCycle = cycle;
+            }
+            else if (_puppetAttackCycleTarget > cycle + 0.15f)
+            {
+                // Host restarted the attack cooldown: snap to the new cycle.
+                _puppetAttackCycle = cycle;
+                _puppetAttackCycleRate = 0f;
+            }
+            else if (_puppetAttackCycleTime > 0f)
+            {
+                float netDt = now - _puppetAttackCycleTime;
+                if (netDt > 0.001f)
+                {
+                    float rate = Mathf.Max(0f, (cycle - _puppetAttackCycleTarget) / netDt);
+                    _puppetAttackCycleRate = Mathf.Lerp(_puppetAttackCycleRate, rate, 0.5f);
+                }
+                float drift = cycle - _puppetAttackCycle;
+                if (Mathf.Abs(drift) > 0.25f) _puppetAttackCycle = Mathf.Lerp(_puppetAttackCycle, cycle, 0.5f);
+            }
+            _puppetAttackCycleTarget = cycle;
+            _puppetAttackCycleTime = now;
+
+            _puppetJumpProgressTarget = Mathf.Clamp01(jumpProgress);
             _puppetJumping = jumping;
 
             if (_health != null) _health.ApplyNetworkHealth(health);
+        }
+
+        private void UpdateNetworkPuppet(float dt)
+        {
+            if (!_hasPuppetTarget) return;
+            if (!IsAlive) return;
+
+            Vector3 before = transform.position;
+            float smoothTime = _networkPossessionView ? 0.035f : 0.05f;
+            transform.position = Vector3.SmoothDamp(
+                transform.position, _puppetTargetPosition, ref _puppetSmoothVelocity,
+                smoothTime, Mathf.Infinity, dt);
+            _puppetPlanarVelocity = dt > 0.0001f ? (transform.position - before) / dt : Vector3.zero;
+            _puppetPlanarVelocity.y = 0f;
+
+            if (!_networkPossessionView)
+            {
+                float rotationBlend = 1f - Mathf.Exp(-dt * 22f);
+                transform.rotation = Quaternion.Slerp(transform.rotation, _puppetTargetRotation, rotationBlend);
+            }
+
+            if (_attackAnimTimer > 0f) _attackAnimTimer = Mathf.Max(0f, _attackAnimTimer - dt);
+
+            float cycleRate = _puppetAttackCycleRate > 0.0001f
+                ? _puppetAttackCycleRate
+                : 1f / (stats != null ? Mathf.Max(0.1f, stats.AttackCooldown) : 1f);
+            _puppetAttackCycle = Mathf.MoveTowards(_puppetAttackCycle, 1f, dt * cycleRate);
+
+            _puppetJumpProgress = Mathf.MoveTowards(_puppetJumpProgress, _puppetJumpProgressTarget, dt * 8f);
+            if (!_puppetJumping && _puppetJumpProgress < 0.01f) _puppetJumpProgress = 0f;
         }
 
         /// <summary>Client puppet under local FP control: hide its world body/health bar and show the possession ring.</summary>
@@ -374,7 +452,7 @@ namespace ClashRoyale.Units
             {
                 if (_isNetworkPuppet)
                 {
-                    return _puppetMoving && stats != null ? transform.forward * stats.movementSpeed : Vector3.zero;
+                    return _puppetPlanarVelocity;
                 }
                 Vector3 v = Vector3.zero;
                 if (IsPossessed && _rb != null) v = _rb.linearVelocity;
@@ -1784,9 +1862,8 @@ namespace ClashRoyale.Units
             if (stats == null) return;
             if (_isNetworkPuppet)
             {
-                // Presentation-only: snapshots drive position/HP; only tick attack pose.
-                if (!IsAlive) return;
-                if (_attackAnimTimer > 0f) _attackAnimTimer = Mathf.Max(0f, _attackAnimTimer - Time.deltaTime);
+                // Presentation-only: snapshots drive targets, smoothed per frame here.
+                UpdateNetworkPuppet(Time.deltaTime);
                 return;
             }
             if (!IsAlive) return;

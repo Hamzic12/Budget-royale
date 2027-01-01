@@ -461,10 +461,7 @@ namespace ClashRoyale.UI
 
             if (_session.SelectedTransport == MultiplayerTransportKind.Steam)
             {
-                if (!_session.OpenInviteUI(out string error) && !string.IsNullOrEmpty(error))
-                {
-                    ShowToast(error);
-                }
+                OpenSteamInvite();
             }
             else
             {
@@ -477,20 +474,53 @@ namespace ClashRoyale.UI
             CopyJoinCode();
         }
 
+        private bool CopyJoinCodeSilent()
+        {
+            if (_session == null || string.IsNullOrEmpty(_session.JoinCode)) return false;
+            GUIUtility.systemCopyBuffer = _session.JoinCode;
+            return true;
+        }
+
         private void CopyJoinCode()
         {
-            if (_session == null || string.IsNullOrEmpty(_session.JoinCode)) return;
-            GUIUtility.systemCopyBuffer = _session.JoinCode;
+            if (!CopyJoinCodeSilent()) return;
             ShowToast("CODE COPIED");
+            Refresh();
         }
 
         private void OnInviteClicked()
         {
             if (_session == null) return;
-            if (!_session.OpenInviteUI(out string error) && !string.IsNullOrEmpty(error))
+            OpenSteamInvite();
+        }
+
+        private void OpenSteamInvite()
+        {
+            if (_session == null) return;
+
+            bool overlayOpened = _session.OpenInviteUI(out string error);
+            // Always copy the lobby ID too: the Steam overlay cannot open when the game was
+            // not launched through Steam (e.g. Editor) or when the overlay is disabled.
+            bool copied = CopyJoinCodeSilent();
+
+            if (overlayOpened)
+            {
+                ShowToast(copied ? "INVITE OVERLAY OPENED - LOBBY ID COPIED" : "INVITE OVERLAY OPENED");
+            }
+            else if (copied)
+            {
+                ShowToast("STEAM OVERLAY UNAVAILABLE - LOBBY ID COPIED");
+            }
+            else if (!string.IsNullOrEmpty(error))
             {
                 ShowToast(error);
             }
+            else
+            {
+                ShowToast("INVITE UNAVAILABLE.");
+            }
+
+            Refresh();
         }
 
         private void OnStartClicked()

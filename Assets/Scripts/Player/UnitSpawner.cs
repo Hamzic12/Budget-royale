@@ -323,7 +323,7 @@ namespace ClashRoyale.Player
                     pos = hit.position;
                 }
 
-                UnitController spawned = Instantiate(unitPrefab, pos, Quaternion.identity);
+                UnitController spawned = Instantiate(unitPrefab, pos, TeamSpawnRotation(team));
                 spawned.name = $"{team}_{stats.unitName}";
                 spawned.Initialize(team, stats, triggerSpawnEffectsOnFirst && i == 0);
                 spawnedList.Add(spawned);
@@ -346,12 +346,17 @@ namespace ClashRoyale.Player
                     pos = hit.position;
                 }
 
-                UnitController spawned = Instantiate(unitPrefab, pos, Quaternion.identity);
+                UnitController spawned = Instantiate(unitPrefab, pos, TeamSpawnRotation(team));
                 spawned.name = $"{team}_{stats.unitName}";
                 spawned.Initialize(team, stats, i == 0);
                 spawnedList.Add(spawned);
             }
             return spawnedList;
+        }
+
+        private static Quaternion TeamSpawnRotation(TeamSide team)
+        {
+            return team == TeamSide.Enemy ? Quaternion.Euler(0f, 180f, 0f) : Quaternion.identity;
         }
     }
 }
