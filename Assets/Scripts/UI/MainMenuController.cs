@@ -25,6 +25,9 @@ namespace ClashRoyale.UI
         [SerializeField] private GameObject settingsPanel;
         [SerializeField] private Slider sensitivitySlider;
         [SerializeField] private Text sensitivityValueText;
+        [SerializeField] private Button displayWindowedButton;
+        [SerializeField] private Button displayFullscreenButton;
+        [SerializeField] private Button displayFullscreenWindowedButton;
 
         [Header("Levels Page")]
         [SerializeField] private LevelData level1Data;
@@ -59,8 +62,15 @@ namespace ClashRoyale.UI
                 sensitivitySlider.value = GameSettings.MouseSensitivityMultiplier;
                 sensitivitySlider.onValueChanged.AddListener(OnSensitivityChanged);
             }
+            if (displayWindowedButton != null)
+                displayWindowedButton.onClick.AddListener(() => SetDisplayMode(GameDisplayMode.Windowed));
+            if (displayFullscreenButton != null)
+                displayFullscreenButton.onClick.AddListener(() => SetDisplayMode(GameDisplayMode.Fullscreen));
+            if (displayFullscreenWindowedButton != null)
+                displayFullscreenWindowedButton.onClick.AddListener(() => SetDisplayMode(GameDisplayMode.FullscreenWindowed));
             if (settingsPanel != null) settingsPanel.SetActive(false);
             RefreshSensitivityLabel();
+            RefreshDisplayModeButtons();
             if (levelsBackButton != null) levelsBackButton.onClick.AddListener(ShowMain);
             if (levelsDeckCardButton != null) levelsDeckCardButton.onClick.AddListener(OpenDeckBuilder);
 
@@ -96,6 +106,33 @@ namespace ClashRoyale.UI
                 sensitivityValueText.text = GameSettings.MouseSensitivityMultiplier.ToString("F2") + "x";
         }
 
+        private void SetDisplayMode(GameDisplayMode mode)
+        {
+            GameSettings.DisplayMode = mode;
+            GameSettings.ApplyDisplayMode();
+            RefreshDisplayModeButtons();
+        }
+
+        private void RefreshDisplayModeButtons()
+        {
+            GameDisplayMode mode = GameSettings.DisplayMode;
+            StyleDisplayButton(displayWindowedButton, mode == GameDisplayMode.Windowed);
+            StyleDisplayButton(displayFullscreenButton, mode == GameDisplayMode.Fullscreen);
+            StyleDisplayButton(displayFullscreenWindowedButton, mode == GameDisplayMode.FullscreenWindowed);
+        }
+
+        private static void StyleDisplayButton(Button button, bool selected)
+        {
+            if (button == null) return;
+            Image image = button.targetGraphic as Image;
+            if (image == null) image = button.GetComponent<Image>();
+            if (image != null)
+                image.color = selected ? new Color(0.35f, 0.75f, 1f, 1f) : new Color(0.10f, 0.22f, 0.42f, 1f);
+            Text label = button.GetComponentInChildren<Text>(true);
+            if (label != null)
+                label.color = selected ? new Color(0.03f, 0.06f, 0.14f, 1f) : new Color(1f, 0.941f, 0.910f, 1f);
+        }
+
         public void OpenSettings()
         {
             if (settingsPanel != null)
@@ -104,6 +141,7 @@ namespace ClashRoyale.UI
                 if (sensitivitySlider != null)
                     sensitivitySlider.value = GameSettings.MouseSensitivityMultiplier;
                 RefreshSensitivityLabel();
+                RefreshDisplayModeButtons();
             }
         }
 
